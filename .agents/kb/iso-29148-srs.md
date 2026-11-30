@@ -24,7 +24,7 @@ domain: Requirements Engineering, Standards
 
 # ISO/IEC/IEEE 29148: Systems and software engineering — Requirements engineering
 
-**Purpose:** This document defines the success criteria for a well-formed Software Requirements Specification (SRS) in this project. All AI agents MUST ensure that any generated SRS adheres to these five primary characteristics.
+**Purpose:** This document defines the success criteria for a well-formed Software Requirements Specification (SRS) in this project. All AI agents MUST ensure that any generated SRS adheres to these five primary characteristics.[^iso-29148]
 
 ## Core Characteristics of a Good SRS
 
@@ -49,3 +49,5 @@ No two requirements conflict with one another.
 ### 5. Traceable
 The origin of each requirement must be clear, and there must be a mechanism to link it to subsequent design or test documents.
 *   **Agent Instruction:** Every requirement block in the SRS MUST include a `**Source**` section at the end, explicitly linking back to its origin in the PRD (e.g., `- prd.md F-001 Feature Name`).
+
+[^iso-29148]: ISO/IEC/IEEE 29148
