@@ -1,0 +1,57 @@
+.agents/kb/README.md
+  s_6d9a74bd5f2a34::t_368c76e419b8d3 4,16,26,34,38-39,43,47-48,53-54,56
+.agents/kb/agent-skills-1.0.md
+  s_6d9a74bd5f2a34::t_37d342f176ed2c 28,31-32,36,40,44
+.agents/kb/beam-elixir-stack.md
+  s_6d9a74bd5f2a34::t_4d238fe7c16bd3 1-121
+.agents/kb/c2pa.md
+  s_6d9a74bd5f2a34::t_0659f3277dd7fe 34,335-336
+.agents/kb/conventional-commits.md
+  s_6d9a74bd5f2a34::t_cc3184328e59f1 28,50,72-73,75-76
+.agents/kb/dcmi-terms.md
+  s_6d9a74bd5f2a34::t_b8ea8d3ac53414 3-4,6,10,12-17,19-21,24,26,28,32,34-39,43-56,60-78,82-169,173-198,202,204,206-216,218,220-237,239,241-258,260,262,264,266-271,275-289,293,295-298,300
+.agents/kb/ietf-9562-uuid.md
+  s_6d9a74bd5f2a34::t_63a3d61daa5bf0 251,260
+.agents/kb/ietf-rfc-style-rules.md
+  s_6d9a74bd5f2a34::t_971f65503e8d73 1-326
+.agents/kb/index.md
+  s_6d9a74bd5f2a34::t_ee9d97b78ca21d 5,11,20,26-38
+.agents/kb/iso-29148-srs.md
+  s_6d9a74bd5f2a34::t_ad7cce07def52e 27,52-53
+.agents/kb/iso-42010-adr.md
+  s_6d9a74bd5f2a34::t_d85633f892defd 26,30,64-65
+.agents/kb/json-ld.md
+  s_6d9a74bd5f2a34::t_0d3fc2b7825a6b 1-280
+.agents/kb/ocfl.md
+  s_6d9a74bd5f2a34::t_6e4e3d5810cdad 19,23,34,36,394-395
+.agents/kb/okf.md
+  s_6d9a74bd5f2a34::t_7bbd8e0d3c3b29 10,15-17,21,27,29,31,46-49,51,53-55,57-67,151-157,164,186-201,211-212,217,220-223,225,227-232,252,256,262-264,294,297,310,312,316,331,334,383-387,395-399,401,421-422,425,437-445,447,453-460,502,505,518-521,531-532,568,575-581,591-593,598-602,606-612,615-629,637-638,651-652,654-655,657-664
+.agents/kb/prov-o.md
+  s_6d9a74bd5f2a34::t_7f5e4dbf3a9a27 1-336
+.agents/kb/rfc-2119-req-terms.md
+  s_6d9a74bd5f2a34::t_9865f7fbba7382 27,45-46
+.agents/kb/rfc-3339-date-and-time.md
+  s_6d9a74bd5f2a34::t_e013c85b39c6a7 29,114-115
+.agents/kb/schema-org.md
+  s_6d9a74bd5f2a34::t_49f71e6ac70d77 1-659
+.agents/kb/skos.md
+  s_6d9a74bd5f2a34::t_de40293265a225 1-263
+.agents/kb/tauri-2.md
+  s_6d9a74bd5f2a34::t_66db3eedab86ac 19,21-22,52-53,650,731
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b3f01c76baaef63230b625cb37b8a7df077d5bab",
+  "prompts": {},
+  "sessions": {
+    "s_6d9a74bd5f2a34": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "06c0be0f-cb50-4288-8781-9d2685604bdf",
+        "model": "unknown"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
