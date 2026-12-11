@@ -8,7 +8,7 @@ Owner decision 2026-12-11, verbatim: "fix the row_facts flake before my macOS ru
 
 ## API-S-011: The API MUST expose one paged view operation, with the Recent view computed only from the caller's own succeeded journal entries
 
-No requirement changed. The test that checks one case of the Recent view, a file with no home collection that its library lets the caller read, now reads the view reliably. It still uploads through the router, reads the real journal store through the real journal writer, and asserts the same three facts: the row's action is `uploaded`, and its `collection_id` and `collection_title` are `null`.
+No requirement changed. The test that checks one case of the Recent view, a file with no home collection that its library lets the caller read, now reads the view reliably. It still uploads through the router and reads entries that the real journal writer (`JournalWriter`) wrote; nothing is added to the journal by hand. The store behind the writer is the test rig's in-memory `MemoryJournal`, not a host's durable store, so this test says nothing about a durable backend. It asserts the same three facts: the row's action is `uploaded`, and its `collection_id` and `collection_title` are `null`.
 
 ## The failure
 
@@ -29,7 +29,15 @@ no row loose.bin: []
 
 ## Reproduction before the fix
 
-Built as the failing step builds it, the module crate alone: `cargo test -p filesquid-api --test integration_row_facts --locked --no-run` from `apps/filesquid/`. The test binary was then run directly from `apps/filesquid/crates/api/`, with `TMPDIR` on a memory file system. The machine has 4 cores. "Load" is 8 busy-loop shell processes started before the runs and stopped by PID after them.
+Built as the failing step builds it, the module crate alone, from `apps/filesquid/`:
+
+```text
+cargo test -p filesquid-api --test integration_row_facts --locked --no-run
+```
+
+The test binary was then run directly from `apps/filesquid/crates/api/`, with `TMPDIR` on a memory file system. The machine has 4 cores. "Load" is 8 busy-loop shell processes (`while :; do :; done`) started before the runs and stopped by PID after them. `$B` is the test binary and `$T` the test's name.
+
+Two sets of runs were made before the fix. The first, during the diagnosis, kept only its counts:
 
 ```text
 single test, idle: 0/50 failed
@@ -40,7 +48,35 @@ whole binary, 8 busy loops: 1/20 failed
       1 thread 'recent_guards_a_file_with_no_home_collection_by_its_library' (30478) panicked at crates/api/tests/integration/row_facts.rs:98:28:
 ```
 
-No other test of the binary failed in those runs.
+The second kept the output of every run. The test file of `main` (commit `d3aa253`) was built, and under load:
+
+```text
+for i in $(seq 1 50); do $B --exact $T 2>&1 | grep "^test \|^test result\|panicked\|^no row"; done
+for i in $(seq 1 10); do $B 2>&1 | grep "FAILED\|^test result\|panicked\|^no row"; done
+```
+
+The lines of the 50 single-test runs, counted with `sort | uniq -c` after the thread number and the run time were masked (`(tid)`, `N s`):
+
+```text
+      8 no row loose.bin: []
+      8 test recent_guards_a_file_with_no_home_collection_by_its_library ... FAILED
+     42 test recent_guards_a_file_with_no_home_collection_by_its_library ... ok
+      8 test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 19 filtered out; finished in N s
+     42 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in N s
+      8 thread 'recent_guards_a_file_with_no_home_collection_by_its_library' (tid) panicked at crates/api/tests/integration/row_facts.rs:98:28:
+```
+
+The lines of the 10 runs of the whole binary, counted the same way:
+
+```text
+      1 no row loose.bin: []
+      1 test recent_guards_a_file_with_no_home_collection_by_its_library ... FAILED
+      1 test result: FAILED. 19 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in N s
+      9 test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in N s
+      1 thread 'recent_guards_a_file_with_no_home_collection_by_its_library' (tid) panicked at crates/api/tests/integration/row_facts.rs:98:28:
+```
+
+Before the fix the test failed 8 times in 50 alone and once in 10 runs of the binary. No other test of the binary failed in any run.
 
 ## The fix
 
@@ -54,18 +90,30 @@ There is no retry, no sleep, no longer timeout and no skipped test. No product c
 
 ## Proof after the fix
 
-Same build, same machine, same load.
+Same build command, same machine, same load, same two loops, with the fixed test file. The lines of the 50 single-test runs:
+
+```text
+     50 test recent_guards_a_file_with_no_home_collection_by_its_library ... ok
+     50 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in N s
+```
+
+The lines of the 10 runs of the whole binary:
+
+```text
+     10 test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in N s
+```
+
+An earlier set of runs after the fix, under the same load, kept only its counts:
 
 ```text
 after fix, single test, 8 busy loops: 0/50 failed
 after fix, whole binary, 8 busy loops: 0/10 failed
 after fix, single test, 8 busy loops, further runs: 0/250 failed
-test the_recent_view_says_incomplete_when_its_journal_page_bound_cut_it_off ... ok
-
-test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.16s
 ```
 
-Before the fix the single test failed 2 times in 50 under this load. After it, none of 300 runs failed.
+After the fix the test passed 350 times in 350 alone and the binary 20 times in 20, all under load.
+
+No coverage report was made: the change is one test helper, and no product line gained or lost coverage.
 
 ## Reported to the owner, not changed
 
@@ -85,4 +133,4 @@ None.
 
 ## Hook
 
-The full hook run on the head commit (`FULL=1 bash scripts/pre-commit.sh`, summary line `Test scope: full`) is recorded in the pull request description with the commit it ran on.
+The full hook run on the head commit (`FULL=1 bash scripts/pre-commit.sh`, summary line `Test scope: full`) is recorded under "Verification" in the pull request description, with the commit it ran on. It cannot be written here, because this file is part of that commit.
