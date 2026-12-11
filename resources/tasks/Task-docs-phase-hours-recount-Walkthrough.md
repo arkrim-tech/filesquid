@@ -45,7 +45,11 @@ Phase F2 by hand: 48 + 46 + 51 + 214 + 72 + 111 + 79 + 70 + 87 + 6 = 784 (Tasks 
 | Phase F5 | 120 | 68 + 24 + 28 = 120 | No |
 | MVP progress block of the checklist | 1181 | generated; `python3 scripts/docs/update_mvp_progress.py --check` exits 0 | No |
 
-No other document repeats a phase total (searched `resources/`, `README.md`, the module plans and `.agents/`).
+Outside the plan and the generated checklist block, no requirements document, `README.md`, module plan or rule repeats a phase total. Task walkthroughs do record the totals of their day, and those are history that is not rewritten. One of them names current values, and they agree with the table: [Task-API-F2.35-Walkthrough.md](../../apps/filesquid/crates/api/resources/tasks/Task-API-F2.35-Walkthrough.md) (Phase F2 784, Phase F5 120, MVP 1,181).
+
+## Review
+
+Cubic round 1 (1 finding, P3): the sentence above first said that no other document repeats a phase total, which the task walkthroughs contradict. It now names what was searched and the walkthrough that holds current values.
 
 ## Rows left for the owner
 
