@@ -1,0 +1,21 @@
+resources/architecture.md
+  s_bf3253341e010c::t_0ab75c79732234 518,531
+resources/tasks/Task-docs-plan-mvp-cut-and-release-roadmap-Walkthrough.md
+  s_bf3253341e010c::t_55a75d2f477b3f 180-183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a8122e89d09c463545f4579b810cef3117cab97a",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
