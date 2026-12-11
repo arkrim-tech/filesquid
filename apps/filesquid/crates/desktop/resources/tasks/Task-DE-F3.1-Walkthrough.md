@@ -40,7 +40,7 @@ No file under the desktop crate's `src/` changed; in `filesquid-native` only the
 | No updater (Task 8.5) | `the_dmg_overlay_configures_no_updater` | |
 | The app shows no early-access label | Packaged-window spec, test 4 | Same spec on macOS (step 4), and by eye in the installed app (step 3) |
 | About states "This macOS build is not signed or notarised by Apple yet." | Packaged-window spec, test 3 | Same |
-| The app carries its own libvips and loads only that copy | `integration_bundle_libvips` (12 tests, stand-in `otool`, `install_name_tool` and `codesign`); `unit_media` (5 tests: bundle candidates, `VIPSHOME`); the CLI accepts the generated overlay and rejects a wrong value type | Staging with the real tools (step 1), `otool -L` of the app's copies (step 3), a thumbnail with Homebrew's libvips moved away (step 5) |
+| The app carries its own libvips and loads only that copy | `integration_bundle_libvips` (13 tests, stand-in `otool`, `install_name_tool` and `codesign`); `unit_media` (5 tests: bundle candidates, `VIPSHOME`); the CLI accepts the generated overlay and rejects a wrong value type | Staging with the real tools (step 1), `otool -L` of the app's copies (step 3), a thumbnail with Homebrew's libvips moved away (step 5) |
 | No ImageMagick in the bundle (ADR 006) | `it_refuses_a_libvips_that_links_imagemagick`; no loader module is staged | The inventory of the app (step 7) |
 
 `signingIdentity: "-"` is the ad-hoc pseudo-identity of the Tauri macOS signing guide (`https://v2.tauri.app/distribute/sign/macos/`). The Linux build of the CLI does not contain the macOS signing code, so only its configuration check could be run here.
@@ -153,7 +153,7 @@ Review round of 2026-12-11 (Cubic's review of 8b4260e, and the open CodeRabbit a
 - `integration_linked_inventory`: 13 tests failed before the inventory changes (`readelf` in place of `ldd`, no program run for the libvips version, one run-wide bound also applied while listing files, unreadable files and a failing `otool -l` reported, every Mach-O magic number, `otool -D` indentation, `--help` printing the whole header, and no Bash array). `it_reports_a_file_it_cannot_read` was also run against the script without its readability check and failed.
 - The branding spec's split-label test fails against the old node-by-node text collection (shown above); its visibility assertions and the Settings navigation of its last test were added to passing tests.
 
-The second Cubic review (of 7ff6289) found fourteen issues. Failing first, then fixed: a library reached under a symbolic link and its file was staged once but referenced by the link's name (`it_follows_a_library_reached_under_two_names_to_its_one_copy`); a system library reached through a run path was staged (`it_leaves_out_a_system_library_reached_through_a_run_path`); a failed step left a partial staging folder (`it_leaves_nothing_behind_when_a_step_fails`); and the ELF resolver ignored `LD_LIBRARY_PATH` (`it_resolves_an_elf_library_through_ld_library_path`, run against the earlier script). The signing test now fails when a library was not staged, signed or rewritten, and both scripts' syntax tests check fourteen Bash 4 forms.
+The second Cubic review (of 7ff6289) found fourteen issues. Failing first, then fixed: a library reached under a symbolic link and its file was staged once but referenced by the link's name (`it_follows_a_library_reached_under_two_names_to_its_one_copy`); a system library reached through a run path was staged (`it_leaves_out_a_system_library_reached_through_a_run_path`); a failed step left a partial staging folder (`it_leaves_nothing_behind_when_a_step_fails`); and the ELF resolver ignored `LD_LIBRARY_PATH` (`it_resolves_an_elf_library_through_ld_library_path`, run against the earlier script). The signing test now fails when a library was not staged, signed or rewritten, and both scripts' syntax tests check fourteen Bash 4 forms. Cubic's third review added two: an empty `--out` folder reached through a symbolic link failed to publish (`it_publishes_into_an_empty_folder_reached_through_a_symbolic_link`, failing first), and the no-partial test now also checks that the private staging folder is gone (it fails with the cleanup trap removed).
 
 Building Bash 3.2 here to run the scripts under it was refused by this machine's safety check, so Bash 3.2 compatibility is shown by a test that the scripts use no array or Bash 4 syntax, and by the owner's macOS run (step 6), whose `/bin/bash` is 3.2.
 
@@ -166,27 +166,28 @@ Building Bash 3.2 here to run the scripts under it was refused by this machine's
 Running tests/features.rs (features)
 Running tests/integration/bundle_libvips.rs (integration_bundle_libvips)
 test it_leaves_nothing_behind_when_a_step_fails ... ok
+test it_leaves_out_a_system_library_reached_through_a_run_path ... ok
 test it_refuses_a_library_that_does_not_exist ... ok
 test it_points_every_staged_library_at_the_bundle ... ok
-test it_leaves_out_a_system_library_reached_through_a_run_path ... ok
 test it_follows_a_library_reached_under_two_names_to_its_one_copy ... ok
 test it_refuses_a_libvips_that_links_imagemagick ... ok
 test it_refuses_a_linked_library_it_cannot_find ... ok
-test it_uses_no_shell_feature_newer_than_the_bash_macos_ships ... ok
 test it_refuses_two_libraries_with_one_file_name ... ok
-test it_signs_every_staged_library_ad_hoc_after_rewriting_it ... ok
+test it_uses_no_shell_feature_newer_than_the_bash_macos_ships ... ok
+test it_publishes_into_an_empty_folder_reached_through_a_symbolic_link ... ok
 test it_stages_libvips_and_every_library_it_links_except_the_system_ones ... ok
+test it_signs_every_staged_library_ad_hoc_after_rewriting_it ... ok
 test it_writes_the_overlay_that_puts_the_staged_libraries_in_the_app ... ok
-test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s
 Running tests/integration/distribution_overlay.rs (integration_distribution_overlay)
 test no_platform_file_merges_bundling_in_without_being_named ... ok
-test later_overlays_win_in_the_order_the_cli_merges_them ... ok
 test the_base_configuration_alone_builds_no_installer ... ok
-test the_dmg_overlay_carries_no_brand_so_every_distribution_reuses_it ... ok
+test later_overlays_win_in_the_order_the_cli_merges_them ... ok
 test the_dmg_overlay_builds_a_dmg_and_no_other_installer ... ok
+test the_dmg_overlay_carries_no_brand_so_every_distribution_reuses_it ... ok
 test the_dmg_overlay_leaves_the_hardened_runtime_off_for_the_run_time_loaded_libvips ... ok
-test the_dmg_overlay_signs_ad_hoc_and_never_with_a_developer_id ... ok
 test the_dmg_overlay_configures_no_updater ... ok
+test the_dmg_overlay_signs_ad_hoc_and_never_with_a_developer_id ... ok
 test the_filesquid_overlay_names_the_default_ui_directory ... ok
 test the_filesquid_overlay_lists_icons_that_exist_with_a_macos_icon_among_them ... ok
 test the_filesquid_overlay_changes_nothing_the_base_configuration_decides_about_security ... ok
@@ -203,9 +204,9 @@ test it_fails_when_a_linked_library_cannot_be_found ... ok
 test it_fails_when_imagemagick_is_bundled_inside_the_subject ... ok
 test it_bounds_the_whole_run_and_not_each_walk ... ok
 test it_fails_when_imagemagick_is_in_the_inventory ... ok
-test it_finds_the_libvips_bundled_beside_the_app_executable_in_a_volume ... ok
 test it_fails_when_the_rust_crates_cannot_be_listed ... ok
 test it_finds_the_app_executable_inside_a_mounted_volume ... ok
+test it_finds_the_libvips_bundled_beside_the_app_executable_in_a_volume ... ok
 test it_leaves_a_dylibs_own_install_name_out_of_its_dependencies ... ok
 test it_lists_the_dynamic_libraries_of_a_real_binary ... ok
 test it_keeps_the_whole_path_of_a_library_in_a_folder_with_spaces ... ok
@@ -214,14 +215,14 @@ test it_looks_for_libvips_where_the_dynamic_loader_looks_first ... ok
 test it_lists_the_rust_crates_with_their_licences ... ok
 test it_refuses_a_folder_with_no_executable_in_it ... ok
 test it_refuses_a_subject_that_does_not_exist ... ok
-test it_never_runs_text_from_the_subject_path ... ok
-test it_never_runs_a_program_from_the_inspected_installation ... ok
 test it_lists_the_crates_of_the_features_the_subject_was_built_with ... ok
+test it_never_runs_a_program_from_the_inspected_installation ... ok
+test it_never_runs_text_from_the_subject_path ... ok
 test it_reports_a_library_whose_inspection_fails ... ok
-test it_reports_a_resolved_library_path_that_is_not_a_file ... ok
 test it_reports_a_file_it_cannot_read ... ok
-test it_reports_a_run_path_listing_that_fails ... ok
+test it_reports_a_resolved_library_path_that_is_not_a_file ... ok
 test it_reports_a_folder_it_cannot_enumerate ... ok
+test it_reports_a_run_path_listing_that_fails ... ok
 test it_reports_a_library_it_cannot_inspect ... ok
 test it_resolves_an_elf_library_through_ld_library_path ... ok
 test it_uses_no_shell_feature_newer_than_the_bash_macos_ships ... ok
@@ -230,7 +231,7 @@ test its_help_shows_the_whole_header ... ok
 test it_reports_a_run_time_library_reached_through_a_symbolic_link_loop_as_missing ... ok
 test it_walks_a_bundled_library_from_the_executable_that_loads_it ... ok
 test it_says_when_libvips_is_missing_and_lists_it_when_it_is_installed ... ok
-test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.55s
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.54s
 ```
 
 The new feature of `features`:
@@ -288,7 +289,7 @@ test a_bundled_worker_looks_for_libvips_modules_only_inside_the_bundle ... ok
 test inside_an_app_bundle_only_the_bundled_libvips_is_a_candidate ... ok
 test outside_an_app_bundle_the_platform_names_are_the_candidates ... ok
 test the_pool_gives_a_bundled_worker_the_bundle_as_its_libvips_home ... ok
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s
 ```
 
 The packaged-window branding spec, against the binary the CLI built with the FileSquid and DMG overlays and `--features test-webdriver`, under Xvfb (`xvfb-run -a npx wdio run ./wdio.conf.mjs --spec specs/branding.e2e.mjs` in `tests/e2e`):
@@ -437,7 +438,7 @@ Before starting: Xcode Command Line Tools (`xcode-select --install`), `rustup` (
    cargo test -p filesquid-native --features desktop --locked --test unit_media
    ```
 
-   Expect `15 passed`, `12 passed` and `26 passed` (eight inventory tests run on Linux only), then the media tests passing. Then the packaged-window tests:
+   Expect `15 passed`, `13 passed` and `26 passed` (eight inventory tests run on Linux only), then the media tests passing. Then the packaged-window tests:
 
    ```sh
    cd apps/filesquid/ui
