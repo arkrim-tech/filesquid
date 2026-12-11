@@ -433,7 +433,8 @@ Homonyms that remain in other senses and MUST be distinguished in prose:
 - A software crate, including the `filesquid-ocfl` module, is not a product library.
 - GLAM "Galleries" names the institutional sector; it is not a gallery in any distribution.
 - A physical museum exhibition hang is not a virtual exhibit.
-- An **OCFL snapshot** (also **collection snapshot**) is the versioned OCFL object that records a collection's organization (order, relationships, pointers to file-object heads). Owners copy a completed snapshot with ordinary file tools. It is not a ZFS/APFS copy-on-write snapshot.
+- An **OCFL snapshot** (also **collection snapshot**) is the versioned OCFL object that indexes a library's organization (order, relationships, pointers to object heads). Since [ADR 042](./architecture/042-aggregate-objects-and-parent-links.md) it is derived from the file objects and aggregate objects, which hold the organization itself, and holds no information of its own. Owners copy a completed snapshot with ordinary file tools.
+- An **aggregate object** is the OCFL object of a grouping that is described as a whole (a library, collection, folder or virtual collection). It holds only metadata, and every file and aggregate names its one parent in its own record. It is not a ZFS/APFS copy-on-write snapshot.
 - A job **checkpoint** is durable in-progress job state (import, upload, migration). It is not an OCFL snapshot.
 - SQLite WAL **checkpoint** remains SQLite's term for flushing the write-ahead log.
 - External "collections-management systems" keep their ordinary professional meaning.
