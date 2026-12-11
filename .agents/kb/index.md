@@ -15,6 +15,7 @@ Progressive disclosure listing for `.agents/kb/` — an [OKF v0.2](./okf.md) Kno
 
 * [Agent Skills 1.0](./agent-skills-1.0.md) - Progressive disclosure, vendor neutrality, multi-tool support.
 * [Conventional Commits 1.0.0](./conventional-commits.md) - Required Git commit message format.
+* [Semantic Versioning 2.0.0](./semantic-versioning.md) - Version number format, increment rules and precedence for releases, packages and API contracts.
 * [RFC 2119 requirement keywords](./rfc-2119-req-terms.md) - MUST / SHOULD / MAY for PRDs and SRS.
 * [RFC 3339 date and time](./rfc-3339-date-and-time.md) - Internet timestamps; UTC default.
 * [IETF RFC 9562 UUID](./ietf-9562-uuid.md) - UUID formats and generation.
