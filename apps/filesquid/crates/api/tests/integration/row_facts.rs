@@ -475,6 +475,56 @@ async fn the_recent_view_says_incomplete_when_its_journal_page_bound_cut_it_off(
     );
 }
 
+/// Every node readable but the collection `removed`, which a file in no collection names.
+struct NotGone;
+
+impl NavigationAccess for NotGone {
+    fn may_read(&self, _principal: &Principal, node: &NodeRef) -> bool {
+        *node != NodeRef::Collection(CollectionId::new("removed").expect("id"))
+    }
+}
+
+#[tokio::test]
+async fn recent_guards_a_file_with_no_home_collection_by_its_library() {
+    let rig = FilesRig::new().await;
+    let drive = DriveCatalog::with_access(LIBRARY, Arc::new(NotGone));
+    assert!(rig.state.install_navigation(drive.navigation.clone()));
+    let loose = upload(&rig, "loose.bin", b"123").await;
+    drive.outside_file(&loose);
+    let listed = rows(&view(&rig, &repository_node(), "&view=recent").await);
+    let row = row(&listed, "loose.bin");
+    assert_eq!(row["recent"]["action"], "uploaded");
+    assert_eq!(row["collection_id"], Value::Null, "{row}");
+    assert_eq!(row["collection_title"], Value::Null, "{row}");
+}
+
+#[tokio::test]
+async fn recent_lists_a_file_whose_latest_action_was_a_collection_move() {
+    let (rig, drive) = rig().await;
+    let moved = in_collection(&rig, &drive, "moved.jpg", b"1234").await;
+    in_collection(&rig, &drive, "later.jpg", b"12").await;
+    rig.monitor.journal().flush();
+    // A collection move names its file by a bare ID (`file.move`, library, file, collection).
+    let mut entry = JournalEntry::new("file.move", Outcome::Succeeded)
+        .actor("owner")
+        .target(LIBRARY)
+        .target(moved.as_str())
+        .target(COLLECTION);
+    // Later than every entry so far, which the journal writer timed by the wall clock.
+    let newest = rig
+        .journal()
+        .iter()
+        .map(|e| e.time_ms)
+        .max()
+        .expect("entries");
+    entry.time_ms = newest + 1;
+    rig.journal.append(&[entry]).expect("append");
+    assert_eq!(
+        recent(&rig, &repository_node()).await,
+        [pair("moved.jpg", "changed"), pair("later.jpg", "uploaded")]
+    );
+}
+
 // ---- Redaction ----
 
 #[tokio::test]

@@ -18,7 +18,8 @@
 
 use super::drive::{HomeCollection, RecentKind, MAX_VIEW_FILES};
 use super::drive_scope::{
-    catalog_error, home_collections, read_bounded, FILE_DOWNLOAD_OPERATION, MAX_JOURNAL_PAGES,
+    catalog_error, collection_title, home_collections, read_bounded, FILE_DOWNLOAD_OPERATION,
+    MAX_JOURNAL_PAGES,
 };
 use super::error::FileError;
 use super::nodes::file_error;
@@ -254,6 +255,20 @@ fn latest_actions(
     Ok((hits, read_all))
 }
 
+/// The file object a journal entry of `operation` with `targets` is about, as
+/// `urn:uuid:<file-id>`: its `urn:uuid:` target, or, for a collection move, which names its
+/// file by a bare ID after the library (`file.move`: library, file, collection), that ID.
+/// `None` for an entry about no file. Pure.
+fn file_object(operation: &str, targets: &[String]) -> Option<String> {
+    if let Some(object) = targets.iter().find(|t| t.starts_with(OBJECT_PREFIX)) {
+        return Some(object.clone());
+    }
+    match (operation == MOVE_OPERATION, targets.get(1)) {
+        (true, Some(file)) if FileId::new(file).is_ok() => Some(format!("{OBJECT_PREFIX}{file}")),
+        _ => None,
+    }
+}
+
 /// Keep the action `operation` at `time` as the latest one on the file object `targets`
 /// name, unless a later action on it is already kept. Pure.
 fn keep_latest(
@@ -263,7 +278,7 @@ fn keep_latest(
     targets: &[String],
     time: i64,
 ) {
-    let object = targets.iter().find(|t| t.starts_with(OBJECT_PREFIX));
+    let object = file_object(operation, targets);
     let (Some(object), Some(kind)) = (object, recent_kind(operation)) else {
         return;
     };
@@ -271,12 +286,12 @@ fn keep_latest(
         kind,
         time_ms: time,
     };
-    match seen.get(object) {
+    match seen.get(&object) {
         Some(&at) if hits[at].1.time_ms >= time => {}
         Some(&at) => hits[at].1 = hit,
         None => {
             seen.insert(object.clone(), hits.len());
-            hits.push((object.clone(), hit));
+            hits.push((object, hit));
         }
     }
 }
@@ -335,7 +350,13 @@ fn listed_file(
     let ordinary = !entry.state.hidden && entry.state.deletion.is_none();
     let in_library = entry.file.library_id() == &target.library_id;
     let in_collection = target.collection.as_ref().is_none_or(|c| c == home);
-    let readable = navigation.may_read(principal, &NodeRef::Collection(home.clone()));
+    // A file whose home collection is not a collection of its library is guarded by the
+    // library, as in the search and the view, and shows null collection facts.
+    let guard = match collection_title(catalog, home, &target.library_id)? {
+        Some(_) => NodeRef::Collection(home.clone()),
+        None => NodeRef::Library(target.library_id.clone()),
+    };
+    let readable = navigation.may_read(principal, &guard);
     let listed = ordinary && in_library && in_collection && readable;
     Ok(listed.then_some(entry))
 }
@@ -398,6 +419,19 @@ mod tests {
             format!("urn:uuid:{id}"),
             "v2".to_string(),
         ]
+    }
+
+    #[test]
+    fn a_collection_move_names_its_file_by_a_bare_id_and_still_counts() {
+        let (mut seen, mut hits) = (HashMap::new(), Vec::new());
+        let moved = vec!["lib".to_string(), "a".to_string(), "c".to_string()];
+        keep_latest(&mut seen, &mut hits, MOVE_OPERATION, &moved, 9);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].0, "urn:uuid:a");
+        assert_eq!(hits[0].1.kind, RecentKind::Changed);
+        let bare = vec!["lib".to_string(), "b".to_string()];
+        keep_latest(&mut seen, &mut hits, RENAME_OPERATION, &bare, 9);
+        assert_eq!(hits.len(), 1, "only a collection move names its file bare");
     }
 
     #[test]
