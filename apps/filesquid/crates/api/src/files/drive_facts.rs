@@ -5,8 +5,8 @@
 //!
 //! A file the catalog lists whose object or record cannot be read (nothing stored at its
 //! object root, a malformed object or record) is left out and reported, so the view says it
-//! is incomplete instead of failing whole (API-S-011); a failure of the storage backend itself
-//! fails the request.
+//! is incomplete instead of failing whole (API-S-011); any other failure (the storage backend,
+//! its guard, FileSquid itself) fails the request.
 
 use super::drive::FileFacts;
 use super::error::FileError;
@@ -19,8 +19,8 @@ use crate::journal::parse_rfc3339_ms;
 use crate::ErrorCode;
 use filesquid_core::FileId;
 use filesquid_metadata::file_record::safe_display_name;
-use filesquid_ocfl::read::{Object, ReadError};
-use filesquid_ocfl::storage::{StorageBackend, StorageError};
+use filesquid_ocfl::read::Object;
+use filesquid_ocfl::storage::StorageBackend;
 use filesquid_ocfl::view;
 use filesquid_ocfl::write::VersionReservations;
 use serde::{Deserialize, Serialize};
@@ -142,35 +142,21 @@ where
 }
 
 /// True when `err` says a file's object or record cannot be read: it is missing or malformed.
-/// The file is then left out of a view, which says it is incomplete (API-S-011). Pure.
+/// The file is then left out of a view, which says it is incomplete (API-S-011). Any other
+/// failure (the store, its guard, FileSquid itself) fails the view. Pure.
 fn left_out(err: &FileError) -> bool {
-    matches!(err.code(), ErrorCode::NotFound | ErrorCode::Internal)
+    err.code() == ErrorCode::NotFound || err.is_unreadable()
 }
 
-/// True when `err` says the object at an object root cannot be read: nothing is stored there,
-/// or what is stored breaks an OCFL rule. A failure of the storage backend or its guard is not
-/// one, and fails the read. Pure.
-fn object_unreadable(err: &ReadError) -> bool {
-    match err {
-        ReadError::Storage(StorageError::NotFound { .. }) => true,
-        ReadError::Storage(_) | ReadError::Guard(_) => false,
-        _ => true,
-    }
-}
-
-/// What `file_id` is at its head, or `None` when the object at its object root cannot be read
-/// or holds no record.
+/// What `file_id` is at its head, or `None` when its object holds no record. A missing or
+/// malformed object or record is an error that [`left_out`] tells apart.
 async fn head_facts<B: StorageBackend, R, S>(
     library: &super::service::Library<B, R, S>,
     backend: &B,
     file_id: &FileId,
 ) -> Result<Option<FileFacts>, FileError> {
     let root = file_object_root(file_id).map_err(|_| FileError::not_found())?;
-    let object = match Object::open(backend, &root).await {
-        Ok(object) => object,
-        Err(err) if object_unreadable(&err) => return Ok(None),
-        Err(err) => return Err(err.into()),
-    };
+    let object = Object::open(backend, &root).await?;
     let head = object.head().clone();
     let Some(described) = library.described(&object, &head).await? else {
         return Ok(None);
@@ -209,27 +195,29 @@ mod tests {
     //! The rule that decides which read failures leave a file out of a view (API-S-011).
 
     use super::*;
+    use filesquid_ocfl::read::ReadError;
+    use filesquid_ocfl::storage::StorageError;
 
-    /// A missing or malformed object is left out; a failing backend is not.
+    /// A record that cannot be found or parsed is left out; any other failure fails the view.
     #[test]
-    fn a_missing_or_malformed_object_is_unreadable_and_a_failing_backend_is_not() {
-        let missing = ReadError::Storage(StorageError::NotFound { key: "k".into() });
+    fn only_a_missing_or_unreadable_object_or_record_is_left_out() {
+        assert!(left_out(&FileError::not_found()));
+        assert!(left_out(&FileError::unreadable("bad record")));
+        let malformed = ReadError::UnsupportedVersion {
+            declaration: "0=ocfl_object_2.0".into(),
+        };
+        assert!(left_out(&FileError::from(malformed)));
+        let gone = ReadError::Storage(StorageError::NotFound { key: "k".into() });
+        assert!(left_out(&FileError::from(gone)));
         let unpublished = ReadError::VersionNotFound {
             version: "v9".into(),
         };
-        let down = ReadError::Storage(StorageError::Backend {
-            reason: "down".into(),
-        });
-        assert!(object_unreadable(&missing));
-        assert!(object_unreadable(&unpublished));
-        assert!(!object_unreadable(&down));
-    }
-
-    /// A record that cannot be found or parsed is left out; an unavailable store fails.
-    #[test]
-    fn an_unavailable_store_fails_the_view_and_an_unreadable_record_does_not() {
-        assert!(left_out(&FileError::not_found()));
-        assert!(left_out(&FileError::internal("bad record")));
+        assert!(left_out(&FileError::from(unpublished)));
+        assert!(!left_out(&FileError::internal("a lock was poisoned")));
         assert!(!left_out(&FileError::unavailable("store down")));
+        let refused = ReadError::Storage(StorageError::Backend {
+            reason: "refused".into(),
+        });
+        assert!(!left_out(&FileError::from(refused)));
     }
 }

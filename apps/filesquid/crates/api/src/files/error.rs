@@ -19,6 +19,9 @@ pub struct FileError {
     /// The specific journal code of a rule's refusal (`destination_required`), when the rule
     /// names one; the general code otherwise.
     specific: Option<&'static str>,
+    /// True when a file's object or record cannot be read because it is missing or breaks a
+    /// rule of its format (an `internal` answer); a view leaves such a file out (API-S-011).
+    unreadable: bool,
 }
 
 impl FileError {
@@ -29,6 +32,7 @@ impl FileError {
             message: message.into(),
             detail: None,
             specific: None,
+            unreadable: false,
         }
     }
 
@@ -80,6 +84,21 @@ impl FileError {
                 "FileSquid could not complete the request.",
             )
         }
+    }
+
+    /// `internal`: a file's object or record is missing or breaks a rule of its format, which
+    /// `detail` names for stdout. A view leaves the file out instead of failing (API-S-011).
+    pub fn unreadable(detail: impl Into<String>) -> Self {
+        Self {
+            unreadable: true,
+            ..Self::internal(detail)
+        }
+    }
+
+    /// True when a file's object or record cannot be read because it is missing or malformed,
+    /// not because the store, its guard or FileSquid itself failed.
+    pub fn is_unreadable(&self) -> bool {
+        self.unreadable
     }
 
     /// The error code.
@@ -141,7 +160,14 @@ impl From<ReadError> for FileError {
     fn from(err: ReadError) -> Self {
         match err {
             ReadError::VersionNotFound { .. } | ReadError::PathNotFound { .. } => Self::not_found(),
+            ReadError::Storage(StorageError::NotFound { key }) => {
+                Self::unreadable(format!("{key} is missing"))
+            }
             ReadError::Storage(storage) => storage.into(),
+            ReadError::Format(format) => Self::unreadable(format.to_string()),
+            unsupported @ ReadError::UnsupportedVersion { .. } => {
+                Self::unreadable(unsupported.to_string())
+            }
             other => Self::internal(other.to_string()),
         }
     }
