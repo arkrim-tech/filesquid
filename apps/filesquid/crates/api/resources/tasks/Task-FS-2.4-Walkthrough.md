@@ -7,7 +7,7 @@ API-F2.1 and UI-F2.7 finished early and left no walkthrough of their own. This w
 ## Summary of changes
 
 - This walkthrough.
-- The Task FS-2.4 box in `resources/implementation-plan.md` and its row in `resources/implementation-plan-checklist.md`, with the MVP progress redrawn (`python3 scripts/docs/update_mvp_progress.py`).
+- The Task FS-2.4 box in `resources/implementation-plan.md`, with a Status line that records the open Playwright gap (review finding), and its row in `resources/implementation-plan-checklist.md`, with the MVP progress redrawn (`python3 scripts/docs/update_mvp_progress.py`).
 - No code changes. The task had no Plan or ToDos document to delete.
 
 ## SRS mapping
@@ -22,11 +22,11 @@ API-F2.1 and UI-F2.7 finished early and left no walkthrough of their own. This w
 | Redaction per event type | `unit_writer` `trace_layer_journals_warnings_without_free_text_or_unlisted_fields`, `a_secret_in_any_stored_field_is_a_leak`; `unit_auth` `every_denial_is_journaled_without_the_presented_credential`; `unit_journal_query`; `unit_client_events` |
 | Retention and JSON Lines export | `unit_admin` `journal_query_filters_pages_and_exports_json_lines`; `unit_journal_query` (JSON Lines and CSV export journaled as `journal.export`) |
 | Process registry, heartbeats, stalled detection | `unit_registry` `a_missed_heartbeat_marks_the_process_stalled_once`, `registering_and_finishing_journals_state_changes`, `rate_and_eta_follow_progress` |
-| Health rules (`ok` / `degraded` / `failing` with reasons) | `unit_health_rules` (10 tests: stalled processes, free space, queue fill, error rate, unreachable store, OCFL findings, unsealed journal) |
+| Health rules (`ok` / `degraded` / `failing` with reasons) | `unit_health_rules` (9 tests: stalled processes, free space, queue fill, error rate, unreachable store, OCFL findings, unsealed journal) |
 | One counter set behind `/metrics` and the JSON route | `unit_metrics` `prometheus_text_and_json_report_the_same_values`; server `integration_monitor` `prometheus_metrics_match_the_admin_json_route` |
 | Admin routes and event topics with owner and administrator checks | `unit_admin` `admin_routes_need_the_admin_token_on_the_server`, `the_desktop_owner_reaches_admin_routes_with_the_per_launch_token`; `unit_auth`; server `integration_monitor` `admin_health_journal_and_processes_work_with_the_configured_token` |
 | Monitor dashboard custom elements | `@filesquid/ui` `tests/ui/monitor.test.ts`, `tests/ui/monitor-route.test.ts`, `tests/ui/monitor-by-role.test.ts` (Vitest DOM); Playwright `tests/e2e/app.spec.ts` ("Monitor asks for the admin token, then shows live health, processes and the journal") against the built UI served by `filesquid-server` |
-| Monitor offered only to the desktop owner or a server administrator (UI-F2.21, UI-S-032) | `tests/ui/monitor-by-role.test.ts`, `tests/unit/admin-access.test.ts`; [UI-F2.21 walkthrough](../../../../ui/resources/tasks/Task-UI-F2.21-Walkthrough.md) |
+| Monitor button and route offered only to a caller the API grants the admin routes (UI-F2.21, UI-S-032) | The shell probes `GET /api/v1/admin/health`. A `403` with reason `not_permitted` hides the header Monitor button and the Logs row, and a direct visit shows the denied state ("Not permitted") with no admin call. A caller with no credential, or one refused as `invalid_credentials`, keeps the Monitor button, which leads to the sign-in form; that is intended, because the role is unknown until a credential is accepted. Tests: `tests/unit/admin-access.test.ts`, `tests/ui/monitor-by-role.test.ts`, `tests/e2e/preview/monitor-by-role.spec.ts`; [UI-F2.21 walkthrough](../../../../ui/resources/tasks/Task-UI-F2.21-Walkthrough.md) |
 
 ## Test output
 
