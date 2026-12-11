@@ -15,7 +15,7 @@ Only the owner edits this file. An agent that observes a reviewer behaving diffe
 
 | Reviewer | Active | Required before merge | Configuration |
 |---|---|---|---|
-| Cubic | Yes. Since 2026-12-10. | No | Set to auto-review PRs. Can use a [cubic.yaml](https://docs.cubic.dev/configure/cubic-yaml.md) file. |
+| Cubic | Yes. Since 2026-12-10. | Yes. Since 2026-12-11. | Set to auto-review PRs. Can use a [cubic.yaml](https://docs.cubic.dev/configure/cubic-yaml.md) file. |
 | CodeRabbit | No. Since 2026-12-09. | No | When active, needs a `.coderabbit.yaml` at the repository root, read from the pull request's branch. A branch without that file is reviewed with CodeRabbit's defaults. |
 | GitHub Copilot code review | No. Since 2026-12-09. | No | The repository ruleset "CoPilot Code Review" |
 
@@ -23,7 +23,9 @@ A reviewer marked "Required before merge" blocks the merge until it has reviewed
 
 Owner decision, 2026-11-22, verbatim: "I changed my mind and want to run both CodeRabbit and Co-Pilot reviews on the same PRs side-by-side until the free trial ends upon which I will decide on the one I think works best on the Filesquid repo." The owner has since replaced the table, so that decision no longer applies.
 
-Owner decision, 2026-12-11, verbatim: "Cubic should be only active code reviewer. CodeRabbit and Copilot should be disabled." Cubic is the only active reviewer on every pull request. The CodeRabbit and GitHub Copilot sections below are kept for reference and apply only if the owner marks that reviewer active again.
+Owner decision, 2026-12-11, verbatim: "Cubic should be only active code reviewer. CodeRabbit and Copilot should be disabled." Cubic is the only active reviewer on every pull request.
+
+Owner decision, 2026-12-11, verbatim: "change Cubic to Required before merge Yes in a small PR". A pull request is not merged before Cubic has reviewed its head commit and has no open finding. The CodeRabbit and GitHub Copilot sections below are kept for reference and apply only if the owner marks that reviewer active again.
 
 Reviewers' product names may appear in this file, in pull request text and in thread replies. The role files' ban on model and tool names covers coding tools and models, not reviewers.
 
