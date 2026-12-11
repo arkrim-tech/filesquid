@@ -9,10 +9,12 @@ Task row: [DE-F3.5](../plan.md). Global task: Task FS-3.1 ([implementation plan]
 
 ## Changes
 
-- **`filesquid-native`:** `ImportWorker::recovery_finished()` answers whether this launch's recovery of unfinished jobs has finished: every unfinished job was tried once, or the recovery stopped looking after its 5 failed reads. It is always true for a worker that does not recover. The worker's thread sets the shared flag when its `Recovery` is done. Nothing else changes in the worker.
+- **`filesquid-native`:** the import worker shares where this launch's recovery of unfinished jobs stands: running, finished or gave up. `ImportWorker::recovery_finished()` is true once every unfinished job was tried once, and always for a worker that does not recover. `ImportWorker::recovery_gave_up()` is true once the recovery stopped looking after its 5 failed reads of the plans; finished is then never reported, so a caller waiting for it times out rather than passing (Cubic round 1 on #200). Nothing else changes in the worker.
 - **Desktop test rig:** `ImportRig::wait_recovered()` waits, at most `IMPORT_WAIT` (30 s), for that flag, like the rig's other waits.
 - **The test:** the fixed `sleep(1_000 ms)` is replaced by `assert!(rig.wait_recovered(), ...)`. The assertion that the launch did not start the job now runs once the recovery has provably finished.
-- **New native test:** `unit_import_job::the_recovery_reports_finished_only_after_every_unfinished_job_was_tried`. A worker that does not recover reports finished at once. A recovering worker reports finished only after every one of 3 unfinished jobs was tried (all 3 files imported).
+- **New native tests:**
+  - `unit_import_job::the_recovery_reports_finished_only_after_every_unfinished_job_was_tried`: a worker that does not recover reports finished at once; a recovering worker reports finished only after every one of 3 unfinished jobs was tried (all 3 files imported).
+  - `unit_import_job::a_recovery_that_gives_up_after_failed_reads_never_reports_finished`: with the plans table dropped, every read fails; the recovery journals 5 `recovery_unavailable` failures, reports that it gave up, and never reports finished.
 
 The cause was in the test, not in the product. The new method gives the product an observable signal and changes no behaviour.
 
@@ -24,19 +26,21 @@ The retry of one failed file after a restart, without reading a finished file ag
 
 ## DE-S-020: Desktop job routes
 
-"A paused job MUST NOT be started by the launch-time replay of unfinished import jobs": the test now asserts this after the replay has finished, and the native test shows that "finished" means every unfinished job was tried. Tests: the same desktop test, and `unit_import_job::the_recovery_reports_finished_only_after_every_unfinished_job_was_tried`.
+"A paused job MUST NOT be started by the launch-time replay of unfinished import jobs": the test now asserts this after the replay has finished, and the native tests show that "finished" means every unfinished job was tried, never a recovery that gave up. Tests: the same desktop test, `unit_import_job::the_recovery_reports_finished_only_after_every_unfinished_job_was_tried` and `unit_import_job::a_recovery_that_gives_up_after_failed_reads_never_reports_finished`.
 
 No requirement changed.
 
 ## Test-first evidence
 
-The changed tests were compiled before `recovery_finished` existed and failed:
+The changed tests were compiled before `recovery_finished` existed and did not compile, so the old behaviour was never run against them:
 
 ```text
 error[E0599]: no method named `recovery_finished` found for reference `&ImportWorker` in the current scope
 error[E0599]: no method named `recovery_finished` found for struct `Arc<ImportWorker>` in the current scope
 error[E0599]: no method named `recovery_finished` found for struct `ImportWorker` in the current scope
 ```
+
+The give-up test was likewise written before `recovery_gave_up` existed and did not compile (`error[E0599]: no method named recovery_gave_up found for struct ImportWorker`). A behavioural failure of the flake itself could not be shown: it did not reproduce on `main` in 60 runs, because the 2026-12-10 fix already holds. The old one-second sleep never failed; its defect was that it could pass without proving anything, which no run can show.
 
 No `Task-DE-F3.5-Plan.md` or `-ToDos.md` was written; the row's constraints (reproduce first, fix the cause, no retry loop and no sleep, 20 passes alone and one full hook run) are met and recorded here.
 
@@ -74,7 +78,141 @@ test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 Without the fixed sleep, the test takes 0.72 s alone; it took 1.44 s before.
 
-Coverage: the repository sets no numeric coverage threshold.
+<details>
+<summary>The result line of every one of the 120 runs</summary>
+
+```text
+# main, the test alone
+run 1: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 2: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 3: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.43s
+run 4: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.45s
+run 5: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 6: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.45s
+run 7: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.45s
+run 8: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.46s
+run 9: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.45s
+run 10: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 11: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.45s
+run 12: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.43s
+run 13: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 14: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 15: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 16: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.45s
+run 17: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 18: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 19: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+run 20: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.44s
+# main, the test alone under load
+run 1: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.48s
+run 2: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.51s
+run 3: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.50s
+run 4: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.52s
+run 5: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.52s
+run 6: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.54s
+run 7: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.49s
+run 8: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.50s
+run 9: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.52s
+run 10: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.50s
+run 11: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.53s
+run 12: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.51s
+run 13: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.50s
+run 14: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.50s
+run 15: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.50s
+run 16: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.51s
+run 17: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.52s
+run 18: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.51s
+run 19: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.51s
+run 20: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 1.50s
+# main, the whole binary under load
+run 1: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.54s
+run 2: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s
+run 3: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+run 4: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.54s
+run 5: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.56s
+run 6: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.52s
+run 7: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.52s
+run 8: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+run 9: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.54s
+run 10: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+run 11: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s
+run 12: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+run 13: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
+run 14: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.52s
+run 15: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.55s
+run 16: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+run 17: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.52s
+run 18: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+run 19: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.51s
+run 20: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.53s
+# this change, the test alone
+run 1: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.72s
+run 2: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 3: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.72s
+run 4: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.69s
+run 5: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 6: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 7: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 8: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 9: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.69s
+run 10: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.69s
+run 11: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.68s
+run 12: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.69s
+run 13: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 14: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.69s
+run 15: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 16: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 17: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 18: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.69s
+run 19: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.69s
+run 20: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.69s
+# this change, the test alone under load
+run 1: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.76s
+run 2: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.75s
+run 3: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.76s
+run 4: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.73s
+run 5: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.75s
+run 6: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.76s
+run 7: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.75s
+run 8: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.75s
+run 9: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.73s
+run 10: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.75s
+run 11: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.71s
+run 12: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.74s
+run 13: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.76s
+run 14: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.72s
+run 15: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.78s
+run 16: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.77s
+run 17: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
+run 18: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.66s
+run 19: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.75s
+run 20: test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.76s
+# this change, the whole binary under load
+run 1: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+run 2: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+run 3: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+run 4: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+run 5: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+run 6: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+run 7: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+run 8: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+run 9: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+run 10: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+run 11: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.78s
+run 12: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+run 13: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.77s
+run 14: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+run 15: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.73s
+run 16: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+run 17: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.79s
+run 18: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s
+run 19: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.78s
+run 20: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.78s
+```
+
+</details>
+
+Coverage was not collected for this task: the repository sets no numeric threshold, and the change is a test wait and one worker signal, each with its own tests above.
 
 ## Mocked Environment Variables
 

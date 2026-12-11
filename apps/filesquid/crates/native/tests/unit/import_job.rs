@@ -906,6 +906,42 @@ async fn the_recovery_reports_finished_only_after_every_unfinished_job_was_tried
     recovering.wait(Duration::from_secs(10));
 }
 
+/// Task DE-F3.5 (Cubic round 1 on #200): a recovery that stops looking after its failed reads
+/// has not tried every unfinished job, so it reports that it gave up and never that it
+/// finished; a caller waiting for "finished" then times out instead of passing vacuously.
+#[tokio::test]
+async fn a_recovery_that_gives_up_after_failed_reads_never_reports_finished() {
+    let dir = TempDir::new("gave-up");
+    let rig = Rig::new(&dir.0).await;
+    let store = rusqlite::Connection::open(dir.0.join("plans.sqlite")).expect("plan store");
+    store
+        .execute_batch("DROP TABLE import_plans;")
+        .expect("every read of the plans now fails");
+    drop(store);
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker = worker(&rig, &stop);
+    let deadline = std::time::Instant::now() + ALL_JOBS_WAIT;
+    while !worker.recovery_gave_up() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        worker.recovery_gave_up(),
+        "the recovery stops after its failed reads"
+    );
+    assert!(
+        !worker.recovery_finished(),
+        "it did not try every unfinished job"
+    );
+    let refused = rig
+        .entries("import.job")
+        .into_iter()
+        .filter(|e| e.error_code.as_deref() == Some("recovery_unavailable"))
+        .count();
+    assert_eq!(refused, 5, "each failed read is journaled, up to the cap");
+    stop.store(true, Ordering::SeqCst);
+    worker.wait(Duration::from_secs(10));
+}
+
 #[tokio::test]
 async fn a_queued_job_without_a_plan_is_failed_not_left_pending() {
     let dir = TempDir::new("no-plan");
