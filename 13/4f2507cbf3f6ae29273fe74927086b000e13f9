@@ -1,0 +1,60 @@
+resources/product-vision.md
+  s_bf3253341e010c::t_14002d33fc3b95 436-437
+apps/filesquid/crates/metadata/resources/plan.md
+  s_bf3253341e010c::t_263730bbffd6ac 105-121,135
+resources/architecture/README.md
+  s_bf3253341e010c::t_92bb8f4fa6fdd9 18,49-50
+apps/filesquid/crates/api/resources/plan.md
+  s_bf3253341e010c::t_263730bbffd6ac 629-662
+  s_bf3253341e010c::t_35daefe14df780 409,426,449,520
+apps/filesquid/crates/metadata/resources/srs.md
+  s_bf3253341e010c::t_14002d33fc3b95 26
+resources/architecture/042-aggregate-objects-and-parent-links.md
+  s_bf3253341e010c::t_3b739f9b76e410 1-102
+resources/architecture/041-owner-folder-libraries-and-home-collections.md
+  s_bf3253341e010c::t_92bb8f4fa6fdd9 13-14
+apps/filesquid/crates/api/resources/srs.md
+  s_bf3253341e010c::t_0ff9f43853f12f 37,50
+apps/filesquid/crates/desktop/resources/srs.md
+  s_bf3253341e010c::t_9923a9f74fd1ec 20-21
+resources/assets/mvp-progress.svg
+  s_bf3253341e010c::t_7e1da4a00c8a31 1,35,39-40,43-97
+resources/implementation-plan-checklist.md
+  s_bf3253341e010c::t_7e1da4a00c8a31 4,6,17-18,22,24-26,35,182-188,192,200,214-215,222,226,232,236,242,248,259,261,264,267,269,275,281,283,286,288,291,294,301,307,309,311,313-314,325,331,333,335,340,343,345,349,352,354,358,363,366,369,378-379,382,384,387,389,391,395,399,401,403,406,408,410,412,414,417,419,423,425,431-433,435,438,440,444-445,450,453,458,461-462
+resources/srs.md
+  s_bf3253341e010c::t_14002d33fc3b95 135,202,697
+resources/tasks/Task-docs-filesquid-network-Walkthrough.md
+  s_bf3253341e010c::t_fc708a62b7726b 1-100
+resources/ocfl-principles.md
+  s_bf3253341e010c::t_14002d33fc3b95 3,7-8,20-21,30-34,38,73
+resources/prd.md
+  s_bf3253341e010c::t_14002d33fc3b95 905
+resources/architecture.md
+  s_bf3253341e010c::t_9923a9f74fd1ec 738
+apps/filesquid/ui/resources/plan.md
+  s_bf3253341e010c::t_263730bbffd6ac 333-341
+resources/implementation-plan.md
+  s_bf3253341e010c::t_7e1da4a00c8a31 467
+  s_bf3253341e010c::t_1d326941d1cdc6 416
+  s_bf3253341e010c::t_9923a9f74fd1ec 46,410-415,417-418,469,1177,1285,1302
+apps/filesquid/crates/desktop/resources/plan.md
+  s_bf3253341e010c::t_263730bbffd6ac 213-227,517
+resources/architecture/010-ocfl-1-1-dual-profile.md
+  s_bf3253341e010c::t_92bb8f4fa6fdd9 17-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "134f2507cbf3f6ae29273fe74927086b000e13f9",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
