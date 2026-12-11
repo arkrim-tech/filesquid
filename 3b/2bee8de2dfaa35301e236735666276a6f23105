@@ -1,0 +1,104 @@
+resources/assets/mvp-progress.svg
+  s_5a4d7c3e8214cb::t_52ea1812841065 1,32,35,39,42-94
+  s_5a4d7c3e8214cb::t_5fb693753c7914 31,33,38
+resources/implementation-plan.md
+  s_5a4d7c3e8214cb::t_797cb702cc730b 45-48,80,123,367-368,372,412-413,417-425,438,441-442,458,542-543,545,561,608,611,1164,1166,1197,1275-1276,1278,1292,1294
+  s_5a4d7c3e8214cb::t_99881b3c79ad6f 546
+  s_5a4d7c3e8214cb::t_1f0b88dd169785 49,359-360,364,393,395,399,410-411,414-416,426,449,460,467,470,479,488,497,506,515,518,524,527,533,541,544,547-548,550,553,1163,1165,1277
+.agents/rules/pr-reviewers.md
+  h_10c93bba641ef0 18-20,44-70
+apps/filesquid/ui/resources/plan.md
+  s_5a4d7c3e8214cb::t_1f0b88dd169785 244,293,318,328,345
+resources/architecture/020-distribution-web-and-tauri.md
+  s_5a4d7c3e8214cb::t_4f54f0b1a12f44 17-18,28
+AGENTS.md
+  s_5a4d7c3e8214cb::t_797cb702cc730b 110
+resources/architecture.md
+  s_5a4d7c3e8214cb::t_4f54f0b1a12f44 9,461,510
+resources/architecture/029-filesquid-unified-product-and-distributions.md
+  s_5a4d7c3e8214cb::t_4f54f0b1a12f44 21-22
+apps/filesquid/crates/api/resources/plan.md
+  s_5a4d7c3e8214cb::t_797cb702cc730b 467,494,541-544,546-548
+  s_5a4d7c3e8214cb::t_1f0b88dd169785 426,440,449,458,506,519-520,523-532,536-540,608,617
+apps/filesquid/crates/api/resources/srs.md
+  s_5a4d7c3e8214cb::t_797cb702cc730b 30
+resources/architecture/035-macos-first-desktop-mvp.md
+  s_5a4d7c3e8214cb::t_797cb702cc730b 17
+  s_5a4d7c3e8214cb::t_4f54f0b1a12f44 18,33,59,62
+.agents/skills/init-rust-js/SKILL-init-rust-js.md
+  s_5a4d7c3e8214cb::t_e8a78dd750a86b 21,28,159
+  s_5a4d7c3e8214cb::t_48b0f14dfee62b 7
+resources/filesquid-orchestrator-status.md
+  h_10c93bba641ef0 1-152
+resources/ocfl-principles.md
+  s_9d848863729f8a::t_88cc361c316d8d 1-71
+.agents/rules/pr-review-loop.md
+  s_5a4d7c3e8214cb::t_b2b60e389fdf5a 26,28-40,43
+  s_5a4d7c3e8214cb::t_eb775c1cede68a 27
+resources/srs.md
+  s_5a4d7c3e8214cb::t_4f54f0b1a12f44 826,1067,1136
+apps/filesquid/crates/ocfl/resources/plan.md
+  s_5a4d7c3e8214cb::t_797cb702cc730b 162-169
+.agents/kb/okf.md
+  s_5a4d7c3e8214cb::t_e8a78dd750a86b 29,663
+resources/prd.md
+  s_5a4d7c3e8214cb::t_4f54f0b1a12f44 11,13,1075,1209,1244,1536,1541-1543
+resources/implementation-plan-checklist.md
+  s_5a4d7c3e8214cb::t_52ea1812841065 4,6,11,14,20,22-23
+  s_5a4d7c3e8214cb::t_797cb702cc730b 33,154,182,187,204-206,213,217,223,233,237
+  s_5a4d7c3e8214cb::t_8c4fec1cfc186a 153,183,185,189,191-203,207-209,211,234-236,238-252,255,258,260,264,266,272,274,277,279,282,285,292,298,300,302,304-305,316,322,324,326,331,334,336,340,343,345,349,354,357,360,369-370,373,375,378,380,382,386,390,392,394,397,399,401,403,405,408,410,414,416,422-424,426,429,431,435-436,441,444,449,452-453
+  s_5a4d7c3e8214cb::t_5fb693753c7914 10,12-13,15-16,24
+resources/tasks/Task-docs-plan-mvp-cut-and-release-roadmap-Walkthrough.md
+  s_5a4d7c3e8214cb::t_c5cb6c48581a5a 37-41,48-50,55-59,62,77-78,80,104-106
+  s_5a4d7c3e8214cb::t_e8e3d1c5a5a155 124-135
+  s_5a4d7c3e8214cb::t_a04fc4def68b55 82-93,97,116,121
+  s_5a4d7c3e8214cb::t_f61d51a74c99cb 1-36,42-47,51-54,60-61,63-76,79,81,94-96,98-103,107-115,117-120,122-123
+  s_5a4d7c3e8214cb::t_afbd77d1a9ffe0 136-138
+  s_5a4d7c3e8214cb::t_446eb249fef04e 139-150
+resources/architecture/022-dublin-core-descriptive-metadata.md
+  s_5a4d7c3e8214cb::t_e8a78dd750a86b 82
+  s_5a4d7c3e8214cb::t_0f74a2ba80e435 33
+resources/product-vision.md
+  s_5a4d7c3e8214cb::t_4f54f0b1a12f44 22,169,278,678-679
+apps/filesquid/crates/desktop/tests/integration/import_review.rs
+  s_5a4d7c3e8214cb::t_35dc75b3e2ad7f 187-189
+resources/architecture/024-filesquid-metadata-engine.md
+  s_5a4d7c3e8214cb::t_e8a78dd750a86b 104
+resources/architecture/README.md
+  s_5a4d7c3e8214cb::t_4f54f0b1a12f44 28,43
+  s_5a4d7c3e8214cb::t_d3858045ebbfcd 37,48
+resources/architecture/040-prov-o-history.md
+  s_5a4d7c3e8214cb::t_5fb693753c7914 17-18
+apps/filesquid/crates/desktop/resources/plan.md
+  s_5a4d7c3e8214cb::t_1f0b88dd169785 446,461,464
+  s_5a4d7c3e8214cb::t_797cb702cc730b 437,439,454-460
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b2bee8de2dfaa35301e236735666276a6f23105",
+  "prompts": {},
+  "humans": {
+    "h_10c93bba641ef0": {
+      "author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_5a4d7c3e8214cb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e9f1c4c-3d7f-40b5-9c34-b7a3c4f63610",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    },
+    "s_9d848863729f8a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "82d0c19a-d8c7-4d5f-b60c-95381f5b3dbc",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
