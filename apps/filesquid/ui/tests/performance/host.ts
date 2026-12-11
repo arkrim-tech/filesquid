@@ -14,10 +14,16 @@
  */
 import type { Page, Route, WebSocketRoute } from "@playwright/test";
 import { DEFAULT_PREFERENCES, type UserPreferences } from "../../src/preferences/model";
-import { Catalogue, FixtureError, type SearchParams, type ViewParams } from "./fixtures";
+import {
+  Catalogue,
+  FixtureError,
+  LIBRARY_ID,
+  type SearchParams,
+  type ViewParams,
+} from "./fixtures";
 
 /** The library the fake host has open, as the storage block and the file routes name it. */
-export const LIBRARY_ID = "lib-1";
+export { LIBRARY_ID };
 
 /** What the fake saw, and how to steer it. */
 export interface Host {

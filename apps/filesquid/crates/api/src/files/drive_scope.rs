@@ -8,7 +8,9 @@
 //! The journal is filtered by actor before anything is kept, so another user's activity
 //! never shapes the caller's order (SRS-F-062).
 
-use super::drive::{DeletedRow, FolderKind, FolderRow, MyTimes, ViewKind, MAX_VIEW_FILES};
+use super::drive::{
+    DeletedRow, FolderKind, FolderRow, HomeCollection, MyTimes, ViewKind, MAX_VIEW_FILES,
+};
 use super::error::FileError;
 use super::nodes::file_error;
 use super::search_scope::MAX_SEARCH_LIBRARIES;
@@ -26,7 +28,7 @@ use crate::library::{
     VisibilityFilter,
 };
 use crate::navigation::{NavigationService, NodeRef};
-use filesquid_core::{FileId, LibraryId};
+use filesquid_core::{CollectionId, FileId, LibraryId};
 use std::collections::HashMap;
 
 /// Most folder rows (collections and virtual collections) one library view shows.
@@ -65,6 +67,9 @@ pub struct LibraryFiles {
     pub files: Vec<FileId>,
     /// For a deleted view, what Recently deleted shows of each deleted file, by file ID.
     pub deleted: HashMap<String, DeletedRow>,
+    /// The home collection of each file registered in a collection of the library, by file
+    /// ID; a file registered in none has no entry.
+    pub homes: HashMap<String, HomeCollection>,
 }
 
 /// The files and folder rows one view covers: one library's files for a library, collection
@@ -126,6 +131,9 @@ pub fn view_scope(
         true => (Vec::new(), true),
         false => list_files(catalog, &listing, MAX_VIEW_FILES)?,
     };
+    // A virtual collection's members can live in collections the caller may not read: such
+    // a member is left out before its home collection's title is read.
+    let entries = readable_entries(navigation, principal, entries)?;
     let library = library_files(catalog, &library_id, entries, deleted_view, home)?;
     Ok(ViewScope {
         libraries: vec![library],
@@ -163,7 +171,7 @@ fn recently_deleted_scope(
         let (entries, all) = list_files(catalog, &listing, room)?;
         complete &= all;
         room = room.saturating_sub(entries.len());
-        let readable = readable_entries(navigation, principal, entries);
+        let readable = readable_entries(navigation, principal, entries)?;
         libraries.push(library_files(catalog, &library_id, readable, true, home)?);
         if room == 0 {
             complete = false;
@@ -178,23 +186,37 @@ fn recently_deleted_scope(
     })
 }
 
-/// The entries whose home collection `principal` may read; a file whose home collection was
-/// deleted is guarded by its library, which the caller already may read.
+/// The entries `principal` may read: each is guarded by its home collection when that is a
+/// collection of its library, and by its library otherwise (a home collection that was
+/// deleted, or a file registered in no collection of the library), as in the search and the
+/// Recent view. Reads each distinct home collection once.
+///
+/// # Errors
+/// `unavailable` or `internal` when the catalog fails.
 fn readable_entries(
     navigation: &NavigationService,
     principal: &Principal,
     entries: Vec<FileEntry>,
-) -> Vec<FileEntry> {
-    entries
-        .into_iter()
-        .filter(|entry| {
-            entry.removed_home_title.is_some()
-                || navigation.may_read(
-                    principal,
-                    &NodeRef::Collection(entry.file.home_collection_id().clone()),
-                )
-        })
-        .collect()
+) -> Result<Vec<FileEntry>, FileError> {
+    let catalog = navigation.catalog().as_ref();
+    let mut homes: HashMap<CollectionId, bool> = HashMap::new();
+    let mut readable = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let home = entry.file.home_collection_id();
+        let library = entry.file.library_id();
+        if !homes.contains_key(home) {
+            let found = collection_title(catalog, home, library)?.is_some();
+            homes.insert(home.clone(), found);
+        }
+        let guard = match homes.get(home) {
+            Some(true) => NodeRef::Collection(home.clone()),
+            _ => NodeRef::Library(library.clone()),
+        };
+        if navigation.may_read(principal, &guard) {
+            readable.push(entry);
+        }
+    }
+    Ok(readable)
 }
 
 /// The files of `entries` of `library_id`, with the Recently deleted facts of each deleted
@@ -215,11 +237,55 @@ fn library_files(
             }
         }
     }
+    let homes = home_collections(catalog, library_id, &entries)?;
     Ok(LibraryFiles {
         library_id: library_id.as_str().to_string(),
         files: entries.into_iter().map(|e| e.file.id().clone()).collect(),
         deleted,
+        homes,
     })
+}
+
+/// The home collection of each of `entries` whose home is a collection of `library_id`, by
+/// file ID. Reads each distinct collection once.
+///
+/// # Errors
+/// `unavailable` or `internal` when the catalog fails.
+pub(super) fn home_collections(
+    catalog: &dyn LibraryCatalog,
+    library_id: &LibraryId,
+    entries: &[FileEntry],
+) -> Result<HashMap<String, HomeCollection>, FileError> {
+    let mut titles: HashMap<CollectionId, Option<String>> = HashMap::new();
+    let mut homes = HashMap::new();
+    for entry in entries {
+        let home = entry.file.home_collection_id();
+        if !titles.contains_key(home) {
+            let title = collection_title(catalog, home, library_id)?;
+            titles.insert(home.clone(), title);
+        }
+        if let Some(Some(title)) = titles.get(home) {
+            let found = HomeCollection {
+                id: home.as_str().to_string(),
+                title: title.clone(),
+            };
+            homes.insert(entry.file.id().as_str().to_string(), found);
+        }
+    }
+    Ok(homes)
+}
+
+/// The title of collection `id` of `library_id`, or `None` when it no longer exists there
+/// (the collection was deleted with the file, ADR 041 Decision 8).
+pub(super) fn collection_title(
+    catalog: &dyn LibraryCatalog,
+    id: &CollectionId,
+    library_id: &LibraryId,
+) -> Result<Option<String>, FileError> {
+    let collection = catalog.collection(id).map_err(catalog_error)?;
+    Ok(collection
+        .filter(|c| c.library_id() == library_id)
+        .map(|c| c.title().to_string()))
 }
 
 /// What the Recently deleted facts of one library's files are read from.
@@ -414,7 +480,7 @@ fn record_time(
 }
 
 /// The library of `node` and the catalog scope it lists.
-fn file_scope(
+pub(super) fn file_scope(
     catalog: &dyn LibraryCatalog,
     node: &NodeRef,
 ) -> Result<(LibraryId, FileScope), FileError> {
@@ -526,10 +592,13 @@ fn collect_folders(
             after = Some(key);
             let handle = readable(&node).then(|| node.to_handle()).flatten();
             if let Some(handle) = handle {
+                let collection_id = match &node {
+                    NodeRef::Collection(id) => Some(id.as_str().to_string()),
+                    _ => None,
+                };
                 rows.push(FolderRow {
-                    node: handle,
-                    node_kind,
-                    name,
+                    collection_id,
+                    ..FolderRow::uncounted(handle, node_kind, name)
                 });
             }
         }

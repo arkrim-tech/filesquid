@@ -3,9 +3,10 @@
 //! from its own object `files/<file-id>` and its metadata record, and the bytes the history of
 //! a set of files keeps.
 //!
-//! A file the catalog lists whose object or record cannot be found is left out and reported,
-//! so the view says it is incomplete instead of failing whole; any other storage failure
-//! fails the request.
+//! A file the catalog lists whose object or record cannot be read (nothing stored at its
+//! object root, a malformed object or record) is left out and reported, so the view says it
+//! is incomplete instead of failing whole (API-S-011); any other failure (the storage backend,
+//! its guard, FileSquid itself) fails the request.
 
 use super::drive::FileFacts;
 use super::error::FileError;
@@ -55,7 +56,7 @@ pub struct CollectionHistorySizeView {
 pub struct FactsAnswer {
     /// The facts, in the order asked.
     pub facts: Vec<FileFacts>,
-    /// False when a file's object or record could not be found.
+    /// False when a file's object or record could not be read.
     pub complete: bool,
 }
 
@@ -68,7 +69,7 @@ where
     /// What each of `files` of `library_id` is at its head.
     ///
     /// # Errors
-    /// `not_found` for an unknown library; a storage failure other than a missing file.
+    /// `not_found` for an unknown library; a failure of the storage backend.
     pub async fn file_facts(
         &self,
         library_id: &str,
@@ -84,7 +85,7 @@ where
             match head_facts(&library, backend, &file_id).await {
                 Ok(Some(facts)) => answer.facts.push(facts),
                 Ok(None) => answer.complete = false,
-                Err(err) if err.code() == ErrorCode::NotFound => answer.complete = false,
+                Err(err) if left_out(&err) => answer.complete = false,
                 Err(err) => return Err(err),
             }
         }
@@ -109,6 +110,7 @@ where
             objects: 0,
             contents: 0,
             bytes: 0,
+            history_bytes: 0,
             truncated: false,
         };
         let count = files.len();
@@ -139,7 +141,15 @@ where
     }
 }
 
-/// What `file_id` is at its head, or `None` when its object holds no record.
+/// True when `err` says a file's object or record cannot be read: it is missing or malformed.
+/// The file is then left out of a view, which says it is incomplete (API-S-011). Any other
+/// failure (the store, its guard, FileSquid itself) fails the view. Pure.
+fn left_out(err: &FileError) -> bool {
+    err.code() == ErrorCode::NotFound || err.is_unreadable()
+}
+
+/// What `file_id` is at its head, or `None` when its object holds no record. A missing or
+/// malformed object or record is an error that [`left_out`] tells apart.
 async fn head_facts<B: StorageBackend, R, S>(
     library: &super::service::Library<B, R, S>,
     backend: &B,
@@ -165,6 +175,7 @@ async fn head_facts<B: StorageBackend, R, S>(
     Ok(Some(FileFacts {
         file_id: file_id.as_str().to_string(),
         object_id: file_object_id(file_id),
+        version: head.to_string(),
         display_name,
         media_type,
         size,
@@ -177,4 +188,36 @@ async fn head_facts<B: StorageBackend, R, S>(
             .map(|statement| (statement.curie(), statement.value.clone()))
             .collect(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    //! The rule that decides which read failures leave a file out of a view (API-S-011).
+
+    use super::*;
+    use filesquid_ocfl::read::ReadError;
+    use filesquid_ocfl::storage::StorageError;
+
+    /// A record that cannot be found or parsed is left out; any other failure fails the view.
+    #[test]
+    fn only_a_missing_or_unreadable_object_or_record_is_left_out() {
+        assert!(left_out(&FileError::not_found()));
+        assert!(left_out(&FileError::unreadable("bad record")));
+        let malformed = ReadError::UnsupportedVersion {
+            declaration: "0=ocfl_object_2.0".into(),
+        };
+        assert!(left_out(&FileError::from(malformed)));
+        let gone = ReadError::Storage(StorageError::NotFound { key: "k".into() });
+        assert!(left_out(&FileError::from(gone)));
+        let unpublished = ReadError::VersionNotFound {
+            version: "v9".into(),
+        };
+        assert!(left_out(&FileError::from(unpublished)));
+        assert!(!left_out(&FileError::internal("a lock was poisoned")));
+        assert!(!left_out(&FileError::unavailable("store down")));
+        let refused = ReadError::Storage(StorageError::Backend {
+            reason: "refused".into(),
+        });
+        assert!(!left_out(&FileError::from(refused)));
+    }
 }
