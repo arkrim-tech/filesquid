@@ -4002,7 +4002,7 @@ export interface operations {
                 file?: string;
                 /** @description Exact operation ID. */
                 operation_id?: string;
-                /** @description Cursor: entries with a greater id. */
+                /** @description Cursor: the entries past this id in the requested order, that is, greater ids when ascending (the default) and smaller ids when descending. */
                 after?: number;
                 /** @description Page size for a query (1-1000). Each operation states its default; the activity journal defaults to 100. */
                 limit?: components["parameters"]["PageSize"];
@@ -4175,7 +4175,7 @@ export interface operations {
                 file?: string;
                 /** @description Exact operation ID. */
                 operation_id?: string;
-                /** @description Cursor: entries with a greater id. */
+                /** @description Cursor: the entries past this id in the requested order, that is, greater ids when ascending (the default) and smaller ids when descending. */
                 after?: number;
                 /** @description Page size for a query (1-1000). Each operation states its default; the activity journal defaults to 100. */
                 limit?: components["parameters"]["PageSize"];

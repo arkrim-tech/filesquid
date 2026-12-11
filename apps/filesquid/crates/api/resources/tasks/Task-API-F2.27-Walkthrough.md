@@ -1,6 +1,6 @@
 # Task API-F2.27 Walkthrough: Self-scoped journal route
 
-Task row: [API-F2.27](../plan.md). Global task: Task FS-2.4 ([implementation plan](../../../../../../resources/implementation-plan.md)). Decisions: owner decision 2026-10-31, verbatim: "accept recommendations" (recommendation 3: the self-scoped journal route moves to Task FS-2.4); [ADR 033](../../../../../../resources/architecture/033-activity-journal-and-live-health-monitoring.md).
+Task row: [API-F2.27](../plan.md). Global task: Task FS-2.10 (Release A) since 2026-12-10, Task FS-2.4 before ([implementation plan](../../../../../../resources/implementation-plan.md)). Decisions: owner decision 2026-10-31, verbatim: "accept recommendations" (recommendation 3: the self-scoped journal route moves to Task FS-2.4); [ADR 033](../../../../../../resources/architecture/033-activity-journal-and-live-health-monitoring.md).
 
 ## Summary of changes
 
@@ -11,8 +11,10 @@ Task row: [API-F2.27](../plan.md). Global task: Task FS-2.4 ([implementation pla
 - **Names.** Display names are resolved at read time through the host's `JournalNames` lookup for the caller, so a file the caller may not read carries no name. Names are never stored.
 - **No cache stores a journal answer.** Every journal page and single entry, admin and self-scoped, answers with `Cache-Control: private, no-store` (`JOURNAL_CACHE_CONTROL`), as the content route already does, because it holds the caller's activity and names resolved for the caller. The contract documents the header on those three routes (review finding on the pull request; test `journal_pages_are_never_stored_by_a_cache`).
 - **Nothing new is journaled.** A successful read writes no journal entry (API-S-017), so the route adds no journal event type.
-- **Contract.** `openapi.json` 0.38.0 documents the path (`getOwnJournal`, `x-filesquid-action: journal.read_own`, the admin route's parameters without `actor`). `ui/src/api/schema.d.ts` and `ui/src/api/contract-version.ts` are regenerated with `npm run contract:types`; nothing else under `apps/filesquid/ui` changed.
-- **Docs.** The root README "View logs" section shows the route and says what it answers.
+- **Contract.** `openapi.json` 0.44.0 documents the path (`getOwnJournal`, `x-filesquid-action: journal.read_own`, the admin route's parameters without `actor`). `ui/src/api/schema.d.ts` and `ui/src/api/contract-version.ts` are regenerated with `npm run contract:types`; nothing else under `apps/filesquid/ui` changed.
+- **Docs.** The route is documented in the contract and this walkthrough. An earlier version of this branch added a `curl` example to the root README's "View logs" section; `main` has since cut the README down and that section no longer exists, so the branch carries no README change (review finding).
+- **The caller's own entries about files it can no longer read.** The route answers them, with opaque IDs only, and gives no name for such a file. Owner decision 2026-12-10 (the orchestrator hand-over's recommendation 4.4, approved verbatim "assuming I approve all your recommendations"): API-S-031 stays as written. "The route answers the caller's own entries with opaque IDs only, and resolves names only for files the caller may still read." The code withholds such names: `names_are_resolved_on_request_and_only_for_files_the_caller_may_read` and the scenario "Names are resolved only for files the caller may read" (review finding, answered with this reasoning).
+- **Cursor wording.** The `after` parameter of `GET /api/v1/journal` and `GET /api/v1/admin/journal` now says what the code does: greater ids when ascending, smaller ids when descending (review finding; test `descending_paging_continues_with_smaller_ids`).
 
 A caller who is not an administrator: server accounts arrive with API-F1.9, so the tests build that caller from the authoriser's other principal. "ana" is the owner principal under a policy that grants that principal nothing, and "ben" is the administrator (`tests/support/own_journal_fixture.rs`). The journal names each by its principal's actor.
 
@@ -50,7 +52,7 @@ The repository configures no line-coverage tool for the Rust crates; coverage is
 
 ## Mocked Environment Variables
 
-None. The README command was checked against a local `filesquid-server` started with a throwaway `FILESQUID_ADMIN_TOKEN` (64 hexadecimal characters) and a data directory under `TMPDIR`; nothing from that run is committed.
+None. The route was checked against a local `filesquid-server` started with a throwaway `FILESQUID_ADMIN_TOKEN` (64 hexadecimal characters) and a data directory under `TMPDIR`; nothing from that run is committed.
 
 ## Test output
 
@@ -167,7 +169,7 @@ Feature: Self-scoped journal route
 
 The skipped scenarios are those of other features whose steps later tasks add.
 
-### README command against a running server
+### The route against a running server
 
 ```text
 $ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8083/api/v1/journal?order=desc&limit=20"
@@ -182,7 +184,7 @@ $ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:8083/api/v1/journal?a
 
 ## Sync Execution Report
 
-No upstream requirement changed: API-S-031, SRS-F-061 and ADR 033 already state the route. Updated in this change: the crate `plan.md` row; API-F2.27 was the last open row of global Task FS-2.4, so the Task FS-2.4 box in `resources/implementation-plan.md` and its row and module box in `resources/implementation-plan-checklist.md` are ticked, with the MVP progress redrawn; the root `README.md` "View logs" section, the contract and the generated UI types.
+No upstream requirement changed: API-S-031, SRS-F-061 and ADR 033 already state the route. Updated in this change: the crate `plan.md` row and its box in `resources/implementation-plan-checklist.md`, under Task FS-2.10 since the owner's decision of 2026-12-10 moved the row there from Task FS-2.4, with the MVP progress redrawn; the contract and the generated UI types. The Task FS-2.4 global box is left as `main` has it. An earlier version of this branch ticked it when this row was still that task's last open row.
 
 ## Routes the UI can now call
 

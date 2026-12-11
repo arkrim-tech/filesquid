@@ -362,3 +362,18 @@ async fn journal_pages_are_never_stored_by_a_cache() {
         assert_eq!(cache, Some("private, no-store"), "{path}");
     }
 }
+
+#[tokio::test]
+async fn descending_paging_continues_with_smaller_ids() {
+    let host = host();
+    let first = format!("{OWN}?operation=file.upload&limit=2&order=desc");
+    let (_, page) = host.get(&first, Some(ANA_TOKEN)).await;
+    assert_eq!(ids(&page), [9, 3]);
+    let cursor = page["next_cursor"].as_i64().expect("cursor");
+    assert_eq!(cursor, 3, "the cursor names the last id of the page");
+    let (_, page) = host
+        .get(&format!("{first}&after={cursor}"), Some(ANA_TOKEN))
+        .await;
+    assert_eq!(ids(&page), [1], "smaller ids than the cursor");
+    assert_eq!(page["next_cursor"], Value::Null);
+}
