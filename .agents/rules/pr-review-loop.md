@@ -25,7 +25,7 @@ Only the owner edits this section. It is updated after the owner's manual testin
 |---|---|
 | Milestone | FileSquid MVP, cut down (macOS desktop, unsigned early-access DMG with libvips bundled; [ADR 035](../../resources/architecture/035-macos-first-desktop-mvp.md)) |
 | Scope | The 27 tasks in the "MVP" section of [resources/implementation-plan-checklist.md](../../resources/implementation-plan-checklist.md). That section is the list: a task is in scope only if it is there. Open work is Tasks FS-2.4, FS-2.5, FS-2.8, FS-3.1 and FS-3.9 |
-| Not in scope | Tasks FS-2.10, FS-2.11 and FS-3.4, which moved to Release A, and every module row marked "moved to Task FS-2.10" |
+| Not in scope | Tasks FS-2.10, FS-2.11 and FS-3.4, which moved to Release 0.2.0, and every module row marked "moved to Task FS-2.10" |
 | Gate task | **Task FS-3.9: FileSquid MVP gate (macOS desktop)**. It no longer depends on Task FS-3.4 |
 | Opened | 2026-10-17. Scope cut on 2026-12-10 (owner decision, recorded in the release sequence of [resources/implementation-plan.md](../../resources/implementation-plan.md)) |
 
@@ -33,14 +33,14 @@ The milestones below follow in this order. None is open. Each opens only when th
 
 | Order | Milestone | Scope | Gate task | Starts after |
 |---|---|---|---|---|
-| 1 | Release A: the rows deferred from the MVP and the first backup release (three devices back up, sync and restore; three stores of one deployment stand in for three geographies; no accounts, no billing, unsigned) | Tasks FS-2.10, FS-2.11, FS-3.4, FS-4.1, 0.6, 5.1, 5.2 and FS-4.3 | **Task FS-4.3** | Task FS-3.9 and the owner's manual testing review |
-| 2 | Release B: Ubuntu (GNOME) and Windows desktop releases, unsigned, with no updater | Task FS-3.11 | **Task FS-3.11** | Task FS-4.3. Release B MUST NOT start while Task FS-4.3 is open |
-| 3 | Full backup release: the browser commit protocol, accounts and billing, hosted preservation in at least three geographies | Tasks 0.11, 5.3, 5.4, 5.5 and FS-4.2 | **Task FS-4.2** | Task FS-3.11 |
+| 1 | Release 0.2.0: the rows deferred from the MVP and the first encrypted backup (three devices back up, sync and restore; three stores of one deployment stand in for three geographies; no accounts, no billing, unsigned) | Tasks FS-2.10, FS-2.11, FS-3.4, FS-4.1, 0.6, 5.1, 5.2 and FS-4.3 | **Task FS-4.3** | Task FS-3.9 and the owner's manual testing review |
+| 2 | Release 0.3.0: Ubuntu (GNOME) and Windows desktop releases, unsigned, with no updater | Task FS-3.11 | **Task FS-3.11** | Task FS-4.3. Release 0.3.0 MUST NOT start while Task FS-4.3 is open |
+| 3 | Release 0.4.0: the browser commit protocol, accounts and billing, hosted preservation in at least three geographies | Tasks 0.11, 5.3, 5.4, 5.5 and FS-4.2 | **Task FS-4.2** | Task FS-3.11 |
 
 Signing and the rest of phase F3R (Task FS-3.5) follow Task FS-4.2.
 
 1. **Inside the milestone:** agents MAY pick up, implement and self-merge tasks in the scope above, in the plan's dependency order.
-2. **Outside the milestone:** agents MUST NOT start a task outside the scope (for example a Release A task, or phase F3R, F4 or I1) on their own. If the owner explicitly asks for one, run the loop below but do not merge; leave the PR for the owner. A pull request that was open on 2026-12-10 for a row that has since moved to Release A is outside the scope: finish its review loop and leave the merge to the owner.
+2. **Outside the milestone:** agents MUST NOT start a task outside the scope (for example a Release 0.2.0 task, or phase F3R, F4 or I1) on their own. If the owner explicitly asks for one, run the loop below but do not merge; leave the PR for the owner. A pull request that was open on 2026-12-10 for a row that has since moved to Release 0.2.0 is outside the scope: finish its review loop and leave the merge to the owner.
 3. **Stop at the gate:** after the gate task's PR is merged, stop. Do not start another task. Report to the owner that the milestone is complete and ready for manual testing review, with links to the gate evidence and any open gaps.
 4. **Next milestone:** work resumes only after the owner replaces the table above with the next milestone's scope and gate task.
 
