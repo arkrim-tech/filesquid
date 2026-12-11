@@ -177,3 +177,7 @@ Answered without a change:
 ### Knowledge base changes by the owner
 
 Owner requests, 2026-12-11, verbatim: "fix the broken links then commit and push again" and "also add json-schema.md to the kb index and README". The owner deleted `.agents/kb/beam-elixir-stack.md` and added [json-schema.md](../../.agents/kb/json-schema.md). The deletion stays ([no-silent-restore.md](../../.agents/rules/no-silent-restore.md)): the two links to the deleted file are removed from the knowledge base's [index](../../.agents/kb/index.md) and [README](../../.agents/kb/README.md), and both now list the JSON Schema reference.
+
+## Review round 2 (Cubic, 2026-12-11)
+
+Cubic reviewed commit `4c45adfb` and raised 1 finding, which is fixed: section 3.5 of [architecture.md](../architecture.md) and its diagram said without condition that recovery points are kept in at least three geographies. Both now give the first backup release's three stores of one deployment, which do not meet F-031's three-geography requirement, and the three geographies from the full backup release.

@@ -515,7 +515,7 @@ A node may authorise several uploading devices. Each device has an Ed25519 publi
 
 Whitelisted devices of one node sync the live working set with Automerge. A device that is not on the whitelist cannot join. Automerge is not a recovery point and not a second OCFL engine ([ADR 016](./architecture/016-rust-ocfl-library.md)). The ciphertext mailbox does not read the Automerge document.
 
-The backup package is an OCFL snapshot of that node. The owner commits and pushes the current snapshot on demand, or on a schedule whose only settings are 1 hour and 24 hours. On demand stays available when a schedule is set. Objects are written first and the manifest last. The live Automerge head is not that package. Recovery points are kept in at least three geographies. The working Drive is not one of those copies. Providers and regions stay an operations decision ([ADR 012](./architecture/012-s3-compatible-ciphertext-storage.md)). The minimum of three geographies does not. The decisive test is: delete a file, let sync complete, restore yesterday's recovery point, and the file is back.
+The backup package is an OCFL snapshot of that node. The owner commits and pushes the current snapshot on demand, or on a schedule whose only settings are 1 hour and 24 hours. On demand stays available when a schedule is set. Objects are written first and the manifest last. The live Automerge head is not that package. From the full backup release, recovery points are kept in at least three geographies. The first backup release keeps each recovery point in three separate stores of one deployment, which stand in for those geographies; it does not meet F-031's three-geography requirement and MUST NOT be presented as geo-distributed. The working Drive is not one of those copies. Providers and regions stay an operations decision ([ADR 012](./architecture/012-s3-compatible-ciphertext-storage.md)). The minimum of three geographies does not. The decisive test is: delete a file, let sync complete, restore yesterday's recovery point, and the file is back.
 
 On upload into a node, EXIF and any other embedded metadata, and any sidecar, move into that file's `<file-uuid>.metadata.md`. The stored bytes are the content after that move. There is no second sidecar. Extracted source values stay distinct from later owner edits. The upload also adds a PROV-O record and a C2PA proof on the ProofMode model, signed by the uploading device key ([ADR 009](./architecture/009-cryptography-webcrypto-compatible-suite.md), [ADR 037](./architecture/037-c2pa-in-release-2.md)). The proof binds the content hash of the stored bytes, the device, the time, and location when the device has it. It records the upload and cites the stripped metadata. It does not claim FileSquid witnessed the original capture, and it does not use ProofMode's OpenPGP bundle. The Content Credentials panel stays in phase C.
 
@@ -528,7 +528,7 @@ flowchart LR
     DevB --> Live
     Live -->|on demand or every 1 or 24 hours| Snap[OCFL snapshot]
     Snap --> Mail[Ciphertext mailbox]
-    Mail --> Geo[Recovery copies in at least three geographies]
+    Mail --> Geo["Recovery copies: three stores of one deployment in the first backup release, at least three geographies from the full backup release"]
 ```
 
 ```mermaid
