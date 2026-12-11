@@ -184,7 +184,9 @@ fn a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart() {
     assert!(rig.gate.wait_held(), "the first file is in hand");
     std::fs::remove_file(folder.join("Notes.txt")).expect("second file gone");
     rig.gate.release();
-    let view = wait_for(&rig, &job, |v| v["done"] == 2);
+    // The last file is counted before the run settles the job's state, so
+    // wait for the run to end, not only for the count.
+    let view = wait_for(&rig, &job, |v| v["done"] == 2 && v["state"] != "running");
     assert_eq!(view["state"], "pending", "waits for a retry: {view}");
     let items = job_items(&rig, &job);
     assert_eq!(items[0]["state"], "copied");
