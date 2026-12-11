@@ -1,0 +1,30 @@
+resources/architecture/041-owner-folder-libraries-and-home-collections.md
+  s_bf3253341e010c::t_1194e371de58e7 13
+resources/architecture/042-aggregate-objects-and-parent-links.md
+  s_bf3253341e010c::t_1194e371de58e7 55,115
+apps/filesquid/crates/api/resources/srs.md
+  s_bf3253341e010c::t_1194e371de58e7 50
+apps/filesquid/crates/api/resources/plan.md
+  s_bf3253341e010c::t_1194e371de58e7 653
+resources/architecture.md
+  s_bf3253341e010c::t_1194e371de58e7 738
+resources/tasks/Task-docs-filesquid-network-Walkthrough.md
+  s_bf3253341e010c::t_1194e371de58e7 106-111,151
+  s_bf3253341e010c::t_fd538d3ab674f1 152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b34e247f95406849bdb634b3e7333ebcc8194663",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
