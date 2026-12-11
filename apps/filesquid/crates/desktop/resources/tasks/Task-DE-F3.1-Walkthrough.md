@@ -2,7 +2,7 @@
 
 Branch `feat/de-f3.1-macos-dmg-overlay`. Module row [DE-F3.1](../plan.md) of global [Task FS-3.1](../../../../../../resources/implementation-plan.md#task-fs-3.1).
 
-**The row is open.** Owner decision 2026-11-11, verbatim: "yes run DE-F3.1, I'll do my own manual mac and windows testing". This work was done on Linux. Everything below up to the heading "Owner's macOS test steps" was run on Linux. Nothing under that heading has been run. The DE-F3.1 box and the Task FS-3.1 box stay unticked until the owner's macOS run passes.
+**The row is open.** Owner decision 2026-11-11, verbatim: "yes run DE-F3.1, I'll do my own manual mac and windows testing". Extended 2026-12-10 (owner decision, verbatim: "Bundle in the MVP DMG"): the app bundle carries its own libvips, so the libvips bundling, the inventory of the bundled app and the Bash 3.2 compatibility of the inventory script are part of this row too. This work was done on Linux. Everything below up to the heading "Owner's macOS test steps" was run on Linux. Nothing under that heading has been run. The DE-F3.1 box and the Task FS-3.1 box stay unticked until the owner's macOS run passes.
 
 ## What changed
 
@@ -10,13 +10,15 @@ Branch `feat/de-f3.1-macos-dmg-overlay`. Module row [DE-F3.1](../plan.md) of glo
 - [`tauri.bundle.macos-dmg.json`](../../tauri.bundle.macos-dmg.json) (new): the bundling overlay of the macOS disk image. `bundle.active` true, `bundle.targets` `["dmg"]`, `bundle.macOS.signingIdentity` `-` (ad hoc), `bundle.macOS.hardenedRuntime` false. It carries no brand, so another distribution passes its own overlay first and this one second.
 - [`tauri.conf.json`](../../tauri.conf.json) is unchanged: `bundle.active` stays false, so no build makes an installer unless the bundling overlay is named. Neither overlay is a `tauri.<platform>.conf.json`, so the CLI merges nothing on its own.
 - [`icons/`](../../icons/): `app-icon.svg` (new) is the FileSquid mark of the UI package on a white rounded square. `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png` and `icon.icns` were generated from it with `npx tauri icon`. They replace three placeholder squares.
-- [`scripts/linked-inventory.sh`](../../scripts/linked-inventory.sh) (new): the linked inventory for the ADR 011 review.
+- [`scripts/linked-inventory.sh`](../../scripts/linked-inventory.sh) (new): the linked inventory for the ADR 011 review. It reads ELF files with `readelf -d` and Mach-O files with `otool`, which parse them without running them, and never runs a program of the subject or of the inspected libvips installation.
+- [`scripts/bundle-libvips.sh`](../../scripts/bundle-libvips.sh) (new, macOS only): copies libvips and every library it links (not macOS's own) into a staging `Frameworks` folder, rewrites each copy's install name and references to `@executable_path/../Frameworks/<file>`, signs each copy ad hoc, refuses ImageMagick, stages no libvips loader module, and writes `tauri.bundle.libvips.json`, the overlay whose `bundle.macOS.files` puts the copies in the app's `Contents/Frameworks`.
+- `filesquid-native` [`workers/media/vips.rs`](../../../native/src/workers/media/vips.rs) and [`workers/media/mod.rs`](../../../native/src/workers/media/mod.rs): a worker whose executable sits in `<name>.app/Contents/MacOS` tries only `Contents/Frameworks/libvips.42.dylib` (and that folder's GObject), never another installation, and the pool starts it with `VIPSHOME` set to `Contents/Resources/vips`, where the bundle has no loader modules, so libvips loads none from elsewhere. Outside a bundle nothing changes.
 - Tests: [`tests/integration/distribution_overlay.rs`](../../tests/integration/distribution_overlay.rs), [`tests/integration/linked_inventory.rs`](../../tests/integration/linked_inventory.rs), [`tests/features/desktop_distribution_overlay_F-058.feature`](../../tests/features/desktop_distribution_overlay_F-058.feature) with [`tests/support/overlay_steps.rs`](../../tests/support/overlay_steps.rs) and [`tests/support/overlay.rs`](../../tests/support/overlay.rs), and the packaged-window spec [`tests/e2e/specs/branding.e2e.mjs`](../../tests/e2e/specs/branding.e2e.mjs).
-- `scripts/verify_tests.sh`: the opt-in desktop packaged-window step (`FILESQUID_DESKTOP_E2E=1`) now builds the production UI before the test-instrumented binary, because the binary embeds the UI at compile time and the branding spec needs the real UI.
-- Root `README.md`: the FileSquid overlay command, the two overlays, the inventory script, the new test command and the UI build before the packaged-window tests.
+- `scripts/verify_tests.sh`: the opt-in desktop packaged-window step (`FILESQUID_DESKTOP_E2E=1`) now builds the production UI before the test-instrumented binary, because the binary embeds the UI at compile time and the branding spec needs the real UI; a failed UI build ends that step (`run_step` now returns 1 on failure).
+- Root `README.md`: unchanged. The owner's README trim on main ("Remove slop from README") removed the desktop build and inventory sections this branch had added; they are not restored (no-silent-restore rule), and the commands are in this walkthrough.
 - [`plan.md`](../plan.md): a Status line on DE-F3.1 with the owner's decision. No box ticked.
 
-No file under `src/` changed. No file in `apps/filesquid/ui` changed: the About view already shows the statement (`settingsBuildNote` in the label table, rendered by `fs-settings.ts`).
+No file under the desktop crate's `src/` changed; in `filesquid-native` only the two media-worker files above. No file in `apps/filesquid/ui` changed: the About view already shows the statement (`settingsBuildNote` in the label table, rendered by `fs-settings.ts`).
 
 ## DE-S-007: One desktop binary MUST serve every distribution through a Tauri config overlay (product name, identifier, icons, UI directory)
 
@@ -38,10 +40,12 @@ No file under `src/` changed. No file in `apps/filesquid/ui` changed: the About 
 | No updater (Task 8.5) | `the_dmg_overlay_configures_no_updater` | |
 | The app shows no early-access label | Packaged-window spec, test 4 | Same spec on macOS (step 4), and by eye in the installed app (step 3) |
 | About states "This macOS build is not signed or notarised by Apple yet." | Packaged-window spec, test 3 | Same |
+| The app carries its own libvips and loads only that copy | `integration_bundle_libvips` (9 tests, stand-in `otool`, `install_name_tool` and `codesign`); `unit_media` (5 tests: bundle candidates, `VIPSHOME`); the CLI accepts the generated overlay and rejects a wrong value type | Staging with the real tools (step 1), `otool -L` of the app's copies (step 3), a thumbnail with Homebrew's libvips moved away (step 5) |
+| No ImageMagick in the bundle (ADR 006) | `it_refuses_a_libvips_that_links_imagemagick`; no loader module is staged | The inventory of the app (step 7) |
 
 `signingIdentity: "-"` is the ad-hoc pseudo-identity of the Tauri macOS signing guide (`https://v2.tauri.app/distribute/sign/macos/`). The Linux build of the CLI does not contain the macOS signing code, so only its configuration check could be run here.
 
-`hardenedRuntime` is false by my choice, and it needs the owner's check. The media workers load libvips at run time from outside the app (below). With the hardened runtime on, macOS library validation refuses a library that the app's own signer did not sign, and an ad-hoc signature has no signer identity. Notarization needs the hardened runtime, so Task 8.5 has to revisit this.
+`hardenedRuntime` is false by my choice, and it needs the owner's check. The media workers load libvips at run time with `dlopen`. With the hardened runtime on, macOS library validation refuses a library that the app's own signer did not sign, and an ad-hoc signature has no signer identity. Notarization needs the hardened runtime, so Task 8.5 has to revisit this.
 
 ## UI-S-033: Settings page composition (the About box) and UI-S-025: Shell composition (the brand)
 
@@ -142,56 +146,88 @@ The branding spec against a binary built over the stub page (the UI not built):
 
 With `FILESQUID_E2E_PRODUCT=ImageSquid FILESQUID_E2E_LOGO=imagesquid` against the FileSquid build, tests 2 and 3 fail (`Expected: "ImageSquid"`, `Received: "FileSquid"`), so the spec does read the brand.
 
+Review round of 2026-12-11 (Cubic's review of 8b4260e, and the open CodeRabbit and Copilot threads), each failing before its change, here on Linux:
+
+- `integration_bundle_libvips`: all 9 tests failed before `scripts/bundle-libvips.sh` existed.
+- `unit_media`: the five bundle tests did not compile before `library_candidates`, `gobject_candidates` and `bundled_vips_home` existed; the pool test then failed until the pool set `VIPSHOME`.
+- `integration_linked_inventory`: 13 tests failed before the inventory changes (`readelf` in place of `ldd`, no program run for the libvips version, one run-wide bound also applied while listing files, unreadable files and a failing `otool -l` reported, every Mach-O magic number, `otool -D` indentation, `--help` printing the whole header, and no Bash array). `it_reports_a_file_it_cannot_read` was also run against the script without its readability check and failed.
+- The branding spec's split-label test fails against the old node-by-node text collection (shown above); its visibility assertions and the Settings navigation of its last test were added to passing tests.
+
+Building Bash 3.2 here to run the scripts under it was refused by this machine's safety check, so Bash 3.2 compatibility is shown by a test that the scripts use no array or Bash 4 syntax, and by the owner's macOS run (step 6), whose `/bin/bash` is 3.2.
+
+
 ### Tests passing
 
-`cargo test -p filesquid-desktop --locked --test integration_distribution_overlay --test integration_linked_inventory`:
+`cargo test -p filesquid-desktop --locked --features test-webdriver --test integration_distribution_overlay --test integration_bundle_libvips --test integration_linked_inventory --test features` (the features summary is the last block):
 
 ```text
+     Running tests/features.rs (features)
+     Running tests/integration/bundle_libvips.rs (integration_bundle_libvips)
+test it_refuses_a_library_that_does_not_exist ... ok
+test it_refuses_a_linked_library_it_cannot_find ... ok
+test it_refuses_a_libvips_that_links_imagemagick ... ok
+test it_refuses_two_libraries_with_one_file_name ... ok
+test it_uses_no_shell_feature_newer_than_the_bash_macos_ships ... ok
+test it_points_every_staged_library_at_the_bundle ... ok
+test it_signs_every_staged_library_ad_hoc_after_rewriting_it ... ok
+test it_stages_libvips_and_every_library_it_links_except_the_system_ones ... ok
+test it_writes_the_overlay_that_puts_the_staged_libraries_in_the_app ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
      Running tests/integration/distribution_overlay.rs (integration_distribution_overlay)
 test no_platform_file_merges_bundling_in_without_being_named ... ok
-test the_base_configuration_alone_builds_no_installer ... ok
 test later_overlays_win_in_the_order_the_cli_merges_them ... ok
+test the_base_configuration_alone_builds_no_installer ... ok
 test the_dmg_overlay_builds_a_dmg_and_no_other_installer ... ok
 test the_dmg_overlay_carries_no_brand_so_every_distribution_reuses_it ... ok
-test the_dmg_overlay_leaves_the_hardened_runtime_off_for_the_run_time_loaded_libvips ... ok
-test the_dmg_overlay_signs_ad_hoc_and_never_with_a_developer_id ... ok
 test the_dmg_overlay_configures_no_updater ... ok
+test the_dmg_overlay_signs_ad_hoc_and_never_with_a_developer_id ... ok
+test the_dmg_overlay_leaves_the_hardened_runtime_off_for_the_run_time_loaded_libvips ... ok
 test the_filesquid_overlay_changes_nothing_the_base_configuration_decides_about_security ... ok
-test the_filesquid_overlay_names_the_default_ui_directory ... ok
 test the_filesquid_overlay_lists_icons_that_exist_with_a_macos_icon_among_them ... ok
+test the_filesquid_overlay_names_the_default_ui_directory ... ok
 test the_filesquid_overlay_names_the_product_and_the_identifier ... ok
 test the_filesquid_overlay_turns_no_bundling_on ... ok
 test the_macos_icon_is_an_apple_icon_image ... ok
 test the_capability_policy_holds_with_the_overlays_merged ... ok
-test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
      Running tests/integration/linked_inventory.rs (integration_linked_inventory)
 test it_accepts_a_statically_linked_file_as_having_no_libraries ... ok
-test it_fails_when_imagemagick_is_bundled_inside_the_subject ... ok
-test it_does_not_take_build_options_from_an_unrelated_vips_program ... ok
+test it_counts_every_kind_of_mach_o_file_as_an_object ... ok
+test it_bounds_the_files_it_lists_in_a_folder ... ok
 test it_fails_when_a_linked_library_cannot_be_found ... ok
+test it_fails_when_imagemagick_is_bundled_inside_the_subject ... ok
+test it_bounds_the_whole_run_and_not_each_walk ... ok
 test it_fails_when_imagemagick_is_in_the_inventory ... ok
+test it_finds_the_libvips_bundled_beside_the_app_executable_in_a_volume ... ok
 test it_fails_when_the_rust_crates_cannot_be_listed ... ok
 test it_finds_the_app_executable_inside_a_mounted_volume ... ok
+test it_leaves_a_dylibs_own_install_name_out_of_its_dependencies ... ok
 test it_lists_the_dynamic_libraries_of_a_real_binary ... ok
 test it_keeps_the_whole_path_of_a_library_in_a_folder_with_spaces ... ok
 test it_lists_the_run_time_loaded_libvips_and_its_loader_modules ... ok
+test it_looks_for_libvips_where_the_dynamic_loader_looks_first ... ok
+test it_lists_the_rust_crates_with_their_licences ... ok
 test it_refuses_a_folder_with_no_executable_in_it ... ok
 test it_refuses_a_subject_that_does_not_exist ... ok
-test it_never_runs_text_from_the_subject_path ... ok
 test it_lists_the_crates_of_the_features_the_subject_was_built_with ... ok
-test it_reports_a_folder_it_cannot_enumerate ... ok
+test it_never_runs_a_program_from_the_inspected_installation ... ok
+test it_never_runs_text_from_the_subject_path ... ok
 test it_reports_a_library_whose_inspection_fails ... ok
-test it_lists_the_rust_crates_with_their_licences ... ok
+test it_reports_a_file_it_cannot_read ... ok
 test it_reports_a_resolved_library_path_that_is_not_a_file ... ok
+test it_reports_a_run_path_listing_that_fails ... ok
+test it_reports_a_folder_it_cannot_enumerate ... ok
 test it_reports_a_library_it_cannot_inspect ... ok
+test it_uses_no_shell_feature_newer_than_the_bash_macos_ships ... ok
 test it_reports_a_run_time_library_that_does_not_exist ... ok
+test its_help_shows_the_whole_header ... ok
 test it_reports_a_run_time_library_reached_through_a_symbolic_link_loop_as_missing ... ok
 test it_walks_a_bundled_library_from_the_executable_that_loads_it ... ok
 test it_says_when_libvips_is_missing_and_lists_it_when_it_is_installed ... ok
-test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 23.25s
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.46s
 ```
 
-`cargo test -p filesquid-desktop --locked --features test-webdriver --test features`, the new feature and the summary:
+The new feature of `features`:
 
 ```text
 Feature: One desktop binary is branded and packaged through configuration overlays
@@ -233,41 +269,70 @@ Feature: One desktop binary is branded and packaged through configuration overla
    ✔  When the capability policy checks that configuration for "macos"
    ✔  Then the policy should refuse the enabled capability list "default, wide"
 [Summary]
-8 features
-72 scenarios (72 passed)
-326 steps (326 passed)
+9 features
+79 scenarios (79 passed)
+364 steps (364 passed)
 ```
 
-The packaged-window branding spec, against the binary the CLI built with both overlays, under Xvfb (`xvfb-run -a npm run test:e2e` in `tests/e2e`):
+`cargo test -p filesquid-native --features desktop --locked --test unit_media` (the bundle tests and the summary):
+
+```text
+test a_bundled_worker_looks_for_libvips_modules_only_inside_the_bundle ... ok
+test a_folder_named_like_a_bundle_part_is_not_a_bundle ... ok
+test inside_an_app_bundle_only_the_bundled_libvips_is_a_candidate ... ok
+test outside_an_app_bundle_the_platform_names_are_the_candidates ... ok
+test the_pool_gives_a_bundled_worker_the_bundle_as_its_libvips_home ... ok
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.93s
+```
+
+The packaged-window branding spec, against the binary the CLI built with the FileSquid and DMG overlays and `--features test-webdriver`, under Xvfb (`xvfb-run -a npx wdio run ./wdio.conf.mjs --spec specs/branding.e2e.mjs` in `tests/e2e`):
 
 ```text
 [WebKitGTK 605.1.15 linux #0-0] Running: WebKitGTK (v605.1.15) on linux
+[WebKitGTK 605.1.15 linux #0-0] Session ID: 62e81735-2d12-4dc5-bb94-622b05528a67
+[WebKitGTK 605.1.15 linux #0-0]
 [WebKitGTK 605.1.15 linux #0-0] » specs/branding.e2e.mjs
 [WebKitGTK 605.1.15 linux #0-0] the distribution's brand in a packaged window
 [WebKitGTK 605.1.15 linux #0-0]    ✓ runs the production UI, not the build script's stub page
 [WebKitGTK 605.1.15 linux #0-0]    ✓ shows the product name and the logo mark at the top of the sidebar
 [WebKitGTK 605.1.15 linux #0-0]    ✓ states in Settings, About that the macOS build is not signed or notarised
+[WebKitGTK 605.1.15 linux #0-0]    ✓ detects an early-access label split across elements in a shadow tree
 [WebKitGTK 605.1.15 linux #0-0]    ✓ shows no early-access label on the Settings page or the file browser
-[WebKitGTK 605.1.15 linux #0-0] 4 passing (142ms)
-Spec Files:	 7 passed, 1 failed, 8 total (100% completed) in 00:00:20  
+[WebKitGTK 605.1.15 linux #0-0]
+[WebKitGTK 605.1.15 linux #0-0] 5 passing (286ms)
+Spec Files:	 1 passed, 1 total (100% completed) in 00:00:02
 ```
 
-That run's one failed spec file is `libraries.e2e.mjs`, with two failing tests ("opens, copies and rebuilds the media library through its location ID": the rebuild job lists 2 objects where the opening counted 1; and the repair test after it, 409 for 200). It is not caused by this branch: the same two tests fail when `libraries.e2e.mjs` is run alone, and when the binary is built with plain `cargo build` over the stub page, and this branch changes no file under `src/`. The other seven spec files pass. The hook runs this suite only with `FILESQUID_DESKTOP_E2E=1`, so a `FULL=1` run does not show it.
+The whole packaged-window suite is run by the hook with `FILESQUID_DESKTOP_E2E=1` only; its last full run on this branch is recorded above (one existing spec file, `libraries.e2e.mjs`, failed there independently of this branch).
+
+The overlay `bundle-libvips.sh` writes, generated with stand-in macOS tools, passed to the pinned CLI as a third `--config` (`npm run desktop:build -- --debug --no-bundle --config tauri.filesquid.json --config tauri.bundle.macos-dmg.json --config <out>/tauri.bundle.libvips.json --features test-webdriver`): the build finished with `Built application at: <target>/debug/filesquid-desktop`. The same command with `--config '{"bundle":{"macOS":{"files":{"Frameworks/x.dylib":5}}}}'` stops with:
+
+```text
+       Error `"tauri.conf.json"` error on `bundle > macOS > files > Frameworks/x.dylib`: 5 is not of type "string"
+```
+
+Cargo rebuilds the desktop crate when the UI build changes the embedded files (checked for Cubic's finding on `verify_tests.sh`): after `touch ui/dist/index.html`, `cargo build -v -p filesquid-desktop --features test-webdriver --locked` printed:
+
+```text
+       Dirty filesquid-desktop v0.1.0 (/home/user/filesquid/apps/filesquid/crates/desktop): the file `crates/desktop/../../ui/dist/index.html` has changed (1796966249.926347661s, 25s after last build at 1796966224.122346127s)
+   Compiling filesquid-desktop v0.1.0 (/home/user/filesquid/apps/filesquid/crates/desktop)
+```
 
 ### Linked inventory of the Linux build
 
-`bash crates/desktop/scripts/linked-inventory.sh "${CARGO_TARGET_DIR:-target}/debug/filesquid-desktop"` from `apps/filesquid`, exit status 2. This proves the method. It is not the DMG's inventory. Counts: 128 `lib link` rows, 60 `lib runtime` rows, 311 `crate` rows. All rows except `lib` and `crate`:
+`bash crates/desktop/scripts/linked-inventory.sh --features test-webdriver "$CARGO_TARGET_DIR/debug/filesquid-desktop"` from `apps/filesquid`, exit status 2. This proves the method on Linux; it is not the app's inventory. Counts: 128 `lib link` rows, 60 `lib runtime` rows, 322 `crate` rows (the test feature adds the WebDriver plugin's crates). The `readelf` reader found the same 128 linked and 60 run-time libraries as the earlier `ldd` run. All rows except `lib` and `crate`:
 
 ```text
 # FileSquid linked inventory (ADR 011 review input)
 # subject: filesquid-desktop
 # platform: Linux x86_64
 # main executable: filesquid-desktop
+# crate features: test-webdriver
 ## Files scanned
-file	<target>/debug/filesquid-desktop
+file	filesquid-desktop
 ## Run-time loaded libvips
 vips	library	/usr/lib/x86_64-linux-gnu/libvips.so.42.17.1
-vips	build-options	unknown: no vips program found to report them
+vips	version	42.17.1 (from the file name)
 module	/usr/lib/x86_64-linux-gnu/vips-modules-8.15/vips-heif.so
 module	/usr/lib/x86_64-linux-gnu/vips-modules-8.15/vips-jxl.so
 module	/usr/lib/x86_64-linux-gnu/vips-modules-8.15/vips-magick.so
@@ -295,136 +360,107 @@ lib	runtime	dpkg:libtiff6:amd64 4.5.1+git230720-4ubuntu2.5	/usr/lib/x86_64-linux
 lib	runtime	dpkg:libvips42t64:amd64 8.15.1-1.1build4	/usr/lib/x86_64-linux-gnu/libvips.so.42.17.1
 ```
 
-The licence expressions of the 311 crates, counted:
-
-```text
-    129 MIT OR Apache-2.0
-     97 MIT
-     25 Apache-2.0 OR MIT
-     18 Unicode-3.0
-      7 MIT/Apache-2.0
-      5 MPL-2.0
-      3 Unlicense OR MIT
-      2 Unlicense/MIT
-      2 MIT OR Zlib OR Apache-2.0
-      2 BSD-3-Clause
-      2 BSD-2-Clause
-      2 Apache-2.0/MIT
-      2 Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
-      2 Apache-2.0
-      1 Zlib
-      1 MIT OR Apache-2.0 OR Zlib
-      1 MIT AND BSD-3-Clause
-      1 ISC
-      1 CC0-1.0 OR MIT-0 OR Apache-2.0
-      1 BSD-3-Clause/MIT
-      1 BSD-3-Clause AND MIT
-      1 Apache-2.0 OR BSL-1.0
-      1 Apache-2.0 AND MIT
-      1 Apache-2.0 / MIT
-      1 0BSD OR MIT OR Apache-2.0
-      1 (MIT OR Apache-2.0) AND Unicode-3.0
-      1 (Apache-2.0 OR MIT) AND BSD-3-Clause
-```
-
-Exit status 2 is the script working as intended: Ubuntu's libvips package carries the ImageMagick loader module (`vips-magick.so`), which [ADR 006](../../../../../../resources/architecture/006-libvips-native-stills-not-imagemagick.md) says the inventory must exclude.
+Exit status 2 is the script working as intended: Ubuntu's libvips package carries the ImageMagick loader module (`vips-magick.so`), which [ADR 006](../../../../../../resources/architecture/006-libvips-native-stills-not-imagemagick.md) excludes. The macOS app carries no loader module at all.
 
 ## What the owner needs to decide or know
 
-1. **The disk image contains no libvips.** The media workers load libvips at run time by name (`libvips.42.dylib`, then `/opt/homebrew/lib/libvips.42.dylib`; `LIBRARY_NAMES` in `crates/native/src/workers/media/vips.rs`). The bundling overlay adds no library to the app. So the installed app makes previews only on a Mac that has libvips from Homebrew, and the libvips in the review's inventory is the one on the build Mac, not one inside the DMG. [ADR 011](../../../../../../resources/architecture/011-native-media-adapters-and-ffmpeg-license.md) says the native adapters are "all bundled in per-OS installers (not PATH)". Putting libvips and its libraries inside the app is not in this row's text and cannot be built or tested on Linux. I did not change the ADR or the code. Decision needed: bundle libvips into the DMG in a follow-up row before FS-3.1 closes, or ship the early-access DMG with libvips as a stated prerequisite.
-2. **ImageMagick in the inventory.** Homebrew's `vips` formula may bring the ImageMagick loader, as Ubuntu's package does. The workers block the Magick operations at run time, but ADR 006 excludes ImageMagick from the inventory itself. Step 5 will show which it is on the Mac.
-3. **`hardenedRuntime` false** (above).
-4. **The app icon** is my arrangement of the existing mark on a white rounded square. Replace `icons/app-icon.svg` and rerun `npx tauri icon` if the owner has an official app icon.
-5. **The About statement names macOS on every OS.** `settingsBuildNote` is shown unconditionally, so a Linux or Windows build (DE-F3.3) will also say "This macOS build…". That is UI work for the UI lane.
-6. **Two `libraries.e2e.mjs` tests fail on Linux before this branch's change** (above).
+1. **Which loaders the app carries.** `bundle-libvips.sh` stages libvips and the libraries it links, and no libvips loader module. JPEG, PNG, TIFF and WebP are read by libvips itself through the libraries it links, which are staged; HEIF, JPEG XL, OpenSlide and PDF (Poppler) are modules and are left out, ImageMagick always. If the app should read any of those, that is a decision for the ADR 011 review first.
+2. **ImageMagick.** Homebrew's `vips` formula may link ImageMagick into libvips itself rather than as a module. The script then refuses with exit status 2 (step 1 shows it). A libvips built without ImageMagick is then needed.
+3. **`hardenedRuntime` is still false.** Notarization (Task 8.5) needs it, and with it macOS validates every library the app loads; Task 8.5 has to check the bundled copies under a Developer ID.
+4. **The app icon** is the existing FileSquid mark on a white rounded square. Replace `icons/app-icon.svg` and rerun `npx tauri icon` if there is an official icon.
+5. **The About statement names macOS on every OS.** `settingsBuildNote` is shown unconditionally, so a Linux or Windows build (DE-F3.3) will also say "This macOS build…". That is work for the UI lane.
+6. **Bash 3.2 was not run here** (above): step 6 runs both scripts' tests under macOS's `/bin/bash`.
 
-## Owner's macOS test steps (not executed on this machine)
+## Owner's macOS test steps (not executed here)
 
-None of these commands has been run. They are written from the Linux runs above, the pinned CLI's help and the Tauri macOS guide. Please report anything that differs.
+None of these steps has been run: this machine is Linux. They are written from the Linux runs above, the pinned CLI's help and its validation of the overlays, and the Tauri macOS signing guide. Please report anything that differs. **Every command block starts in the repository root.**
 
-Before starting: Xcode Command Line Tools (`xcode-select --install`), `rustup` (the workspace pins its toolchain), Node 22.12 or later, and this branch checked out. For previews, libvips from Homebrew (`brew install vips`).
+Before starting: Xcode Command Line Tools (`xcode-select --install`), `rustup` (the workspace pins its toolchain), Node 22.12 or later, Homebrew's libvips (`brew install vips`), and this branch checked out.
 
-### 1. Build the disk image
+1. **Stage libvips for the bundle.**
 
-```sh
-cd apps/filesquid/ui
-npm ci
-npm run desktop:build -- --config tauri.filesquid.json --config tauri.bundle.macos-dmg.json
-```
+   ```sh
+   bash apps/filesquid/crates/desktop/scripts/bundle-libvips.sh --out "$HOME/filesquid-libvips"
+   ```
 
-Expect: the UI build, a release build of `filesquid-desktop`, then lines naming `FileSquid.app` and a `.dmg` under `apps/filesquid/target/release/bundle/` (`macos/FileSquid.app` and `dmg/FileSquid_0.1.0_aarch64.dmg`, or `_x64` on an Intel Mac). macOS may ask to let the terminal control Finder while the bundler lays out the disk image window; allow it.
+   Expect `bundle-libvips: staged N libraries in …/Frameworks` and the overlay path, exit status 0. Exit status 2 means Homebrew's libvips links ImageMagick (decision 2). Send back: the output and `ls "$HOME/filesquid-libvips/Frameworks"`.
 
-Send back: the last 20 lines of the output, and the exact `.dmg` file name.
+2. **Build the disk image**, without any signing identity from the environment, so the overlay's ad-hoc identity is the one used:
 
-### 2. Check the signature
+   ```sh
+   cd apps/filesquid/ui
+   npm ci
+   env -u APPLE_SIGNING_IDENTITY -u APPLE_CERTIFICATE npm run desktop:build -- --config tauri.filesquid.json --config tauri.bundle.macos-dmg.json --config "$HOME/filesquid-libvips/tauri.bundle.libvips.json"
+   ```
 
-```sh
-cd apps/filesquid/target/release/bundle/macos
-codesign -dv --verbose=4 FileSquid.app
-codesign --verify --deep --strict --verbose=2 FileSquid.app
-spctl --assess --type execute -vv FileSquid.app
-```
+   Expect a release build, then `FileSquid.app` and a `.dmg` under `apps/filesquid/target/release/bundle/` (`macos/` and `dmg/FileSquid_0.1.0_aarch64.dmg`, or `_x64` on Intel). macOS may ask to let the terminal control Finder while the disk image window is laid out; allow it. Send back: the last 20 lines and the `.dmg` file name.
 
-Expect from the first command: `Identifier=tech.filesquid.desktop`, `Signature=adhoc`, `TeamIdentifier=not set`, and no `runtime` in the `flags` of the `CodeDirectory` line. From the second: `valid on disk` and `satisfies its Designated Requirement`. From the third: `rejected`, because the app is not notarised; that is the expected early-access state.
+3. **Check the signature and the bundled libraries.**
 
-Send back: the full output of the three commands.
+   ```sh
+   cd apps/filesquid/target/release/bundle/macos
+   codesign -dv --verbose=4 FileSquid.app
+   codesign --verify --deep --strict --verbose=2 FileSquid.app
+   spctl --assess --type execute -vv FileSquid.app
+   otool -L FileSquid.app/Contents/Frameworks/libvips.42.dylib
+   ```
 
-### 3. Install and look at the app
+   Expect `Identifier=tech.filesquid.desktop`, `Signature=adhoc`, `TeamIdentifier=not set` and no `runtime` flag; `valid on disk` and `satisfies its Designated Requirement`; `rejected` from `spctl` (not notarised, as expected); and every non-system line of `otool -L` starting with `@executable_path/../Frameworks/`. Send back: the full output.
 
-1. Open the `.dmg` in Finder and drag FileSquid to Applications.
-2. Open FileSquid from Applications. A build made on the same Mac opens without a Gatekeeper prompt. To see what a downloader sees, send the `.dmg` to yourself (for example through a browser download), open that copy, and use System Settings → Privacy & Security → Open Anyway when macOS blocks it. The install guide of Task FS-3.1 needs the exact wording macOS shows.
-3. Check: the Finder and Dock icon is the FileSquid mark on a white rounded square; the menu bar says FileSquid; the window title is FileSquid; the sidebar shows the logo mark and "FileSquid".
-4. Open Settings. Under "About FileSquid" check the logo, "FileSquid 0.1.0" and the line "This macOS build is not signed or notarised by Apple yet."
-5. Check that "early access" appears nowhere in the app.
-6. Create a library, import a JPEG or PNG and check that its thumbnail appears. A thumbnail means the app loaded libvips. If none appears, note whether Homebrew's libvips is installed.
+4. **Install and look at the app.** Open the `.dmg`, drag FileSquid to Applications and open it. To see what a downloader sees, download the `.dmg` to yourself and use System Settings → Privacy & Security → Open Anyway when macOS blocks it; the install guide of Task FS-3.1 needs that wording. Check the icon (the mark on a white rounded square), the menu bar, the window title and the sidebar ("FileSquid" and the mark), then Settings → About FileSquid: the logo, "FileSquid 0.1.0" and "This macOS build is not signed or notarised by Apple yet.", and no "early access" anywhere. Send back: screenshots of the About box and the Dock icon, and what macOS said.
 
-Send back: a screenshot of the About box and of the Dock icon, what macOS said at step 2, and whether the thumbnail appeared.
+5. **Prove the app uses its own libvips.** Move Homebrew's away for the test, import a JPEG or PNG, check that its thumbnail appears, then put it back:
 
-### 4. Run the packaged-window tests on macOS
+   ```sh
+   brew unlink vips
+   ```
 
-```sh
-cd apps/filesquid/ui
-npm run desktop:build -- --debug --no-bundle --config tauri.filesquid.json --features test-webdriver
-cd ../crates/desktop/tests/e2e
-npm ci
-npx wdio run ./wdio.conf.mjs --spec specs/branding.e2e.mjs
-npm run test:e2e
-```
+   (import and check the thumbnail in the app, then)
 
-Expect from the branding spec: `5 passing`. The whole suite (`npm run test:e2e`) had two failing tests in `libraries.e2e.mjs` on Linux; say whether they fail on macOS too. The test-instrumented binary is a debug build with a WebDriver server in it. It is not the app inside the DMG, which has none; step 3 is the check of that app.
+   ```sh
+   brew link vips
+   ```
 
-Also run the configuration and inventory tests, which use `otool` on macOS:
+   Expect the thumbnail. Send back: whether it appeared.
 
-```sh
-cd apps/filesquid
-cargo test -p filesquid-desktop --locked --test integration_distribution_overlay --test integration_linked_inventory
-```
+6. **Run the tests on macOS** (their shell scripts run under macOS's `/bin/bash` 3.2):
 
-Expect: `15 passed` and `17 passed` (six tests run on Linux only: three build an executable with `rustc` against their own shared library, three put a stand-in `ldd` on `PATH`).
+   ```sh
+   cd apps/filesquid
+   cargo test -p filesquid-desktop --locked --test integration_distribution_overlay --test integration_bundle_libvips --test integration_linked_inventory
+   cargo test -p filesquid-native --features desktop --locked --test unit_media
+   ```
 
-Send back: the output of the three test commands.
+   Expect `15 passed`, `9 passed` and `26 passed` (seven inventory tests run on Linux only), then the media tests passing. Then the packaged-window tests:
 
-### 5. Produce the linked inventory for the ADR 011 review
+   ```sh
+   cd apps/filesquid/ui
+   npm run desktop:build -- --debug --no-bundle --config tauri.filesquid.json --features test-webdriver
+   cd ../crates/desktop/tests/e2e
+   npm ci
+   npx wdio run ./wdio.conf.mjs --spec specs/branding.e2e.mjs
+   npm run test:e2e
+   ```
 
-```sh
-cd apps/filesquid
-bash crates/desktop/scripts/linked-inventory.sh target/release/bundle/macos/FileSquid.app > "$HOME/Desktop/filesquid-dmg-inventory.txt"
-echo "exit status: $?"
-brew list --versions vips
-vips --vips-config
-```
+   Expect `5 passing` for the branding spec; say whether `libraries.e2e.mjs` fails on macOS too. Send back: the output of each command.
 
-Expect: exit status 0, a `file` row for `Contents/MacOS/filesquid-desktop`, `lib` rows marked `system` for the macOS frameworks and `homebrew:<formula> <version>` for libvips and what it loads, `vips` and `module` rows, and a few hundred `crate` rows. Exit status 2 means ImageMagick is in the inventory; exit status 3 means no libvips was found; exit status 1 with a `finding unresolved`, `uninspected`, `runtime-missing` or `crates-unlisted` row means the inventory is incomplete. Check that the `# main executable:` line names `FileSquid.app/Contents/MacOS/filesquid-desktop`. Each is a finding for the review, not a script failure. `finding unresolved` rows name a library the script could not find; the macOS path of the script has never been run, so please report those.
+7. **Produce the linked inventory for the ADR 011 review**, naming the bundled libvips so a missing copy stays a finding:
 
-Send back: `filesquid-dmg-inventory.txt`, the exit status, and the output of the two `brew`/`vips` commands. That file is the input to the ADR 011 licence and patent review, which MUST pass before the DMG goes to anyone outside the development team (ADR 035 Decision 5).
+   ```sh
+   cd apps/filesquid
+   bash crates/desktop/scripts/linked-inventory.sh --runtime-lib target/release/bundle/macos/FileSquid.app/Contents/Frameworks/libvips.42.dylib target/release/bundle/macos/FileSquid.app > "$HOME/Desktop/filesquid-dmg-inventory.txt"
+   echo "exit status: $?"
+   ```
+
+   Expect exit status 0; a `# main executable: Contents/MacOS/filesquid-desktop` line; `lib` rows marked `system` for macOS's libraries and `bundled` for the app's copies; a `vips version` row; and a few hundred `crate` rows. Exit status 1 with `unresolved`, `uninspected`, `unlisted`, `runtime-missing` or `crates-unlisted`, or 2 for ImageMagick, is a finding for the review. Send back: `filesquid-dmg-inventory.txt` and the exit status. That file is the input to the ADR 011 licence and patent review, which MUST pass before the DMG goes to anyone outside the development team (ADR 035 Decision 5).
 
 ## Coverage
 
-The repository sets no coverage threshold for the desktop crate, and no coverage tool ran. This branch adds no code under `src/`. Each key of the two overlay files is asserted by a test in `distribution_overlay.rs`. In the inventory script, the Linux path, the stand-in libvips and module path, the ImageMagick finding and the three refusals are exercised by `linked_inventory.rs`; the macOS path (`otool`, install-name and run-path resolution along the loading chain with each run path expanded relative to the image that declares it, the dylib's own install name left out, Homebrew owners) is not exercised by anything yet.
+No coverage report is produced for this crate yet: coverage reports in the hook are plan row Task FS-2.11 (Coverage reports in the hook, Release A). The macOS path of both scripts is exercised on Linux only with stand-in tools; the real tools run in the owner's steps.
 
 ## Mocked Environment Variables
 
-None. The packaged-window run used the suite's own defaults (a run directory for the app data and the media library).
+None. The tests set `FILESQUID_INVENTORY_PLATFORM` and `FILESQUID_INVENTORY_MAX_ITEMS` for the inventory script only inside their own child processes.
 
 ## Hook
 

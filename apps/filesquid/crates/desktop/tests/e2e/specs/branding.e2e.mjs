@@ -45,26 +45,52 @@ function readBrand() {
     }
     return found;
   };
-  /** What an image shows: its file, whether it decoded, and its text alternative. */
+  /** Whether `element` takes up space and is not hidden, transparent or out of view. */
+  const shown = (element) => {
+    if (!element) return false;
+    const box = element.getBoundingClientRect();
+    const styled = element.checkVisibility
+      ? element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+      : getComputedStyle(element).visibility !== "hidden";
+    return box.width > 0 && box.height > 0 && styled;
+  };
+  /** The text of `root`'s text nodes, leaving out the contents of `<script>` and `<style>`. */
+  const renderedText = (root) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const parts = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.parentElement?.closest("script, style")) parts.push(node.textContent ?? "");
+    }
+    return parts.join("");
+  };
+  /** What an image shows: its file, whether it decoded and is visible, and its alternative. */
   const image = (img) =>
-    img ? { src: img.getAttribute("src") ?? "", drawn: img.naturalWidth > 0, alt: img.alt } : null;
+    img
+      ? {
+          src: img.getAttribute("src") ?? "",
+          drawn: img.naturalWidth > 0,
+          shown: shown(img),
+          alt: img.alt,
+        }
+      : null;
   const elements = everyElement(document);
   const first = (selector) => elements.find((element) => element.matches(selector));
-  // Each element's complete text, so a label split across child elements ("<span>Early</span>
-  // <span>access</span>") is read as one string, and each shadow root's complete text, which
-  // its host's textContent leaves out; plus the text alternatives a reader announces.
+  // Each element's whole rendered text, so a label split across child elements
+  // ("<span>Early</span> <span>access</span>") is read as one string, and each shadow root's
+  // whole text, which its host's text leaves out; style sheets and scripts are not text. Plus
+  // the text alternatives a reader announces.
   const texts = [
     ...elements
-      .filter((element) => !["SCRIPT", "STYLE"].includes(element.tagName))
+      .filter((element) => !element.matches("script, style"))
       .flatMap((element) => [
-        element.textContent ?? "",
+        renderedText(element),
         ...["alt", "title", "aria-label", "placeholder"].map(
           (name) => element.getAttribute(name) ?? "",
         ),
       ]),
     ...elements
       .filter((element) => element.shadowRoot)
-      .map((element) => element.shadowRoot.textContent ?? ""),
+      .map((element) => renderedText(element.shadowRoot)),
   ]
     .map((text) => text.replace(/\s+/g, " ").trim())
     .filter((text) => text !== "");
@@ -72,11 +98,16 @@ function readBrand() {
     shell: Boolean(first("fs-app-shell")?.shadowRoot),
     title: document.title,
     sidebarName: first(".brand h1")?.textContent ?? null,
+    sidebarNameShown: shown(first(".brand h1")),
     sidebarLogo: image(first(".brand img")),
     aboutVersion: first(".about .version")?.textContent ?? null,
     aboutNotes: elements
       .filter((element) => element.matches(".about .about-note"))
       .map((element) => element.textContent ?? ""),
+    aboutNotesShown: elements
+      .filter((element) => element.matches(".about .about-note") && shown(element))
+      .map((element) => element.textContent ?? ""),
+    aboutVersionShown: shown(first(".about .version")),
     aboutLogo: image(first(".about > img")),
     texts,
   };
@@ -106,7 +137,9 @@ describe("the distribution's brand in a packaged window", () => {
     });
     const brand = await browser.execute(readBrand);
     expect(brand.sidebarName).toBe(PRODUCT);
+    expect(brand.sidebarNameShown).toBe(true);
     expect(brand.sidebarLogo.src).toContain(LOGO);
+    expect(brand.sidebarLogo.shown).toBe(true);
     expect(brand.sidebarLogo.alt).not.toBe("");
     expect(brand.title).toBe(PRODUCT);
   });
@@ -120,10 +153,12 @@ describe("the distribution's brand in a packaged window", () => {
       timeoutMsg: "the About box and its logo did not appear on the Settings page",
     });
     const brand = await browser.execute(readBrand);
-    expect(brand.aboutNotes).toContain(UNSIGNED_STATEMENT);
+    expect(brand.aboutNotesShown).toContain(UNSIGNED_STATEMENT);
     expect(brand.aboutVersion.startsWith(`${PRODUCT} `)).toBe(true);
     expect(brand.aboutVersion).toMatch(/\d+\.\d+\.\d+/);
+    expect(brand.aboutVersionShown).toBe(true);
     expect(brand.aboutLogo.src).toContain(LOGO);
+    expect(brand.aboutLogo.shown).toBe(true);
   });
 
   it("detects an early-access label split across elements in a shadow tree", async () => {
@@ -148,6 +183,13 @@ describe("the distribution's brand in a packaged window", () => {
   });
 
   it("shows no early-access label on the Settings page or the file browser", async () => {
+    await browser.execute(() => {
+      window.location.hash = "#/settings";
+    });
+    await browser.waitUntil(async () => (await browser.execute(readBrand)).aboutLogo?.drawn, {
+      timeout: 30000,
+      timeoutMsg: "the About box and its logo did not appear on the Settings page",
+    });
     const settings = await browser.execute(readBrand);
     expect(settings.texts.length).toBeGreaterThan(10);
     expect(settings.texts.filter((text) => EARLY_ACCESS.test(text))).toEqual([]);

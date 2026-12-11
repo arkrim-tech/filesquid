@@ -70,15 +70,32 @@ pub fn text_at<'a>(conf: &'a Value, pointer: &str) -> Option<&'a str> {
     conf.pointer(pointer).and_then(Value::as_str)
 }
 
-/// The strings of the array at `pointer` in `conf`; empty when it is not an array. Pure.
+/// The strings of the array at `pointer` in `conf`. Pure.
+///
+/// # Panics
+/// Nothing at `pointer` is an array, or one of its entries is not a string, so a mistyped
+/// pointer or a malformed entry fails the test instead of reading as an empty list.
 pub fn list_at(conf: &Value, pointer: &str) -> Vec<String> {
-    conf.pointer(pointer)
+    let items = conf
+        .pointer(pointer)
         .and_then(Value::as_array)
-        .map(|items| {
-            items
-                .iter()
-                .filter_map(|item| item.as_str().map(String::from))
-                .collect()
+        .unwrap_or_else(|| panic!("{pointer} is not an array in {conf}"));
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(String::from)
+                .unwrap_or_else(|| panic!("{pointer} holds a non-string entry {item}"))
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+/// An overlay shaped like another distribution's (`apps/imagesquid/tauri.imagesquid.json`).
+pub fn other_distribution() -> Value {
+    serde_json::json!({
+        "productName": "ImageSquid",
+        "identifier": "app.imagesquid.desktop",
+        "build": { "frontendDist": "../../../imagesquid/dist" },
+        "app": { "windows": [{ "label": "main", "title": "ImageSquid" }] }
+    })
 }

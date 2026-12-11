@@ -38,15 +38,7 @@ fn macos_dmg() -> Value {
     read_crate_json(overlay::MACOS_DMG)
 }
 
-/// An overlay shaped like another distribution's (`apps/imagesquid/tauri.imagesquid.json`).
-fn other_distribution() -> Value {
-    json!({
-        "productName": "ImageSquid",
-        "identifier": "app.imagesquid.desktop",
-        "build": { "frontendDist": "../../../imagesquid/dist" },
-        "app": { "windows": [{ "label": "main", "title": "ImageSquid" }] }
-    })
-}
+use overlay::other_distribution;
 
 #[test]
 fn the_filesquid_overlay_names_the_product_and_the_identifier() {

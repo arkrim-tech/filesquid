@@ -86,7 +86,8 @@ FAILED=0
 
 run_step() {
   # $1 = label, $2 = directory, remaining = command. Streams output so a
-  # failure shows its cause; records failure instead of exiting.
+  # failure shows its cause; records failure instead of exiting, and returns 1
+  # so a caller can skip the steps that depend on it.
   local label="$1" dir="$2" started=$SECONDS; shift 2
   echo "🔍 $label ($dir)..."
   if (cd "$dir" && "$@"); then
@@ -94,6 +95,7 @@ run_step() {
   else
     echo "❌ $label failed ($((SECONDS - started))s)."
     FAILED=1
+    return 1
   fi
 }
 
@@ -298,7 +300,10 @@ run_desktop_e2e() {
     FAILED=1
     return
   fi
-  run_step "UI production build (embedded in the desktop binary)" "$WORKSPACE/ui" npm run build
+  # Without the UI build the binary would embed a stale UI or the build script's stub page, so
+  # a failed UI build ends this step. Tauri's build script watches the files of ui/dist, so
+  # the desktop build below recompiles the crate whenever the UI build changed them.
+  run_step "UI production build (embedded in the desktop binary)" "$WORKSPACE/ui" npm run build || return
   # Built from $WORKSPACE, so a relative CARGO_TARGET_DIR is relative to it; wdio.conf.mjs
   # resolves it the same way and copies the binary to a run-specific directory before launch.
   run_step "Desktop test-instrumented build" "$WORKSPACE" cargo_locked build -p "$DESKTOP_CRATE" --features test-webdriver --locked

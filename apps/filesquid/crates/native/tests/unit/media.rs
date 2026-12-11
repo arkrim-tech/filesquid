@@ -393,3 +393,92 @@ fn only_the_worker_argument_starts_a_worker_run() {
         );
     }
 }
+
+// Task DE-F3.1: inside a macOS app bundle the worker loads only the libvips the bundle
+// carries in `Contents/Frameworks`, and libvips looks for loader modules only in the bundle.
+
+/// The executable of an app bundle under `root`: `<root>/FileSquid.app/Contents/MacOS/filesquid-desktop`.
+fn bundled_executable(root: &Path) -> PathBuf {
+    root.join("FileSquid.app/Contents/MacOS/filesquid-desktop")
+}
+
+#[test]
+fn inside_an_app_bundle_only_the_bundled_libvips_is_a_candidate() {
+    let exe = bundled_executable(Path::new("/Applications"));
+    assert_eq!(
+        vips::library_candidates(&exe),
+        vec![PathBuf::from(
+            "/Applications/FileSquid.app/Contents/MacOS/../Frameworks/libvips.42.dylib"
+        )]
+    );
+    assert_eq!(
+        vips::gobject_candidates(&exe),
+        vec![PathBuf::from(
+            "/Applications/FileSquid.app/Contents/MacOS/../Frameworks/libgobject-2.0.0.dylib"
+        )]
+    );
+}
+
+#[test]
+fn outside_an_app_bundle_the_platform_names_are_the_candidates() {
+    let exe = Path::new("/home/owner/filesquid/target/debug/filesquid-desktop");
+    let names = vips::library_candidates(exe);
+    assert!(names.contains(&PathBuf::from("libvips.so.42")), "{names:?}");
+    assert!(
+        names.contains(&PathBuf::from("libvips.42.dylib")),
+        "{names:?}"
+    );
+    assert!(
+        names.contains(&PathBuf::from("/opt/homebrew/lib/libvips.42.dylib")),
+        "{names:?}"
+    );
+    assert!(vips::gobject_candidates(exe).contains(&PathBuf::from("libgobject-2.0.so.0")));
+}
+
+#[test]
+fn a_folder_named_like_a_bundle_part_is_not_a_bundle() {
+    for exe in [
+        "/opt/MacOS/filesquid-desktop",
+        "/opt/Contents/MacOS/filesquid-desktop",
+        "/opt/FileSquid.app/MacOS/filesquid-desktop",
+    ] {
+        assert_eq!(vips::bundled_vips_home(Path::new(exe)), None, "{exe}");
+        assert!(vips::library_candidates(Path::new(exe)).len() > 1, "{exe}");
+    }
+}
+
+#[test]
+fn a_bundled_worker_looks_for_libvips_modules_only_inside_the_bundle() {
+    let exe = bundled_executable(Path::new("/Applications"));
+    assert_eq!(
+        vips::bundled_vips_home(&exe),
+        Some(PathBuf::from(
+            "/Applications/FileSquid.app/Contents/MacOS/../Resources/vips"
+        ))
+    );
+}
+
+#[test]
+fn the_pool_gives_a_bundled_worker_the_bundle_as_its_libvips_home() {
+    let (monitor, _) = monitor();
+    let root = dir("bundled-home");
+    let exe = bundled_executable(&root);
+    std::fs::create_dir_all(exe.parent().expect("parent")).expect("bundle folders");
+    std::fs::copy("/bin/sh", &exe).expect("a stand-in worker executable");
+    let seen = root.join("vipshome.txt");
+    let script = format!(
+        "printf '%s' \"$VIPSHOME\" > '{}'; printf '{{\"ok\":true,\"width\":1,\"height\":1}}'",
+        seen.display()
+    );
+    let pool = MediaWorkers::new(exe.clone(), monitor.registry().clone())
+        .with_args(vec!["-c".into(), script]);
+    write_ppm(&root.join("still.ppm"), 2, 2);
+    pool.thumbnail(&request(&root, &root.join("still.ppm")))
+        .expect("the stand-in answers");
+    let home = std::fs::read_to_string(&seen).expect("the worker wrote its VIPSHOME");
+    assert_eq!(
+        PathBuf::from(home),
+        exe.parent().expect("MacOS").join("../Resources/vips")
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}

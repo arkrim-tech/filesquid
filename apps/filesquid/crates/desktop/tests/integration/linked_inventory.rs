@@ -62,6 +62,34 @@ impl Scratch {
         path.to_string_lossy().into_owned()
     }
 
+    /// Write the executable stand-in program `tools/<name>` running `body`. Performs I/O.
+    fn tool(&self, name: &str, body: &str) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tools = self.0.join("tools");
+        std::fs::create_dir_all(&tools).expect("tools folder");
+        let tool = tools.join(name);
+        std::fs::write(&tool, format!("#!/bin/sh\n{body}\n")).expect("stand-in program");
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755))
+            .expect("executable");
+    }
+
+    /// Write a stand-in Mach-O file at `relative` (its first four bytes are a 64-bit Mach-O
+    /// magic number) with side files for [`OTOOL`]: its install name `id`, load commands
+    /// `deps` and run paths `rpaths`. Returns its path. Performs filesystem I/O.
+    fn mach_o(&self, relative: &str, id: Option<&str>, deps: &[&str], rpaths: &[&str]) -> String {
+        let path = self.0.join(relative);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("stand-in directory");
+        std::fs::write(&path, [0xcf, 0xfa, 0xed, 0xfe, b'm', b'a', b'c', b'h']).expect("mach-o");
+        let side = |ext: &str, lines: &[&str]| {
+            let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+            std::fs::write(format!("{}.{ext}", path.display()), text).expect("side file");
+        };
+        side("id", id.as_slice());
+        side("deps", deps);
+        side("rpaths", rpaths);
+        path.to_string_lossy().into_owned()
+    }
+
     /// Write a stand-in file that is not an object file at `relative` and return its path.
     /// Performs filesystem I/O.
     fn stand_in(&self, relative: &str) -> String {
@@ -83,11 +111,15 @@ impl Drop for Scratch {
 /// Install the JSON stdout subscriber of the logging rule for this test binary once, so a
 /// cleanup warning is emitted as a structured event. Later calls do nothing.
 fn init_logging() {
-    // `try_init` fails only when a subscriber is already installed, which is the intent.
-    let _ = tracing_subscriber::fmt()
+    let installed = tracing_subscriber::fmt()
         .json()
         .with_writer(std::io::stdout)
         .try_init();
+    // `try_init` fails only when a subscriber is already installed, by an earlier test of
+    // this binary; that one writes to stdout too, so the failure is recorded and not acted on.
+    if let Err(error) = installed {
+        tracing::debug!(%error, "the JSON stdout subscriber is already installed");
+    }
 }
 
 /// The rows of `text` whose first tab-separated field is `kind`.
@@ -348,11 +380,11 @@ fn it_keeps_the_whole_path_of_a_library_in_a_folder_with_spaces() {
     );
 }
 
-/// Run the script with `arguments` and a stand-in `ldd` first on `PATH`, which runs `body`
-/// as a shell script. Starts a process and performs filesystem I/O.
+/// Run the script with `arguments` and a stand-in `readelf` first on `PATH`, which runs
+/// `body` as a shell script. Starts a process and performs filesystem I/O.
 #[cfg(target_os = "linux")]
-fn run_inventory_with_ldd(scratch: &Scratch, body: &str, arguments: &[&str]) -> Output {
-    run_inventory_with_tool(scratch, "ldd", body, arguments)
+fn run_inventory_with_readelf(scratch: &Scratch, body: &str, arguments: &[&str]) -> Output {
+    run_inventory_with_tool(scratch, "readelf", body, arguments)
 }
 
 /// The full path of program `name` on this process's `PATH`. Reads the filesystem.
@@ -375,31 +407,32 @@ fn run_inventory_with_tool(
     body: &str,
     arguments: &[&str],
 ) -> Output {
-    use std::os::unix::fs::PermissionsExt as _;
-    let tools = scratch.0.join("tools");
-    std::fs::create_dir_all(&tools).expect("tools folder");
-    let tool = tools.join(name);
-    std::fs::write(&tool, format!("#!/bin/sh\n{body}\n")).expect("stand-in program");
-    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).expect("executable");
+    scratch.tool(name, body);
+    run_inventory_in(scratch, &[], arguments)
+}
+
+/// Run the script with `arguments`, the stand-in programs of `scratch` (if any) first on
+/// `PATH`, and the extra environment `env`. Starts a process.
+fn run_inventory_in(scratch: &Scratch, env: &[(&str, &str)], arguments: &[&str]) -> Output {
     let path = format!(
         "{}:{}",
-        tools.display(),
+        scratch.0.join("tools").display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    Command::new("bash")
-        .arg(script())
-        .args(arguments)
-        .env("PATH", path)
-        .output()
-        .expect("the inventory script starts")
+    let mut command = Command::new("bash");
+    command.arg(script()).args(arguments).env("PATH", path);
+    for (key, value) in env {
+        command.env(key, value);
+    }
+    command.output().expect("the inventory script starts")
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn it_reports_a_resolved_library_path_that_is_not_a_file() {
     let scratch = Scratch::new("vanished");
-    let body = "printf '\\tlibgone.so.1 => /nonexistent/libgone.so.1 (0x00007f0000000000)\\n'";
-    let output = run_inventory_with_ldd(
+    let body = "printf ' 0x0000000000000001 (NEEDED)             Shared library: [/nonexistent/libgone.so.1]\\n'";
+    let output = run_inventory_with_readelf(
         &scratch,
         body,
         &["--without-vips", "--no-crates", &this_binary()],
@@ -418,8 +451,8 @@ fn it_reports_a_resolved_library_path_that_is_not_a_file() {
 #[test]
 fn it_reports_a_library_whose_inspection_fails() {
     let scratch = Scratch::new("inspection-fails");
-    let body = "echo 'ldd: cannot read the file' >&2; exit 2";
-    let output = run_inventory_with_ldd(
+    let body = "echo 'readelf: Error: cannot read the file' >&2; exit 2";
+    let output = run_inventory_with_readelf(
         &scratch,
         body,
         &["--without-vips", "--no-crates", &this_binary()],
@@ -429,15 +462,15 @@ fn it_reports_a_library_whose_inspection_fails() {
     let findings = rows(&text, "finding");
     assert_eq!(findings.len(), 1, "{text}");
     assert!(findings[0].starts_with("finding\tuninspected\t"), "{text}");
-    assert!(findings[0].contains("ldd failed"), "{text}");
+    assert!(findings[0].contains("readelf failed"), "{text}");
 }
 
 #[cfg(target_os = "linux")]
 #[test]
 fn it_accepts_a_statically_linked_file_as_having_no_libraries() {
     let scratch = Scratch::new("static");
-    let body = "printf '\\tnot a dynamic executable\\n'; exit 1";
-    let output = run_inventory_with_ldd(
+    let body = "printf '\\nThere is no dynamic section in this file.\\n'";
+    let output = run_inventory_with_readelf(
         &scratch,
         body,
         &["--without-vips", "--no-crates", &this_binary()],
@@ -503,25 +536,313 @@ fn it_never_runs_text_from_the_subject_path() {
 }
 
 #[test]
-fn it_does_not_take_build_options_from_an_unrelated_vips_program() {
-    let scratch = Scratch::new("other-vips");
+fn it_never_runs_a_program_from_the_inspected_installation() {
+    let scratch = Scratch::new("no-program");
+    let library = scratch.object("custom/lib/libvips.so.42.17.1");
+    let marker = scratch.0.join("ran");
+    let vips = scratch.0.join("custom/bin/vips");
+    std::fs::create_dir_all(vips.parent().expect("parent")).expect("bin folder");
+    std::fs::write(&vips, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).expect("vips");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&vips, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    }
+    let output = run_inventory(&["--no-crates", "--runtime-lib", &library, &this_binary()]);
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(
+        !marker.exists(),
+        "a program beside the library was run: {text}"
+    );
+    assert!(
+        rows(&text, "vips").contains(&"vips\tversion\t42.17.1 (from the file name)"),
+        "{text}"
+    );
+}
+
+#[test]
+fn it_bounds_the_whole_run_and_not_each_walk() {
+    let scratch = Scratch::new("bound");
+    let plain = stdout(&run_inventory(&[
+        "--without-vips",
+        "--no-crates",
+        &this_binary(),
+    ]));
+    let walked = 1 + rows(&plain, "lib").len();
     let library = scratch.object("custom/lib/libvips.so.42");
-    let body = "echo 'vips-9.9.9 from another installation'";
-    let output = run_inventory_with_tool(
+    let max = walked.to_string();
+    let output = run_inventory_in(
         &scratch,
-        "vips",
-        body,
+        &[("FILESQUID_INVENTORY_MAX_ITEMS", &max)],
         &["--no-crates", "--runtime-lib", &library, &this_binary()],
     );
     let text = stdout(&output);
-    assert_eq!(output.status.code(), Some(0), "{text}");
-    assert!(!text.contains("9.9.9"), "{text}");
+    assert_eq!(output.status.code(), Some(1), "{text}");
     assert!(
-        rows(&text, "vips")
+        rows(&text, "finding")
             .iter()
-            .any(|row| row.starts_with("vips\tbuild-options\tunknown")),
+            .any(|row| row.starts_with("finding\tlimit\t")),
         "{text}"
     );
+}
+
+#[test]
+fn it_bounds_the_files_it_lists_in_a_folder() {
+    let scratch = Scratch::new("many-files");
+    for n in 0..3 {
+        scratch.object(&format!("bundle/file-{n}"));
+    }
+    let folder = scratch.0.join("bundle").to_string_lossy().into_owned();
+    let output = run_inventory_in(
+        &scratch,
+        &[("FILESQUID_INVENTORY_MAX_ITEMS", "2")],
+        &["--without-vips", "--no-crates", &folder],
+    );
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert_eq!(rows(&text, "file").len(), 2, "{text}");
+    assert!(
+        rows(&text, "finding")
+            .iter()
+            .any(|row| row.starts_with("finding\tlimit\t")),
+        "{text}"
+    );
+}
+
+#[test]
+fn it_reports_a_file_it_cannot_read() {
+    let scratch = Scratch::new("unreadable");
+    scratch.object("bundle/Contents/MacOS/filesquid-desktop");
+    let hidden = scratch.object("bundle/Contents/Frameworks/libhidden.so");
+    let copy = scratch.0.join("linked-inventory.sh");
+    std::fs::copy(script(), &copy).expect("copy the script");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&hidden, std::fs::Permissions::from_mode(0o000)).expect("mode");
+        for dir in [scratch.0.clone(), scratch.0.join("bundle")] {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        }
+    }
+    let folder = scratch.0.join("bundle").to_string_lossy().into_owned();
+    let tmp = scratch.0.join("tmp");
+    std::fs::create_dir_all(&tmp).expect("temporary folder");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o1777)).expect("mode");
+    }
+    let output = run_as_unprivileged(&copy, &tmp, &["--without-vips", "--no-crates", &folder]);
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(
+        rows(&text, "finding")
+            .iter()
+            .any(|row| row.starts_with("finding\tuninspected\t") && row.contains("libhidden.so")),
+        "{text}"
+    );
+}
+
+/// Run `script` with `arguments` and the temporary folder `tmp` as a user that cannot read a
+/// mode-000 file: this process's user unless it is root, which reads every file, else
+/// `nobody` through `setpriv`, which the root-run tests need on Linux. Starts a process.
+fn run_as_unprivileged(script: &Path, tmp: &Path, arguments: &[&str]) -> Output {
+    let root = std::fs::metadata("/proc/self")
+        .map(|m| std::os::unix::fs::MetadataExt::uid(&m) == 0)
+        .unwrap_or(false);
+    let mut command = if root {
+        let mut c = Command::new("setpriv");
+        c.args(["--reuid=65534", "--regid=65534", "--clear-groups", "bash"]);
+        c
+    } else {
+        Command::new("bash")
+    };
+    command.arg(script).args(arguments).env("TMPDIR", tmp);
+    command.output().expect("the inventory script starts")
+}
+
+#[test]
+fn it_counts_every_kind_of_mach_o_file_as_an_object() {
+    let scratch = Scratch::new("magic");
+    let magics: [[u8; 4]; 8] = [
+        [0xcf, 0xfa, 0xed, 0xfe],
+        [0xce, 0xfa, 0xed, 0xfe],
+        [0xfe, 0xed, 0xfa, 0xcf],
+        [0xfe, 0xed, 0xfa, 0xce],
+        [0xca, 0xfe, 0xba, 0xbe],
+        [0xbe, 0xba, 0xfe, 0xca],
+        [0xca, 0xfe, 0xba, 0xbf],
+        [0xbf, 0xba, 0xfe, 0xca],
+    ];
+    for (n, magic) in magics.iter().enumerate() {
+        let path = scratch.0.join(format!("bundle/object-{n}"));
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
+        std::fs::write(&path, [&magic[..], b"rest"].concat()).expect("object");
+    }
+    scratch.tool("otool", OTOOL);
+    let folder = scratch.0.join("bundle").to_string_lossy().into_owned();
+    let output = run_inventory_in(
+        &scratch,
+        &[("FILESQUID_INVENTORY_PLATFORM", "Darwin")],
+        &["--without-vips", "--no-crates", &folder],
+    );
+    let text = stdout(&output);
+    assert_eq!(rows(&text, "file").len(), 8, "{text}");
+}
+
+/// A stand-in `otool` for the macOS path, reading side files: `-L` prints the file's install
+/// name (`<file>.id`, indented as otool indents load commands) and the names in `<file>.deps`;
+/// `-D` prints the install name indented by a tab; `-l` prints one `LC_RPATH` per line of
+/// `<file>.rpaths` and fails when `<file>.lfail` exists.
+const OTOOL: &str = r#"mode="$1"; file="$2"
+[ -f "$file" ] || { echo "otool: $file: no such file" >&2; exit 1; }
+case "$mode" in
+  -L)
+    echo "$file:"
+    for side in id deps; do
+      if [ -f "$file.$side" ]; then
+        while IFS= read -r dep; do printf '\t%s (compatibility version 1.0.0, current version 8.15.1)\n' "$dep"; done < "$file.$side"
+      fi
+    done ;;
+  -D)
+    echo "$file:"
+    if [ -f "$file.id" ]; then printf '\t%s\n' "$(cat "$file.id")"; fi ;;
+  -l)
+    if [ -f "$file.lfail" ]; then echo "otool: cannot read load commands" >&2; exit 1; fi
+    if [ -f "$file.rpaths" ]; then
+      while IFS= read -r r; do printf 'Load command 9\n          cmd LC_RPATH\n      cmdsize 32\n         path %s (offset 12)\n' "$r"; done < "$file.rpaths"
+    fi ;;
+esac"#;
+
+/// An app bundle under `scratch` whose executable links `@rpath/libfoo.dylib`, found through
+/// the executable's run path `@executable_path/../Frameworks`. Returns the app's path.
+fn mac_app(scratch: &Scratch) -> String {
+    scratch.tool("otool", OTOOL);
+    scratch.mach_o(
+        "FileSquid.app/Contents/MacOS/filesquid-desktop",
+        None,
+        &["@rpath/libfoo.dylib", "/usr/lib/libSystem.B.dylib"],
+        &["@executable_path/../Frameworks"],
+    );
+    scratch.mach_o(
+        "FileSquid.app/Contents/Frameworks/libfoo.dylib",
+        Some("@rpath/libfoo.dylib"),
+        &["/usr/lib/libSystem.B.dylib"],
+        &[],
+    );
+    scratch
+        .0
+        .join("FileSquid.app")
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[test]
+fn it_leaves_a_dylibs_own_install_name_out_of_its_dependencies() {
+    let scratch = Scratch::new("identity");
+    let app = mac_app(&scratch);
+    let output = run_inventory_in(
+        &scratch,
+        &[("FILESQUID_INVENTORY_PLATFORM", "Darwin")],
+        &["--without-vips", "--no-crates", &app],
+    );
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert_eq!(rows(&text, "finding"), vec!["finding\tnone\t-"], "{text}");
+}
+
+#[test]
+fn it_reports_a_run_path_listing_that_fails() {
+    let scratch = Scratch::new("rpath-fails");
+    let app = mac_app(&scratch);
+    let exe = scratch
+        .0
+        .join("FileSquid.app/Contents/MacOS/filesquid-desktop");
+    std::fs::write(format!("{}.lfail", exe.display()), b"").expect("lfail");
+    let output = run_inventory_in(
+        &scratch,
+        &[("FILESQUID_INVENTORY_PLATFORM", "Darwin")],
+        &["--without-vips", "--no-crates", &app],
+    );
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(
+        rows(&text, "finding")
+            .iter()
+            .any(|row| row.starts_with("finding\tuninspected\t") && row.contains("otool -l")),
+        "{text}"
+    );
+}
+
+#[test]
+fn it_finds_the_libvips_bundled_beside_the_app_executable_in_a_volume() {
+    let scratch = Scratch::new("bundled-vips");
+    mac_app(&scratch);
+    scratch.mach_o(
+        "FileSquid.app/Contents/Frameworks/libvips.42.dylib",
+        Some("@executable_path/../Frameworks/libvips.42.dylib"),
+        &["/usr/lib/libSystem.B.dylib"],
+        &[],
+    );
+    let volume = scratch.0.to_string_lossy().into_owned();
+    let output = run_inventory_in(
+        &scratch,
+        &[("FILESQUID_INVENTORY_PLATFORM", "Darwin")],
+        &["--no-crates", &volume],
+    );
+    let text = stdout(&output);
+    let bundled = scratch
+        .0
+        .join("FileSquid.app/Contents/Frameworks/libvips.42.dylib");
+    let expected = format!("vips\tlibrary\t{}", bundled.display());
+    assert!(rows(&text, "vips").contains(&expected.as_str()), "{text}");
+    assert!(
+        rows(&text, "vips").contains(&"vips\tversion\t8.15.1 (current version)"),
+        "{text}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn it_looks_for_libvips_where_the_dynamic_loader_looks_first() {
+    let scratch = Scratch::new("ld-library-path");
+    let library = scratch.object("preferred/libvips.so.42");
+    let folder = scratch.0.join("preferred").to_string_lossy().into_owned();
+    let output = run_inventory_in(
+        &scratch,
+        &[("LD_LIBRARY_PATH", &folder)],
+        &["--no-crates", &this_binary()],
+    );
+    let text = stdout(&output);
+    let expected = format!("vips\tlibrary\t{library}");
+    assert!(rows(&text, "vips").contains(&expected.as_str()), "{text}");
+}
+
+#[test]
+fn its_help_shows_the_whole_header() {
+    let output = run_inventory(&["--help"]);
+    let help = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{help}");
+    assert!(help.contains("Exit status: 0 complete inventory"), "{help}");
+    assert!(help.contains("finding  <kind> <detail>"), "{help}");
+}
+
+#[test]
+fn it_uses_no_shell_feature_newer_than_the_bash_macos_ships() {
+    let text = std::fs::read_to_string(script()).expect("script");
+    for feature in [
+        "[@]",
+        "[*]",
+        "declare -A",
+        "mapfile",
+        "readarray",
+        "local -n",
+        ",,}",
+        "^^}",
+    ] {
+        assert!(
+            !text.contains(feature),
+            "linked-inventory.sh uses {feature}"
+        );
+    }
 }
 
 #[test]

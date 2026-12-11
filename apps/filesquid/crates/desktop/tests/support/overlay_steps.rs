@@ -53,13 +53,7 @@ fn with_two(world: &mut DesktopWorld, first: String, second: String) {
     expr = "the desktop build configuration with another distribution's overlay and the {string} overlay"
 )]
 fn with_another_distribution(world: &mut DesktopWorld, name: String) {
-    let other = json!({
-        "productName": "ImageSquid",
-        "identifier": "app.imagesquid.desktop",
-        "build": { "frontendDist": "../../../imagesquid/dist" },
-        "app": { "windows": [{ "label": "main", "title": "ImageSquid" }] }
-    });
-    configure(world, vec![other, shipped(&name)]);
+    configure(world, vec![overlay::other_distribution(), shipped(&name)]);
 }
 
 #[given(

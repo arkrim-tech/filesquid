@@ -133,6 +133,10 @@ name = "integration_distribution_overlay"
 path = "tests/integration/distribution_overlay.rs"
 
 [[test]]
+name = "integration_bundle_libvips"
+path = "tests/integration/bundle_libvips.rs"
+
+[[test]]
 name = "integration_linked_inventory"
 path = "tests/integration/linked_inventory.rs"
 

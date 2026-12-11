@@ -21,7 +21,7 @@
 #
 #   file     <path inside the subject>                     every executable and library scanned
 #   lib      <link|runtime> <owner> <path>                 every dynamic library reached
-#   vips     <key> <value>                                 the libvips found and its build options
+#   vips     <key> <value>                                 the libvips found and its version
 #   module   <path>                                        every libvips loader module
 #   crate    <name> <version> <licence>                    every Rust crate linked into the binary
 #   finding  <kind> <detail>                               what the review must not miss
@@ -30,7 +30,9 @@
 # only from a run-time loaded library. The owner is `bundled` (inside the subject), `system`
 # (part of macOS), a package name and version (dpkg, rpm or Homebrew), or `-`.
 #
-# Reads files and runs ldd (Linux) or otool (macOS), and cargo for the crates section. It
+# Reads files with readelf (Linux) or otool (macOS), which parse them without running them,
+# and runs cargo for the crates section. It never runs a program of the subject or of the
+# inspected libvips installation. It
 # writes only to a temporary directory, which it removes on every exit path.
 #
 # Exit status: 0 complete inventory; 1 usage error, unreadable subject, or an incomplete
@@ -42,9 +44,17 @@
 
 set -u
 
-# The most files and libraries one run walks (AGENTS.md section 22). Past it the run stops
-# with a `finding` row and exit status 1, because the inventory would be incomplete.
+# The most files one run lists and the most libraries it walks, together (AGENTS.md section
+# 22). Past it the run stops with a `finding` row and exit status 1, because the inventory
+# would be incomplete. FILESQUID_INVENTORY_MAX_ITEMS lowers it, for the script's tests.
 MAX_ITEMS=5000
+case "${FILESQUID_INVENTORY_MAX_ITEMS:-}" in
+  '' | *[!0-9]* | 0) ;;
+  *) MAX_ITEMS="$FILESQUID_INVENTORY_MAX_ITEMS" ;;
+esac
+
+# Files and libraries counted against MAX_ITEMS so far in this run.
+WALKED=0
 
 # The most symbolic links followed to reach one file.
 MAX_LINKS=40
@@ -56,10 +66,13 @@ FEATURES=""
 RUNTIME_LIBS=""
 HERE=$(cd "$(dirname "$0")" && pwd -P)
 WORKSPACE=$(cd "$HERE/../../.." && pwd -P)
-PLATFORM=$(uname -s)
+# The platform whose tools read the subject: Darwin (otool) or anything else (readelf).
+# FILESQUID_INVENTORY_PLATFORM sets it, so the script's tests can drive the macOS path with
+# stand-in tools on Linux.
+PLATFORM="${FILESQUID_INVENTORY_PLATFORM:-$(uname -s)}"
 
 usage() {
-  sed -n '9,19p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '/^# Usage:/,/^$/p' "$0" | sed 's/^# \{0,1\}//' >&2
 }
 
 # Parse the command line into the globals above. Exits 1 on a usage error.
@@ -98,7 +111,8 @@ is_object_file() {
   magic=$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')
   case "$magic" in
     7f454c46) return 0 ;;                                  # ELF
-    cffaedfe | cefaedfe | feedfacf | feedface | cafebabe) return 0 ;; # Mach-O, thin or universal
+    cffaedfe | cefaedfe | feedfacf | feedface) return 0 ;;   # Mach-O, either byte order
+    cafebabe | bebafeca | cafebabf | bfbafeca) return 0 ;;   # universal Mach-O, 32 and 64 bit
     *) return 1 ;;
   esac
 }
@@ -129,8 +143,13 @@ list_subject_files() {
     return
   fi
   record_find "$SUBJECT_PATH" -type f > "$listing"
-  sort "$listing" | while IFS= read -r candidate; do
-    if is_object_file "$candidate"; then
+  if [ "$(wc -l < "$listing")" -gt "$MAX_ITEMS" ]; then
+    printf 'finding\tlimit\tmore than %s files in the subject; the inventory is incomplete\n' "$MAX_ITEMS" >> "$FINDINGS"
+  fi
+  sort "$listing" | head -n "$MAX_ITEMS" | while IFS= read -r candidate; do
+    if [ ! -r "$candidate" ]; then
+      printf 'finding\tuninspected\tunreadable: %s\n' "$candidate" >> "$FINDINGS"
+    elif is_object_file "$candidate"; then
       printf '%s\n' "$candidate"
     fi
   done
@@ -145,35 +164,95 @@ record_find() {
   fi
 }
 
-# Print the dynamic libraries file $1 names, resolved, one per line (Linux: ldd). A path may
-# hold spaces: it is everything between "=> " (or the line start) and the load address. A
-# statically linked file names none. When ldd fails otherwise, prints "?ldd failed: <reason>".
+# Print the dynamic libraries ELF file $1 names (DT_NEEDED), resolved, one per line, as
+# `readelf -d` reads them without running the file. A name that resolves to no file is
+# printed with a leading "!", a file without a dynamic section names none, and a failing
+# readelf prints "?readelf failed: <reason>".
 list_dependencies_linux() {
-  local listing status
-  listing=$(ldd "$1" 2>&1)
+  local listing status name
+  listing=$(readelf -d -W "$1" 2>&1)
   status=$?
   if [ "$status" -ne 0 ]; then
-    case "$listing" in
-      *"not a dynamic executable"* | *"statically linked"*) return ;;
-    esac
-    printf '?ldd failed (exit %s): %s\n' "$status" "$(printf '%s' "$listing" | head -n 1)"
+    printf '?readelf failed (exit %s): %s\n' "$status" "$(printf '%s' "$listing" | head -n 1)"
     return
   fi
-  printf '%s\n' "$listing" | awk '
-    /=> not found/ { sub(/^[ \t]+/, ""); sub(/ => not found.*$/, ""); print "!" $0; next }
-    {
-      line = $0
-      arrow = index(line, "=> ")
-      if (arrow > 0) line = substr(line, arrow + 3)
-      sub(/^[ \t]+/, "", line)
-      sub(/ \(0x[0-9a-fA-F]+\)$/, "", line)
-      if (line ~ /^\//) print line
-    }'
+  printf '%s\n' "$listing" > "$WORK/dynamic"
+  list_search_folders_linux "$1" > "$WORK/search-folders"
+  awk '/\(NEEDED\)/ { start = index($0, "["); print substr($0, start + 1, length($0) - start - 1) }' \
+    "$WORK/dynamic" | while IFS= read -r name; do
+    resolve_needed_linux "$name" "$1"
+  done
+}
+
+# Print the folders the dynamic loader searches first for ELF file $1's own libraries: its
+# DT_RUNPATH, or its DT_RPATH when it has no RUNPATH, with $ORIGIN expanded to its folder.
+list_search_folders_linux() {
+  local origin
+  origin=$(dirname "$1")
+  awk -v origin="$origin" '
+    /\(RUNPATH\)/ { runpath = $0 }
+    /\(RPATH\)/ { rpath = $0 }
+    END {
+      line = (runpath != "") ? runpath : rpath
+      if (line == "") exit
+      start = index(line, "[")
+      count = split(substr(line, start + 1, length(line) - start - 1), parts, ":")
+      for (i = 1; i <= count; i++) {
+        gsub(/\$\{ORIGIN\}|\$ORIGIN/, origin, parts[i])
+        if (parts[i] != "") print parts[i]
+      }
+    }' "$WORK/dynamic"
+}
+
+# Print the file DT_NEEDED name $1 of ELF file $2 resolves to, as the dynamic loader finds it
+# after RPATH/RUNPATH: a name with a slash as it is, else the first match in the search
+# folders, the ld.so cache (entries of $2's ELF class) or the default folders. Prints the
+# name with a leading "!" when none matches.
+resolve_needed_linux() {
+  local name="$1" folder candidate
+  case "$name" in
+    */*) if [ -f "$name" ]; then printf '%s\n' "$name"; else printf '!%s\n' "$name"; fi; return ;;
+  esac
+  candidate=$(while IFS= read -r folder; do
+    if [ -f "$folder/$name" ]; then printf '%s\n' "$folder/$name"; break; fi
+  done < "$WORK/search-folders")
+  [ -n "$candidate" ] || candidate=$(cached_library_linux "$name" "$(elf_class "$2")")
+  [ -n "$candidate" ] || candidate=$(for folder in /lib /usr/lib /lib64 /usr/lib64; do
+    if [ -f "$folder/$name" ]; then printf '%s\n' "$folder/$name"; break; fi
+  done)
+  if [ -n "$candidate" ]; then printf '%s\n' "$candidate"; else printf '!%s\n' "$name"; fi
+}
+
+# Print 64 or 32, the ELF class of file $1 (its fifth byte), or nothing for another file.
+elf_class() {
+  case "$(head -c 5 "$1" 2>/dev/null | tail -c 1 | od -An -tx1 | tr -d ' \n')" in
+    02) echo 64 ;;
+    01) echo 32 ;;
+  esac
+}
+
+# Print the first file the ld.so cache ($WORK/ldcache, from `ldconfig -p`) holds for name
+# $1 whose entry matches ELF class $2 (64-bit entries carry "64" in their tag).
+cached_library_linux() {
+  awk -v name="$1" -v class="$2" '
+    $1 == name {
+      wide = ($0 ~ /\(.*64.*\) =>/)
+      if ((class == "64" && wide) || (class == "32" && !wide) || class == "") { print $NF; exit }
+    }' "$WORK/ldcache" | while IFS= read -r path; do
+    [ -f "$path" ] && printf '%s\n' "$path"
+  done
 }
 
 # Print the run paths (LC_RPATH) of Mach-O file $1, one per line. A path may hold spaces.
+# A failing `otool -l` is an `uninspected` finding, because a library resolved without the
+# file's run paths is not verified.
 list_rpaths_macos() {
-  otool -l "$1" 2>/dev/null | awk '/cmd LC_RPATH/ {
+  local listing
+  if ! listing=$(otool -l "$1" 2>&1); then
+    printf 'finding\tuninspected\t%s: otool -l failed: %s\n' "$1" "$(printf '%s' "$listing" | head -n 1)" >> "$FINDINGS"
+    return
+  fi
+  printf '%s\n' "$listing" | awk '/cmd LC_RPATH/ {
     getline; getline
     sub(/^[ \t]*path /, ""); sub(/ \(offset [0-9]+\)$/, "")
     print
@@ -256,7 +335,7 @@ resolve_install_name_macos() {
 # and is left out. When otool fails, prints "?otool failed: <reason>".
 list_dependencies_macos() {
   local listing status identity
-  identity=$(otool -D "$1" 2>/dev/null | awk 'NR > 1 { print; exit }')
+  identity=$(otool -D "$1" 2>/dev/null | awk 'NR > 1 { sub(/^[ \t]+/, ""); print; exit }')
   listing=$(otool -L "$1" 2>&1)
   status=$?
   if [ "$status" -ne 0 ]; then
@@ -325,12 +404,12 @@ is_macos_system_library() {
 # `lib` row per library first reached to $ROWS, tagged with origin $2. Libraries already in
 # $SEEN are skipped. Stops at MAX_ITEMS.
 walk_libraries() {
-  local queue="$1" origin="$2" count=0 current dependency resolved
+  local queue="$1" origin="$2" current dependency resolved
   while [ -s "$queue" ]; do
     current=$(head -n 1 "$queue")
     tail -n +2 "$queue" > "$queue.next" && mv "$queue.next" "$queue"
-    count=$((count + 1))
-    if [ "$count" -gt "$MAX_ITEMS" ]; then
+    WALKED=$((WALKED + 1))
+    if [ "$WALKED" -gt "$MAX_ITEMS" ]; then
       printf 'finding\tlimit\tmore than %s libraries; the inventory is incomplete\n' "$MAX_ITEMS" >> "$FINDINGS"
       return
     fi
@@ -381,9 +460,21 @@ find_libvips() {
     done
     return
   fi
-  if command -v ldconfig >/dev/null 2>&1; then
-    ldconfig -p 2>/dev/null | awk '$1 == "libvips.so.42" { print $NF; exit }'
-  fi
+  {
+    libvips_on_library_path
+    awk '$1 == "libvips.so.42" { print $NF; exit }' "$WORK/ldcache"
+  } | head -n 1
+}
+
+# Print the first libvips.so.42 in a folder of LD_LIBRARY_PATH, which the dynamic loader
+# searches before its cache when the workers load libvips by name, or nothing.
+libvips_on_library_path() {
+  printf '%s\n' "${LD_LIBRARY_PATH:-}" | tr ':' '\n' | while IFS= read -r folder; do
+    if [ -n "$folder" ] && [ -f "$folder/libvips.so.42" ]; then
+      printf '%s\n' "$folder/libvips.so.42"
+      break
+    fi
+  done
 }
 
 # Print the run-time loaded libraries to walk: the ones named on the command line, else the
@@ -404,22 +495,18 @@ list_vips_modules() {
   sort "$WORK/modules-listing"
 }
 
-# Print the `vips` rows for run-time library $1: where it is, and the version and build
-# options that the `vips` program of the same installation (`../bin/vips` beside its `lib`
-# folder) reports. A `vips` elsewhere on PATH may belong to another installation, so it is
-# never used; without the installation's own program the options are reported unknown.
+# Print the `vips` rows for run-time library $1: where it is, and its version as the file
+# records it, never by running a program of that installation: on macOS the current version
+# of its install name (otool -L), elsewhere the version in its file name.
 describe_vips() {
-  local library="$1" tool
+  local library="$1" version
   printf 'vips\tlibrary\t%s\n' "$library"
-  tool="$(dirname "$(dirname "$library")")/bin/vips"
-  if [ ! -x "$tool" ]; then
-    printf 'vips\tbuild-options\tunknown: no vips program beside this library to report them\n'
-    return
+  if [ "$PLATFORM" = "Darwin" ]; then
+    version=$(otool -L "$library" 2>/dev/null | awk 'NR == 2 { if (match($0, /current version [0-9.]+/)) print substr($0, RSTART + 16, RLENGTH - 16) " (current version)" }')
+  else
+    version=$(basename "$library" | sed -n 's/^libvips\.so\.\([0-9][0-9.]*\)$/\1 (from the file name)/p')
   fi
-  printf 'vips\tversion\t%s\n' "$("$tool" --version 2>/dev/null | head -n 1)"
-  "$tool" --vips-config 2>/dev/null | sed '/^[[:space:]]*$/d' | while IFS= read -r line; do
-    printf 'vips\tbuild-option\t%s\n' "$line"
-  done
+  printf 'vips\tversion\t%s\n' "${version:-unknown}"
 }
 
 # Walk every run-time loaded library and its loader modules; print the `vips` and `module`
@@ -457,14 +544,12 @@ EOF
   fi
 }
 
-# Print one `crate` row per Rust crate linked into filesquid-desktop, with its licence.
-# Runs `cargo tree` in the workspace; a failure is a finding.
+# Print one `crate` row per Rust crate linked into filesquid-desktop, with its licence, for
+# the features named by --features (default features when none are). Runs `cargo tree` in
+# the workspace; a failure is a finding.
 inventory_crates() {
   local listing="$WORK/crates"
-  local selection=()
-  [ -z "$FEATURES" ] || selection=(--features "$FEATURES")
-  if ! (cd "$WORKSPACE" && cargo tree -p filesquid-desktop -e normal --locked --prefix none \
-    "${selection[@]}" --format '{p}|{l}') > "$listing" 2> "$WORK/crates-error"; then
+  if ! list_crates > "$listing" 2> "$WORK/crates-error"; then
     printf 'finding\tcrates-unlisted\tcargo tree failed: %s\n' "$(head -n 1 "$WORK/crates-error")" >> "$FINDINGS"
     return
   fi
@@ -473,6 +558,19 @@ inventory_crates() {
     licence = ($2 == "") ? "UNDECLARED" : $2
     print "crate\t" package[1] "\t" substr(package[2], 2) "\t" licence
   }' | sort -u
+}
+
+# Run `cargo tree` for filesquid-desktop in the workspace, with --features when FEATURES is
+# set. Two calls rather than an optional argument array, which Bash 3.2 cannot expand empty
+# under `set -u`.
+list_crates() {
+  if [ -n "$FEATURES" ]; then
+    (cd "$WORKSPACE" && cargo tree -p filesquid-desktop -e normal --locked --prefix none \
+      --features "$FEATURES" --format '{p}|{l}')
+  else
+    (cd "$WORKSPACE" && cargo tree -p filesquid-desktop -e normal --locked --prefix none \
+      --format '{p}|{l}')
+  fi
 }
 
 # Record a finding for every file of the subject, and every library or loader it reaches,
@@ -509,6 +607,18 @@ find_main_executable() {
   fi
 }
 
+# Print the ld.so cache (`ldconfig -p`) on Linux, or nothing on macOS or without ldconfig.
+read_library_cache() {
+  local tool
+  [ "$PLATFORM" = "Darwin" ] && return
+  for tool in ldconfig /sbin/ldconfig /usr/sbin/ldconfig; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      "$tool" -p 2>/dev/null
+      return
+    fi
+  done
+}
+
 # Print one `file` row per path on stdin, relative to the subject. The subject path is
 # removed by parameter expansion, never put into a sed or awk program.
 print_file_rows() {
@@ -541,6 +651,7 @@ main() {
   trap 'rm -rf "$WORK"' EXIT
   SEEN="$WORK/seen" ROWS="$WORK/rows" FINDINGS="$WORK/findings" PARENTS="$WORK/parents"
   : > "$SEEN"; : > "$ROWS"; : > "$FINDINGS"; : > "$PARENTS"
+  read_library_cache > "$WORK/ldcache"
   list_subject_files > "$WORK/files"
   [ -s "$WORK/files" ] || { echo "no executable or library in: $SUBJECT" >&2; exit 1; }
   MAIN_FILE=$(find_main_executable)
