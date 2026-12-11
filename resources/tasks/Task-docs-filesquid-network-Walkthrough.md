@@ -99,14 +99,14 @@ Owner points still open after this round, all marked in ADR 042: the cap of 1,00
 
 - **Architecture overview.** The import diagram, its completion note, the synchronization paragraph, the database decision, the deployment diagram and three table cells still called the snapshot canonical. They now say the file and aggregate objects are canonical and the snapshot is derived.
 - **Snapshot identifier.** ADR 021 required a UUID in `urn:uuid:` form for collection-snapshot objects. It is amended by ADR 042 Decision 9, which the owner confirmed.
-- **Purged members of a virtual collection.** ADR 042 Decision 10 and API-S-039 now say a listed member whose object is gone is skipped and dropped at the next write of that record (orchestrator's proposal, owner to confirm).
+- **Purged members of a virtual collection.** ADR 042 Decision 10 and API-S-039 now say a listed member whose object is gone is skipped and dropped at the next write of that record. The owner confirmed it on 2026-12-11: "I confirm both".
 - **Smaller corrections.** DE-S-010 rebuilds the file object identifier again; ADR 041's amendment says which items have no parent; ADR 040's amendment sits in date order; the critical path names Task FS-2.12; UI-F2.17's 2 added hours name the work they cover, without the warning dialog that UI-F2.23 builds; the 90 added hours are split into 88 and 2.
 - **Already settled.** The count of open points and the 1,000 bound were settled by the owner's confirmations in commit 0902f225.
 
 ## Review round 3 (Cubic, 3 findings)
 
 - **Bound.** The API-F2.37 row still called the 1,000 bound proposed. It now records the owner's confirmation.
-- **Virtual collection parent.** ADR 042 Decision 4, API-S-039 and ADR 041's amendment now say a virtual collection's `parent_id` is empty (orchestrator's reading, owner to confirm).
+- **Virtual collection parent.** ADR 042 Decision 4, API-S-039 and ADR 041's amendment now say a virtual collection's `parent_id` is empty. The owner confirmed it on 2026-12-11: "I confirm both".
 - **Failed first attempt of commit 0902f225.** The first hook attempt failed in `filesquid-desktop`, in the scenario "A window that fell behind is told to reread" of `desktop_transport_F-057.feature` (step at line 40: "Step panicked. Captured output: an event"; 70 of 71 scenarios passed). The second attempt passed on the same tree. This is the scenario of the open row [DE-F3.6](../../apps/filesquid/crates/desktop/resources/plan.md), whose cause is not yet found, so the run counts as one more occurrence of that flaky test and the row stays open. An earlier note on the pull request named `collection_move_revision_API-S-011.feature` instead. That was wrong: its "Background step failed" lines are printed 214 times in every passing run of this branch as well, and the failing run stopped in the desktop tests.
 
 ## Verification
@@ -150,6 +150,7 @@ commit d5f70fd5, FULL=1: ✅ All Pre-Commit Hooks Passed! Test scope: full (407s
 commit 33226217: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (426s)
 commit 0902f225: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (395s, second attempt)
 commit d11162bd: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (363s)
+commit b34e247f: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (366s)
 ```
 
 The summary line of the latest commit is recorded in the pull request, because a commit cannot contain the output of its own hook run.
