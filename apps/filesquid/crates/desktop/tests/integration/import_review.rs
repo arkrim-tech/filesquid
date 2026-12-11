@@ -184,14 +184,18 @@ fn a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart() {
     assert!(rig.gate.wait_held(), "the first file is in hand");
     std::fs::remove_file(folder.join("Notes.txt")).expect("second file gone");
     rig.gate.release();
-    let view = wait_for(&rig, &job, |v| v["done"] == 2);
+    // The last file is counted before the run settles the job's state, so
+    // wait for the run to end, not only for the count.
+    let view = wait_for(&rig, &job, |v| v["done"] == 2 && v["state"] != "running");
     assert_eq!(view["state"], "pending", "waits for a retry: {view}");
     let items = job_items(&rig, &job);
     assert_eq!(items[0]["state"], "copied");
     assert_eq!(items[1]["state"], "failed");
     assert_eq!(items[1]["error_code"], "source_missing");
     block_on(rig.relaunch());
-    std::thread::sleep(Duration::from_millis(1_000));
+    // The launch's recovery tries every unfinished job once and leaves a job that waits for
+    // a retry alone; once it has finished, the job must not have been started again.
+    assert!(rig.wait_recovered(), "the launch finished its recovery");
     let (_, view) = block_on(rig.get(&format!("/api/v1/jobs/{job}")));
     assert_eq!(view["attempts"], 1, "the launch did not start it: {view}");
     std::fs::write(folder.join("Notes.txt"), b"notes").expect("second file back");

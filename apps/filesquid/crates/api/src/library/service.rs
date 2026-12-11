@@ -25,7 +25,7 @@ use crate::journal_writer::JournalSender;
 use crate::navigation::NavigationPublisher;
 use crate::operation::{CommandOutcome, CommandOutcomeKind, OperationId, PROTOCOL_SCHEMA_VERSION};
 use crate::registry::Clock;
-use filesquid_core::{LibraryId, RepositoryId};
+use filesquid_core::{CollectionId, LibraryId, RepositoryId};
 use std::sync::Arc;
 
 /// Runs library commands and queries for every host.
@@ -355,6 +355,31 @@ impl LibraryService {
     ) -> Result<QueryAnswer, LibraryError> {
         let rows = self.catalog.libraries(repository_id, after, limit + 1)?;
         to_page(rows, limit).map(QueryAnswer::Libraries)
+    }
+
+    /// Whether the catalog holds `library_id`, that is, whether this host has opened it. A
+    /// lookup only: it journals nothing, so a route that refuses an unknown library journals
+    /// that refusal itself, once. Catalog I/O.
+    ///
+    /// # Errors
+    ///
+    /// Returns the catalog's error when it cannot be read.
+    pub fn has_library(&self, library_id: &LibraryId) -> Result<bool, LibraryError> {
+        Ok(self.catalog.library(library_id)?.is_some())
+    }
+
+    /// The stored title of `collection_id`, or `None` when the catalog holds no such
+    /// collection. A lookup only: it journals nothing. Catalog I/O.
+    ///
+    /// # Errors
+    ///
+    /// Returns the catalog's error when it cannot be read.
+    pub fn collection_title(
+        &self,
+        collection_id: &CollectionId,
+    ) -> Result<Option<String>, LibraryError> {
+        let collection = self.catalog.collection(collection_id)?;
+        Ok(collection.map(|c| c.title().to_string()))
     }
 
     /// The record and revision of `library_id`.

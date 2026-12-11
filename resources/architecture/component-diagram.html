@@ -95,14 +95,14 @@ Module pages: <a href="../../apps/filesquid/crates/ocfl/resources/component-diag
 <text class="badge" x="322" y="75" text-anchor="end">PLANNED</text>
 <text class="name" x="50" y="81">FileSquid default UI</text>
 <text class="sub" x="50" y="99">@filesquid/ui · apps/filesquid/ui</text>
-<text class="sub" x="50" y="114">Drive-style browser · release 1</text>
+<text class="sub" x="50" y="114">Drive-style browser · Release 1.0.0</text>
 </g>
 <g class="box planned">
 <rect x="345" y="60" width="290" height="66" rx="6"/>
 <text class="badge" x="627" y="75" text-anchor="end">PLANNED</text>
 <text class="name" x="355" y="81">ImageSquid distribution</text>
 <text class="sub" x="355" y="99">apps/imagesquid · views, tokens, labels</text>
-<text class="sub" x="355" y="114">no Rust, no server code · release 2</text>
+<text class="sub" x="355" y="114">no Rust, no server code · Release 1.1.0</text>
 </g>
 <g class="box planned">
 <rect x="650" y="60" width="290" height="66" rx="6"/>
@@ -252,8 +252,8 @@ dependency graph (ADR 032).</figcaption>
 <div class="table-wrap"><table>
 <thead><tr><th>Host</th><th>Runs the modules</th><th>Canonical store</th><th>Who can read private files</th><th>When</th></tr></thead>
 <tbody>
-<tr><td>filesquid-desktop (Tauri 2)</td><td>Yes, native, in-process</td><td>Owner-readable local OCFL root</td><td>The owner, on their device</td><td>Release 1</td></tr>
-<tr><td>filesquid-server (Axum)</td><td>Yes, native</td><td>Local filesystem or S3-compatible OCFL root</td><td>Its users within their permissions, and the server's operator</td><td>Release 1</td></tr>
+<tr><td>filesquid-desktop (Tauri 2)</td><td>Yes, native, in-process</td><td>Owner-readable local OCFL root</td><td>The owner, on their device</td><td>Release 1.0.0</td></tr>
+<tr><td>filesquid-server (Axum)</td><td>Yes, native</td><td>Local filesystem or S3-compatible OCFL root</td><td>Its users within their permissions, and the server's operator</td><td>Release 1.0.0</td></tr>
 <tr><td><code>*.filesquid.tech</code> backup and sync</td><td>No · ciphertext only</td><td>Encrypted hosted OCFL profile</td><td>Nobody at the service; it holds no keys</td><td>Before ImageSquid</td></tr>
 <tr><td>Encrypted browser host</td><td>Yes, as WebAssembly</td><td>Encrypted hosted OCFL profile; browser storage is cache only</td><td>The owner, in their browser</td><td>Roadmap</td></tr>
 </tbody></table></div>
