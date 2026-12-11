@@ -29,7 +29,11 @@ A second owner decision of 2026-12-11 is recorded in [pr-reviewers.md](../../.ag
 A third owner decision of 2026-12-11 is recorded in the same file, at the owner's request. On pull request 200 the reviewer did not review a head that only merged `main`; its check run said so.
 
 - The decision, with the orchestrator's recommendation and the owner's answer verbatim, sits with the other dated decisions.
-- The "Reviewed the head commit" entry gains a third way. A head that only merges the base branch counts as reviewed when the check run's summary says the commit only merges another branch and no review ran, the previous head was proven reviewed with no open finding, and the merge carries nothing beyond conflict resolution (`git show --cc <sha>`). No review request is posted for such a head.
+- The "Reviewed the head commit" entry gains a third way. A head that only merges the base branch counts as reviewed when all four hold, and no review request is posted for it:
+  - the check run whose `head_sha` is that head has `conclusion` `success`, and its summary says the commit only merges another branch and no review ran;
+  - the previous head, its first parent, was proven reviewed with no open finding by any form of the entry, this one included;
+  - its second parent is a commit of the base branch (`git merge-base --is-ancestor <sha>^2 origin/<base>`);
+  - the merge carries nothing beyond conflict resolution (`git show --cc <sha>`).
 - "Starts" gains one observation: the reviewer does not review a merge-only commit.
 
 The table, "Limits" and the other reviewers' sections are unchanged. [pr-review-loop.md](../../.agents/rules/pr-review-loop.md) needed no change for this: its sentence that a completed check run never counts by itself still holds.
