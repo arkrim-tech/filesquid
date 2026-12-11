@@ -11,8 +11,7 @@ generated:
 stale_after: 2027-06-11T00:00:00Z
 sources:
   - id: rust-briefing
-    resource: ../../resources/references/rust-language-dev-briefing.md
-    title: Rust language developer briefing (revised 2026-12-10)
+    title: Rust language developer briefing (revised 2026-12-10; retired from the repository on 2026-12-11, so it cannot be opened here)
   - id: cargo-workspace
     resource: ../../apps/filesquid/Cargo.toml
     title: FileSquid Cargo workspace manifest
@@ -37,7 +36,7 @@ domain: Rust, Systems Programming, Cargo Workspaces, WebAssembly
 
 **Purpose:** What an agent must know before writing, reviewing, or planning Rust here: the language model, which crate may link what, the commands the local gate runs, and where Rust is the wrong tool. Synthesized from the developer briefing[^rust-briefing] and checked against the workspace on 2026-12-11.
 
-**TL;DR:** Rust is a compiled, statically typed systems language with no garbage collector. Ownership and borrowing replace both the GC and manual frees, and make data races a compile error. FileSquid uses one Cargo workspace at `apps/filesquid/` whose crates compile into three runtimes: the Tauri desktop host, the Axum ciphertext service, and a browser WASM subset. Crate boundaries are the privacy boundary. **TypeScript paints; Rust decides, persists, and proves.**[^rust-briefing]
+**TL;DR:** Rust is a compiled, statically typed systems language with no garbage collector. Ownership and borrowing replace both the GC and manual frees, and make data races a compile error. FileSquid uses one Cargo workspace at `apps/filesquid/` whose crates compile into three runtimes: the Tauri desktop host, the Axum servers (the owner-operated `filesquid-server` and the separate ciphertext-only `*.filesquid.tech` service), and a browser WASM subset. Crate boundaries are the privacy boundary. **TypeScript paints; Rust decides, persists, and proves.**[^rust-briefing]
 
 ---
 
@@ -72,7 +71,7 @@ domain: Rust, Systems Programming, Cargo Workspaces, WebAssembly
 | Bounded memory and CPU | No GC pauses while decoding or hashing large media |
 | `Result` on every failure | A digest mismatch must be decided, not thrown and hoped for |
 
-The hosted service is **not** a media backend. Axum stores and relays ciphertext, accounts, and opaque IDs. Private meaning is computed in the owner's process, never on the server ([ADR 004](../../resources/architecture/004-axum-hosted-ciphertext-mailbox.md)).[^rust-briefing]
+The hosted `*.filesquid.tech` service is **not** a media backend. It stores and relays ciphertext, accounts, and opaque IDs. Private meaning is computed in the owner's process, never on that service ([ADR 004](../../resources/architecture/004-axum-hosted-ciphertext-mailbox.md)).[^rust-briefing]
 
 ---
 
@@ -116,16 +115,18 @@ Edition 2024 is the language's current edition. The workspace declares 2021. Fol
 
 The split is a privacy and capability architecture, not a style preference ([ADR 001](../../resources/architecture/001-shared-rust-core-with-tauri-and-axum-hosts.md)).[^rust-briefing]
 
-| Library family | Tauri | Axum | WASM |
-|----------------|-------|------|------|
-| Portable contracts | Yes | Yes | Yes |
-| Private client | Yes | **Never** | Yes |
-| Native processing | Yes | **Never** | **Never** |
+| Library family | Tauri desktop | `filesquid-server` (Axum, owner-operated) | `*.filesquid.tech` service (ciphertext only) | WASM |
+|----------------|-------|------|------|------|
+| Portable contracts | Yes | Yes | Yes | Yes |
+| Private client | Yes | Yes | **Never** | Yes |
+| Native processing | Yes | Yes | **Never** | **Never** |
+
+The owner-operated `filesquid-server` links `filesquid-api` and the modules and MAY process plaintext; its operator can read what it stores. The "portable contracts only" rule applies to the separate ciphertext-only `*.filesquid.tech` service ([ADR 001](../../resources/architecture/001-shared-rust-core-with-tauri-and-axum-hosts.md) as amended, [ADR 032](../../resources/architecture/032-hosting-and-privacy-model.md)).
 
 - Module crates (`core`, `ocfl`, `metadata`, `prov`, `c2pa`) **MUST NOT** depend on Axum, Tauri, or `filesquid-api`. Hosts link `filesquid-api`.
 - A module crate **MUST NOT** take a default dependency on another module. The two optional exceptions are in [AGENTS.md §15](../../AGENTS.md).
 - Each module crate **MUST** build and test alone (`cargo test -p <crate>`).[^cargo-workspace]
-- libvips, FFmpeg, and OCFL disk access **MUST NOT** appear in the hosted binary's dependency graph. ADR 001 requires the gate to fail if they do.
+- libvips, FFmpeg, and OCFL disk access **MUST NOT** appear in the dependency graph of the ciphertext-only `*.filesquid.tech` service binary. ADR 001 requires the gate to fail if they do.
 - Native processing **MUST NOT** be a dependency of the WASM graph ([ADR 008](../../resources/architecture/008-browser-wasm-scope.md)).
 - Cargo features are additive and unify across the dependency tree. A feature **MUST NOT** be the only privacy boundary. Use separate crates and explicit executable dependencies. Features gate optional backends (filesystem vs S3), never "enable private search on the server".
 
@@ -223,14 +224,15 @@ Check the ADRs before adding a dependency not listed here ([adr-verification](..
 | Surface | Rust form | UI | Native media / OCFL disk |
 |---------|-----------|----|--------------------------|
 | Desktop | Tauri host + workers | TypeScript UI in the OS webview, over IPC (no local HTTP server; [ADR 002](../../resources/architecture/002-tauri2-desktop-shell.md)) | Yes |
-| Hosted service | `filesquid-server` binary; SQLx → PostgreSQL; S3-compatible ciphertext storage | Serves the static SPA only; no SSR of private HTML | No |
+| Owner-operated server | `filesquid-server` binary (Axum); links `filesquid-api` and the modules; SQLx → PostgreSQL; local or S3-compatible OCFL root | Serves the static SPA only; no SSR of private HTML | Yes ([ADR 032](../../resources/architecture/032-hosting-and-privacy-model.md)) |
+| Hosted service (`*.filesquid.tech`) | A separate deployable from `filesquid-server`; S3-compatible ciphertext storage | None of its own; clients encrypt before upload | No |
 | Browser / mobile web | WASM subset (envelopes, hashes, replica queries) on workers | Same TypeScript SPA | No |
 | Native iOS / Android | Not in accepted ADRs | — | — |
 
 - macOS is the first desktop target; Ubuntu (GNOME) and Windows follow.[^adr-035]
 - One binary for all operating systems is not required. Installers are per OS.
 - The webview never receives raw filesystem paths or SQL.
-- Crypto suite parity is mandatory: SHA-256, AES-256-GCM, HKDF, Ed25519, X25519, Argon2id on native Rust, WASM, and WebCrypto with shared test vectors ([ADR 009](../../resources/architecture/009-cryptography-webcrypto-compatible-suite.md)). If they drift, the browser cannot open what the desktop sealed.
+- Crypto suite parity is mandatory: SHA-256, AES-256-GCM, and HKDF on native Rust, WASM, and WebCrypto; Ed25519, X25519, and Argon2id on native Rust and WASM, with shared test vectors ([ADR 009](../../resources/architecture/009-cryptography-webcrypto-compatible-suite.md)). If they drift, the browser cannot open what the desktop sealed.
 
 ---
 
@@ -270,7 +272,8 @@ Check the ADRs before adding a dependency not listed here ([adr-verification](..
 | Where is the Cargo workspace? | `apps/filesquid/` — never the repository root |
 | Which toolchain? | Stable `1.99.1` from `rust-toolchain.toml` |
 | Which edition? | `2021`, per the workspace manifest |
-| May `filesquid-server` link libvips or FFmpeg? | **No** |
+| May the ciphertext-only `*.filesquid.tech` service link libvips, FFmpeg or the modules? | **No** |
+| May the owner-operated `filesquid-server` link the modules? | Yes ([ADR 032](../../resources/architecture/032-hosting-and-privacy-model.md)) |
 | May WASM link native processing? | **No** |
 | May a module crate depend on `filesquid-api`, Axum, or Tauri? | **No** |
 | Is a Cargo feature enough to hide private logic from the server? | **No** — use a separate crate |
@@ -280,7 +283,7 @@ Check the ADRs before adding a dependency not listed here ([adr-verification](..
 | Is nightly allowed? | No |
 | Where do I learn the language? | [The Rust Programming Language](https://doc.rust-lang.org/book/), then [Rust by Example](https://doc.rust-lang.org/rust-by-example/); the Tokio tutorial after synchronous code is comfortable |
 
-[^rust-briefing]: Rust language developer briefing (revised 2026-12-10)
+[^rust-briefing]: Rust language developer briefing (revised 2026-12-10; retired from the repository on 2026-12-11, so it cannot be opened here)
 [^cargo-workspace]: FileSquid Cargo workspace manifest
 [^rust-toolchain]: Pinned Rust toolchain
 [^verify-tests]: Local lint and test gate

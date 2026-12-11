@@ -86,7 +86,7 @@ Requirements: [PRD F-068](../prd.md#f-068-archive-node-and-sovereign-deployments
 
 ## Consequences / Implications
 
-- FileSquid has four host types, and one of them stores an organisation's plaintext with a third party. [AGENTS.md](../../AGENTS.md) sections 13 and 14 described only ciphertext hosting and were amended on 2026-12-11 to state the exception. They are not yet amended.
+- FileSquid has four host types, and one of them stores an organisation's plaintext with a third party. [AGENTS.md](../../AGENTS.md) sections 13 and 14 now state this exception, as amended on 2026-12-11.
 - A headless Linux `fsquid` ships before any Linux desktop, and the OCFL command group is needed before the first consumer release.
 - A deployment with one node cannot repair from a peer or rebuild from a peer. A deployment of VPS nodes with no offline copy has no copy on storage that the software or the provider cannot alter. Both are allowed, and both are reported.
 - Requirements written for three nodes need restating against a deployment's own node count: clearing an inbox only when a deposit is on two nodes, and repair from a peer.

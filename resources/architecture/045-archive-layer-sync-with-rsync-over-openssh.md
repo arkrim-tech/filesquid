@@ -50,7 +50,7 @@ Requirements: [PRD F-073](../prd.md#f-073-file-syncing-through-an-archive-deploy
 
 ## Assumptions
 
-- Device platforms have, or can install, OpenSSH 10 or later and a current `rsync`. macOS may ship an older OpenSSH and an old or substitute `rsync`, and Windows ships none; this was not checked.
+- Device platforms have, or can install, OpenSSH 10 or later and `rsync` 3.2 or later. macOS may ship an older OpenSSH and an old or substitute `rsync`, and Windows ships none; this was not checked.
 - A working set is files in folders. Sync does not merge the contents of a file.
 - People accept keeping both versions as the answer to a conflict.
 

@@ -1,6 +1,6 @@
 # Walkthrough: carry the ArchivesNetworkXYZ decisions into the PRD, SRS, ADRs and plan
 
-Exploratory work on branch `docs/filesquid-network` (owner request 2026-12-11). Documents only; no code, nothing committed or pushed.
+Work on branch `docs/filesquid-network` (owner request 2026-12-11). Documents only; no code. Committed on this pull request's branch for the owner's review.
 
 ## What changed
 
@@ -28,9 +28,11 @@ Exploratory work on branch `docs/filesquid-network` (owner request 2026-12-11). 
 ## Left open
 
 - The new tasks have no hour estimates and no feature files.
-- This branch still says "Release A" and "Release B" in older text; `main` uses version numbers, so a merge will conflict.
+- This branch still said "Release A" and "Release B" in older text while `main` used version numbers. Closed on 2026-12-11: `main` was merged and the releases were renumbered ([walkthrough](./Task-docs-release-renumbering-Walkthrough.md)).
 
 ## Verifier output
+
+Rerun on 2026-12-11 after `origin/main` was merged into the branch and the releases were renumbered ([walkthrough](./Task-docs-release-renumbering-Walkthrough.md)). The pre-commit summary line (`Test scope:`) for the head commit is in the pull request description.
 
 ```
 $ bash scripts/verify_docs.sh
@@ -41,11 +43,11 @@ OK: every vision ID is allocated
 ✅ PRD allocation passed.
 OK: every requirement is accounted for in a plan task
 ✅ Plan traceability passed.
-checked 342 Markdown files: 0 broken link(s)
+checked 359 Markdown files: 0 broken link(s)
 ✅ Relative links and anchors passed.
-checked 188 documents: 0 link(s) cross the FileSquid/ImageSquid boundary
+checked 187 documents: 0 link(s) cross the FileSquid/ImageSquid boundary
 ✅ FileSquid and ImageSquid document boundary passed.
-Ran 54 tests in 5.781s
+Ran 54 tests in 3.896s
 OK
 ✅ MVP queue and merge driver tests passed.
 ✅ MVP progress bar passed.

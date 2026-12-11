@@ -32,7 +32,7 @@ Requirements: [PRD F-070](../prd.md#f-070-signed-holdings-lists-and-proof-of-dat
    - Custodians sign a holdings list with SLH-DSA-SHA2-192s and Ed25519.
    - A node signs a receipt with ML-DSA-65 and Ed25519.
    - Proof of date is an RFC 3161 token with a SHA-512 imprint, from two timestamp authorities chosen per deployment. A token from a qualified trust service provider under eIDAS is accepted (U-119).
-2. **Every signature is a hybrid.** A post-quantum and a classical signature are made over the same digest, and neither part is accepted alone (U-100).
+2. **Every signature the suite makes is a hybrid.** For every node receipt and every custodian signature on a holdings list, a post-quantum and a classical signature are made over the same digest, and neither part is accepted alone (U-100). Tokens from outside RFC 3161 timestamp authorities are not signatures of this suite and may be classical (Decision 8).
 3. **OpenSSL 3.5 or later is the one linked library,** behind the archive layer's `crypto` module, on native archive-node builds only. No other crate calls it, and no desktop, browser or hosted-service build links it. This is a stated exception to AGENTS.md section 17.
 4. **The suite is named beside every signature.** A new suite MUST be addable without changing stored data, and every suite ever used MUST stay verifiable (U-114).
 5. **The tool encrypts nothing.** Links are encrypted by WireGuard and OpenSSH, disks by OpenZFS where the node has it, and restricted files by `age` at the depositor. The archive layer signs, verifies and hashes.
