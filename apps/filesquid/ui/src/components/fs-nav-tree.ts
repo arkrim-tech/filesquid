@@ -164,6 +164,8 @@ export class FsNavTree extends HTMLElement {
   /** The drawn treeitems, so the current destination moves without a search. */
   private readonly index = new TreeIndex();
   private generation = 0;
+  /** The animation frame {@link renderSoon} asked for, until it runs or is dropped. */
+  private frame?: number;
   /** The generation of the last whole-tree read that finished; a read is in flight otherwise. */
   private settled = 0;
   /** The newest read token of each level re-read for a change. */
@@ -400,6 +402,7 @@ export class FsNavTree extends HTMLElement {
     this.stopFollowing = undefined;
     this.stopViewport?.();
     this.stopViewport = undefined;
+    this.dropFrame();
   }
 
   /** Keep a new answer; the pins it asked for count as tried until the next store change. */
@@ -503,6 +506,7 @@ export class FsNavTree extends HTMLElement {
    * recover focus if needed. Side effects: replaces the sections and may move focus.
    */
   private render(): void {
+    this.dropFrame();
     const root = this.shadowRoot;
     const options = this.options;
     if (!root || !options || !this.store || !this.isConnected) return;
@@ -523,6 +527,24 @@ export class FsNavTree extends HTMLElement {
     if (parked && root.activeElement === null)
       sameControl(root, key)?.focus({ preventScroll: true });
     recoverFocus(root, hadFocus, () => this.focusTarget(root, key, states));
+  }
+
+  /**
+   * Draw the tree at the next animation frame; calls before that frame make one drawing. Side
+   * effect: asks for a frame, which a drawing or {@link disconnect} drops.
+   */
+  private renderSoon(): void {
+    this.frame ??= requestAnimationFrame(() => {
+      this.frame = undefined;
+      this.render();
+    });
+  }
+
+  /** Drop the frame {@link renderSoon} asked for, if it has not run. */
+  private dropFrame(): void {
+    if (this.frame === undefined) return;
+    cancelAnimationFrame(this.frame);
+    this.frame = undefined;
   }
 
   /**
@@ -704,8 +726,9 @@ export class FsNavTree extends HTMLElement {
   /**
    * Open several parents at once (the `*` key): the kept choices change for repositories and
    * libraries, at most {@link MAX_SESSION_OPEN} deeper nodes open for this session, the tree is
-   * drawn once, and the children of the unread ones are read together and drawn once more when
-   * all have answered. I/O: source reads.
+   * drawn once, and the children of the unread ones are read together. The nodes that answered
+   * are drawn at the next animation frame, at most once a frame, so a slow read does not hold
+   * the others back; the tree is drawn once more when all have answered. I/O: source reads.
    */
   private async openAll(nodes: readonly NavigationNode[]): Promise<void> {
     const opening = nodes.filter((node) => !OPEN_BY_DEFAULT.has(node.kind));
@@ -718,7 +741,8 @@ export class FsNavTree extends HTMLElement {
     for (const node of unread) this.busy.add(node.node);
     this.render();
     if (unread.length === 0) return;
-    await Promise.allSettled(unread.map((node) => this.fetchChildren(node)));
+    const reads = unread.map((node) => this.fetchChildren(node).then(() => this.renderSoon()));
+    await Promise.allSettled(reads);
     this.render();
   }
 
@@ -745,20 +769,20 @@ export class FsNavTree extends HTMLElement {
   /**
    * Read the children of a node the caller marked busy, and keep them. An answer that arrives
    * after a newer load started, or from a source that was replaced, is dropped; a failure is
-   * logged and closes the node. Draws nothing. I/O: source reads.
+   * logged and closes the node, unless a newer load started or the source was replaced
+   * meanwhile, which may have opened the node again. Draws nothing. I/O: source reads.
    */
   private async fetchChildren(node: NavigationNode): Promise<void> {
     const source = this.options?.source;
     const generation = this.generation;
+    const current = () => generation === this.generation && source === this.options?.source;
     try {
       if (!source) return;
       const level = await readLevel(source, node.node);
-      if (generation === this.generation && source === this.options?.source) {
-        this.keepLevel(node.node, level);
-      }
+      if (current()) this.keepLevel(node.node, level);
     } catch (error) {
       console.warn("FileSquid could not open a navigation node", error);
-      this.opened.delete(node.node);
+      if (current()) this.opened.delete(node.node);
     } finally {
       this.busy.delete(node.node);
     }

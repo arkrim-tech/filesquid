@@ -18,7 +18,7 @@
  *   forced-GC heap within 10% of its baseline (NFR-003 post-warm-up growth), with the DOM element
  *   count reported.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { BUDGETS, VIEWPORT } from "./budgets";
 import { folderClass, layoutClass, selectClass, sortClass } from "./browse-classes";
 import { BIG_NODE, Catalogue, PROFILES, VIEW_CAPS, type ProfileId } from "./fixtures";
@@ -36,6 +36,49 @@ const TREE = "fs-app-shell >> fs-nav-tree";
 const TREE_AREA = "fs-app-shell >> .tree";
 const TREE_ROW_PX = 30;
 const PAGES = Math.ceil(11_000 / VIEW_CAPS.pageSize);
+
+/** The vertical span of a box in client pixels. */
+interface Span {
+  /** Its top edge. */
+  y: number;
+  /** Its height. */
+  height: number;
+}
+
+/**
+ * Whether every tree has drawn the rows of the part of it that is in view: the tree draws its
+ * window when the scroll event arrives, a frame or more after the scroll position was set, so
+ * rows counted before that are those of the window before it. Runs in the page.
+ *
+ * @param tree - The `<fs-nav-tree>` element.
+ * @param view - The scrolling area's box, or null when it has none.
+ * @returns True when no part of a tree that is in view lacks its rows.
+ */
+function windowDrawn(tree: Element, view: Span | null): boolean {
+  if (!view) return false;
+  const lists = [...(tree.shadowRoot?.querySelectorAll('[role="tree"]') ?? [])];
+  return lists.every((list) => {
+    const box = list.getBoundingClientRect();
+    const top = Math.max(box.top, view.y);
+    const bottom = Math.min(box.bottom, view.y + view.height);
+    if (bottom <= top) return true;
+    const first = list.firstElementChild?.getBoundingClientRect();
+    const last = list.lastElementChild?.getBoundingClientRect();
+    return first !== undefined && last !== undefined && first.top <= top && last.bottom >= bottom;
+  });
+}
+
+/**
+ * Wait until the tree has drawn its window at the scroll position it has now. I/O: polls the
+ * page, for at most Playwright's `expect` timeout.
+ *
+ * @param page - The page.
+ */
+async function treeWindowDrawn(page: Page): Promise<void> {
+  const area = page.locator("fs-app-shell .tree");
+  const tree = page.locator("fs-app-shell fs-nav-tree");
+  await expect.poll(async () => tree.evaluate(windowDrawn, await area.boundingBox())).toBe(true);
+}
 
 for (const id of ["medium", "large"] as ProfileId[]) {
   test(`${id}: the DOM holds a bounded window with every page loaded`, async ({ page }, info) => {
@@ -120,11 +163,11 @@ test("large: the navigation tree holds a bounded window of its 10,000 nodes", as
   let heights = { clientHeight: 0, scrollHeight: 0 };
   for (const top of [0, 15, 4_000, 150_000, 299_000]) {
     await probe.scrollTo(TREE_AREA, top);
-    await page.waitForTimeout(50);
+    await treeWindowDrawn(page);
     counts.push(await probe.rowCount(items));
   }
   heights = await probe.scrollToEnd(TREE_AREA);
-  await page.waitForTimeout(50);
+  await treeWindowDrawn(page);
   counts.push(await probe.rowCount(items));
   // The rows in view, one more for a row cut by an edge, and the two overscans.
   const bound = Math.ceil(heights.clientHeight / TREE_ROW_PX) + 1 + 2 * OVERSCAN;

@@ -15,6 +15,7 @@ import {
   type NavigationSource,
 } from "../../src/navigation/model";
 import { BIG_LIBRARY, BigNavigationSource } from "../support/big-navigation";
+import * as ui from "../../src/index";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -133,6 +134,12 @@ describe("loader", () => {
     expect(spy).toHaveBeenCalledTimes(MAX_PAGES);
     expect(warn).toHaveBeenCalledOnce();
     expect(level.capped).toBe(true);
+  });
+
+  // A reviewer on PR #185: the level cap is a bound of the package, exported like the others.
+  it("exports the level cap from the package beside the other navigation bounds", () => {
+    expect(ui.MAX_LEVEL_NODES).toBe(MAX_LEVEL_NODES);
+    expect(ui.MAX_PAGES).toBe(MAX_PAGES);
   });
 
   // UI-S-017: a level shows at most its first 10,000 nodes, 50 pages of 200, and says so.

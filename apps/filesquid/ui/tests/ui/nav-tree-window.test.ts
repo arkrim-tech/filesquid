@@ -128,6 +128,12 @@ function press(root: ShadowRoot, key: string): void {
 /** Let pending source answers and renders finish. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+/** Let the next animation frame run, then pending answers and renders. */
+const frame = async () => {
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  await settle();
+};
+
 /** Mount a tree over a long level, a store over `data` and a fake viewport. */
 async function mount(options: BigTreeOptions, data = new Map<string, string>()) {
   // The same map across two mounts is the device storage across a reload.
@@ -371,6 +377,49 @@ describe("<fs-nav-tree> keyboard over undrawn nodes (UI-S-035, UI-S-016)", () =>
     expect(renders).toBeLessThanOrEqual(2);
     expect(rowsOf(listOf(root, "collection"))).toBe(600 + 256);
     expect(root.activeElement?.textContent).toBe(bigName(0));
+  });
+
+  // CodeRabbit on PR #185: a sibling that answered is shown open at the next frame, without
+  // waiting for the slowest read of the batch.
+  it("* shows the siblings that answered while another is still being read", async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const { root, source } = await mount({ total: 30, folders: (i) => (i < 3 ? 2 : 0) });
+    const original = source.list.bind(source);
+    vi.spyOn(source, "list").mockImplementation(async (parent, cursor, limit) => {
+      if (parent === bigHandle(1)) await gate;
+      return original(parent, cursor, limit);
+    });
+    named(root, bigName(0))?.focus();
+    press(root, "*");
+    await frame();
+    expect(named(root, bigName(0))?.getAttribute("aria-expanded")).toBe("true");
+    expect(named(root, bigName(0))?.hasAttribute("aria-busy")).toBe(false);
+    expect(named(root, bigName(1))?.getAttribute("aria-busy")).toBe("true");
+    expect(rowsOf(listOf(root, "collection"))).toBe(30 + 4);
+    expect(root.activeElement?.textContent).toBe(bigName(0));
+    release();
+    await settle();
+    expect(named(root, bigName(1))?.getAttribute("aria-expanded")).toBe("true");
+    expect(rowsOf(listOf(root, "collection"))).toBe(30 + 6);
+  });
+
+  it("drops the frame it asked for when the tree is detached", async () => {
+    const { tree, root, source } = await mount({ total: 30, folders: (i) => (i < 3 ? 2 : 0) });
+    const original = source.list.bind(source);
+    vi.spyOn(source, "list").mockImplementation((parent, cursor, limit) =>
+      parent === bigHandle(1)
+        ? new Promise<never>(() => undefined)
+        : original(parent, cursor, limit),
+    );
+    const asked = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(7);
+    const dropped = vi.spyOn(window, "cancelAnimationFrame");
+    named(root, bigName(0))?.focus();
+    press(root, "*");
+    await settle();
+    expect(asked).toHaveBeenCalledTimes(1);
+    tree.remove();
+    expect(dropped).toHaveBeenCalledWith(7);
   });
 
   it("a typed character finds a node far outside the window", async () => {

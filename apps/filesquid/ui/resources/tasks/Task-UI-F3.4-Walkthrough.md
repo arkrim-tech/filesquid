@@ -248,9 +248,171 @@ Before: origin/main at `3a0f620`, the two open-folder tests only, 2026-11-11, on
 
 After: the run above. With all 10,000 nodes of the level shown, the tree holds 28 tree items in a 505 px scrolling area (`dom-tree-items-large`, bound 28).
 
+## Review round of 2026-12-11
+
+`origin/main` was merged twice (`9c3e227`, which resolved the plan, checklist and progress conflicts, and `cd7ab1a`, which had none), and six review threads that were still open were answered. Four are fixed in code or tests, one was already fixed on `main`, and one is answered with the run it asked for.
+
+### What changed in this round
+
+- **A read that fails after a newer load no longer closes the node.** `fetchChildren` in [`fs-nav-tree.ts`](../../src/components/fs-nav-tree.ts) dropped a late answer but still closed the node on a late failure. If a reload had read the node again in the meantime, the old failure closed the node the reload had just reopened. The failure path now uses the same check as the answer path.
+- **`*` shows the siblings that answered without waiting for the slowest read.** `openAll` drew once before the reads and once after all of them, so one slow read kept every other sibling drawn closed and busy. Each read that settles now asks for a drawing at the next animation frame (`renderSoon`), at most one a frame. Any drawing drops the frame that was asked for, so siblings that all answer at once still cost two drawings, and the frame is dropped when the tree is detached.
+- **`MAX_LEVEL_NODES` is exported** from the package beside `MAX_PAGES` and the other navigation bounds.
+- **The tree-window performance test waits for the drawn window, not for 50 ms.** After each scroll, `40-resources.perf.spec.ts` polls until every tree's drawn rows cover the part of it that is in view, and only then counts the tree items.
+- **The performance host already answers `POST /api/v1/client-events`.** That came with `origin/main` (`tests/performance/host.ts`, the fix for unfaked requests), so the Large tree's cap warning no longer reaches the catch-all. The whole performance suite below passes with `host.unserved` empty.
+
+### Failing first
+
+The four new Vitest tests, run before the code changed (`npx vitest run tests/ui/nav-tree.test.ts tests/ui/nav-tree-window.test.ts tests/unit/navigation-source.test.ts`):
+
+```text
+     × exports the level cap from the package beside the other navigation bounds 5ms
+     × keeps a node the newer load reopened when the older read of it fails 43ms
+     × * shows the siblings that answered while another is still being read 46ms
+     × drops the frame it asked for when the tree is detached 25ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  tests/ui/nav-tree-window.test.ts > <fs-nav-tree> keyboard over undrawn nodes (UI-S-035, UI-S-016) > * shows the siblings that answered while another is still being read
+AssertionError: expected 'false' to be 'true' // Object.is equality
+ FAIL  tests/ui/nav-tree-window.test.ts > <fs-nav-tree> keyboard over undrawn nodes (UI-S-035, UI-S-016) > drops the frame it asked for when the tree is detached
+AssertionError: expected "bound " to be called 1 times, but got 0 times
+ FAIL  tests/ui/nav-tree.test.ts > <fs-nav-tree> asynchronous answers > keeps a node the newer load reopened when the older read of it fails
+AssertionError: expected 'false' to be 'true' // Object.is equality
+ FAIL  tests/unit/navigation-source.test.ts > loader > exports the level cap from the package beside the other navigation bounds
+AssertionError: expected undefined to be 10000 // Object.is equality
+ Test Files  3 failed (3)
+      Tests  4 failed | 85 passed (89)
+```
+
+After the change the same command reports `Test Files  3 passed (3)` and `Tests  89 passed (89)`.
+
+TDD-ENFORCE: Not applicable - the change to `40-resources.perf.spec.ts` only replaces a fixed wait in a test; the test passes before and after.
+
+### The preview spec against the tree as it was before this task
+
+The line above, "The preview spec `navigation-tree-window.spec.ts` was written after the code. It passed on its first run", stays as it is, because that is the order the work was done in. A reviewer asked for the spec's result against the full-render tree. On 2026-12-11 the spec and its fixture `tests/support/big-navigation.ts` were copied into a throwaway copy of the UI package as it is on `origin/main` (`0f2904e`, which has no virtualised tree), outside the checkout, and run there against that build (`vite build` plus `vite preview`, under the shared Playwright lock, `--trace off`). All six tests fail:
+
+```text
+✘  1 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:130:1 › the tree holds only its window of a 10,000-node level, counted over the whole level (2.8s)
+✘  2 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:163:1 › a capped level says so on screen under its last node, from the label table (2.6s)
+✘  3 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:185:1 › End reaches the last of 10,000 nodes and Home the first, with one Tab stop (6.2s)
+✘  4 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:210:1 › a pin beyond the cap opens by its handle and survives a reload (3.7s)
+✘  5 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:228:3 › rows keep the look of mockup 55 in light (2.7s)
+✘  6 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:228:3 › rows keep the look of mockup 55 in dark (2.6s)
+```
+
+The first failure, with the throwaway copy's path written `<scratch>`:
+
+```text
+  1) [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:130:1 › the tree holds only its window of a 10,000-node level, counted over the whole level 
+
+    Error: expect(received).toBeLessThanOrEqual(expected)
+
+    Expected: <= 28
+    Received:    10000
+
+      136 |   expect(start.client).toBeLessThanOrEqual(900);
+      137 |   expect(start.content).toBeGreaterThanOrEqual(10_000 * ROW_PX);
+    > 138 |   expect(start.drawn).toBeLessThanOrEqual(bound(start.client));
+          |                       ^
+      139 |   expect(start.drawn).toBeGreaterThan(start.client / ROW_PX / 2);
+      140 |   for (const top of [4_000, 150_000, 299_000, start.content]) {
+      141 |     await scrollTree(page, top);
+        at <scratch>/apps/filesquid/ui/tests/e2e/preview/navigation-tree-window.spec.ts:138:23
+```
+
+The other five: the second stops at `label table has no key "navigationLevelLimit"`; the third finds no `aria-posinset` on the focused item; the fourth counts 10,001 tree items where at most 30 are allowed; the fifth and sixth read `white-space: normal` where the one-line rows need `nowrap`.
+
+### Suites on the head-commit code
+
+Run on 2026-12-11 on the branch with `origin/main` (`0f2904e`) merged in and this round's changes in the working tree, one run at a time under the shared Playwright lock (`flock -w 5400 /dev/shm/filesquid-ui-playwright.lock <command>`), with `--trace off`. The second merge of `origin/main` (`c9bfaaf`) changed no file of `apps/filesquid/ui` or `apps/imagesquid`, so the runs were not repeated after it.
+
+The pinned Playwright (1.64.1) looks for Chromium build 1248 and this machine holds build 1243 (reported by the binary as 158.0.8127.88), so each run used a throwaway wrapper beside the suite's configuration that imports it and only adds `launchOptions.executablePath` for the installed Chromium, as [the walkthrough of the unfaked-requests fix](./Task-fix-ui-preview-unfaked-requests-Walkthrough.md) describes. The wrappers were deleted afterwards. `[WebServer]` lines are left out of the blocks below.
+
+**Performance suite**, `npx playwright test -c <wrapper for playwright.performance.config.ts> --trace off`: 31 passed, 0 failed. On `origin/main` the same suite fails three tests: `20-browse.perf.spec.ts:104` ("the known gap is closed, remove it") and both background-work tests of `70-load.perf.spec.ts` (a sample that never reaches its predicate). All three pass here: this task removes the declared gap, and the tree no longer draws 10,000 nodes for each navigation event.
+
+```text
+✓   1 [chromium] › tests/performance/00-control.perf.spec.ts:27:1 › the browser build is recorded with the machine (5ms)
+✓   2 [chromium] › tests/performance/00-control.perf.spec.ts:35:1 › control: an idle page keeps 60 Hz, so the machine can judge the app (10.8s)
+✓   3 [chromium] › tests/performance/00-control.perf.spec.ts:59:1 › control: the route round trip under every request of the harness (860ms)
+✓   4 [chromium] › tests/performance/10-cold-start.perf.spec.ts:29:3 › first useful folder view, small catalog, cold (NFR-002 <= 3 s) (4.7s)
+✓   5 [chromium] › tests/performance/10-cold-start.perf.spec.ts:29:3 › first useful folder view, medium catalog, cold (NFR-002 <= 3 s) (4.9s)
+✓   6 [chromium] › tests/performance/10-cold-start.perf.spec.ts:29:3 › first useful folder view, large catalog, cold (NFR-002 <= 3 s) (4.9s)
+✓   7 [chromium] › tests/performance/10-cold-start.perf.spec.ts:91:1 › a traced cold load of the Large catalog is recorded as evidence (419ms)
+✓   8 [chromium] › tests/performance/20-browse.perf.spec.ts:70:3 › warm browse, Large catalog › selecting a row and moving with the keyboard (28.4s)
+✓   9 [chromium] › tests/performance/20-browse.perf.spec.ts:85:3 › warm browse, Large catalog › sorting and switching the layout (30.8s)
+✓  10 [chromium] › tests/performance/20-browse.perf.spec.ts:104:3 › warm browse, Large catalog › opening folders and going back (cache miss every time) (39.9s)
+✓  11 [chromium] › tests/performance/20-browse.perf.spec.ts:126:3 › warm browse, Large catalog › narrowing with the sidebar filter (18.1s)
+✓  12 [chromium] › tests/performance/30-scroll.perf.spec.ts:31:3 › list: frames while scrolling stay inside the 60 Hz limits (35.4s)
+✓  13 [chromium] › tests/performance/30-scroll.perf.spec.ts:31:3 › grid: frames while scrolling stay inside the 60 Hz limits (35.4s)
+✓  14 [chromium] › tests/performance/40-resources.perf.spec.ts:84:3 › medium: the DOM holds a bounded window with every page loaded (3.4s)
+✓  15 [chromium] › tests/performance/40-resources.perf.spec.ts:84:3 › large: the DOM holds a bounded window with every page loaded (3.4s)
+✓  16 [chromium] › tests/performance/40-resources.perf.spec.ts:152:1 › large: the navigation tree holds a bounded window of its 10,000 nodes (546ms)
+✓  17 [chromium] › tests/performance/40-resources.perf.spec.ts:212:1 › heap growth after warm-up stays within 10% over 600 mixed interactions (1.5m)
+✓  18 [chromium] › tests/performance/50-preview.perf.spec.ts:149:1 › a prepared display-size image paints at p95 <= 100 ms, over every image of the folder (24.5s)
+✓  19 [chromium] › tests/performance/50-preview.perf.spec.ts:177:1 › a 12-megapixel original: first useful equals final, within 2 s warm (22.1s)
+✓  20 [chromium] › tests/performance/50-preview.perf.spec.ts:205:1 › text reads one ranged request of at most 64 KiB, painted at p95 <= 100 ms (21.4s)
+✓  21 [chromium] › tests/performance/50-preview.perf.spec.ts:255:3 › cold: the first small preview after load, in a new context (20) (6.2s)
+✓  22 [chromium] › tests/performance/50-preview.perf.spec.ts:255:3 › cold: the first large preview after load, in a new context (20) (6.2s)
+✓  23 [chromium] › tests/performance/50-preview.perf.spec.ts:320:1 › content that cannot be read shows the error state within 2 s, never a spinner (3.4s)
+✓  24 [chromium] › tests/performance/60-search.perf.spec.ts:26:1 › search: query feedback, live files and completed results over 120 measured queries (1.3m)
+✓  25 [chromium] › tests/performance/70-load.perf.spec.ts:46:1 › background work: select and open-folder keep their budgets while events stream in (14.6s)
+✓  26 [chromium] › tests/performance/70-load.perf.spec.ts:87:1 › background work: opening folders under the same stream (45.8s)
+✓  27 [chromium] › tests/performance/70-load.perf.spec.ts:125:1 › resource pressure: select, sort and open-folder at 4x CPU slowdown are reported (1.4m)
+✓  28 [chromium] › tests/performance/80-composition.perf.spec.ts:43:5 › light theme › the shell and the list of mockup 05 hold with the Large catalog loaded (598ms)
+✓  29 [chromium] › tests/performance/80-composition.perf.spec.ts:118:5 › light theme › the preview with its file panel (mockups 22 and 35) as built, over generated images (388ms)
+✓  30 [chromium] › tests/performance/80-composition.perf.spec.ts:43:5 › dark theme › the shell and the list of mockup 05 hold with the Large catalog loaded (602ms)
+✓  31 [chromium] › tests/performance/80-composition.perf.spec.ts:118:5 › dark theme › the preview with its file panel (mockups 22 and 35) as built, over generated images (370ms)
+31 passed (10.5m)
+```
+
+The records this task gates, from that run's summary (columns: id, N, warm-up, p50, p90, p95, p99, max, value, budget, verdict):
+
+```text
+| background-open-folder-feedback-large | 120 | 20 | 42.8 | 52.7 | 56.9 | 78.6 | 80 |  | NFR-002 p95 <= 100 ms; p99 <= 200 ms (same gates as idle) | pass |
+| background-open-folder-result-large | 120 | 20 | 62.2 | 78.1 | 81 | 96.7 | 103 |  | NFR-002 p95 <= 100 ms; p99 <= 200 ms (same gates as idle) | pass |
+| background-select-feedback-large | 120 | 20 | 20 | 28.1 | 31.1 | 31.7 | 32.2 |  | NFR-002 p95 <= 100 ms; p99 <= 200 ms (same gates as idle) | pass |
+| dom-tree-items-large | 1 | 0 |  |  |  |  |  | 29 | UI-S-035: tree items in the window + 2 x overscan of 5 | pass |
+| tree-scroller-height-large | 1 | 0 |  |  |  |  |  | 533 | UI-S-035, UI-S-025: the tree scrolls inside the sidebar (window 900 px) | pass |
+| warm-back-feedback-large | 120 | 20 | 38.2 | 39 | 39.1 | 47.6 | 48.9 |  | NFR-002 warm interaction-to-visible-feedback p95 <= 100 ms; p99 <= 200 ms | pass |
+| warm-back-result-large | 120 | 20 | 39.4 | 54.9 | 55.5 | 72.1 | 89 |  | FS-3.4 warm browse p95 <= 100 ms; p99 <= 200 ms | pass |
+| warm-open-folder-feedback-large | 120 | 20 | 44.9 | 47.5 | 47.9 | 49.1 | 61.6 |  | NFR-002 warm interaction-to-visible-feedback p95 <= 100 ms; p99 <= 200 ms | pass |
+| warm-open-folder-result-large | 120 | 20 | 52 | 62 | 62.9 | 74.2 | 77.9 |  | FS-3.4 warm browse p95 <= 100 ms; p99 <= 200 ms | pass |
+```
+
+**Preview suite**, `npx playwright test -c <wrapper for playwright.preview.config.ts> --trace off`: 293 passed, 2 failed. The six tests of `navigation-tree-window.spec.ts` pass:
+
+```text
+✓  200 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:130:1 › the tree holds only its window of a 10,000-node level, counted over the whole level (780ms)
+✓  201 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:163:1 › a capped level says so on screen under its last node, from the label table (567ms)
+✓  202 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:185:1 › End reaches the last of 10,000 nodes and Home the first, with one Tab stop (686ms)
+✓  203 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:210:1 › a pin beyond the cap opens by its handle and survives a reload (991ms)
+✓  204 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:228:3 › rows keep the look of mockup 55 in light (598ms)
+✓  205 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:228:3 › rows keep the look of mockup 55 in dark (450ms)
+```
+
+The two failures are computed-style assertions in tests this task does not change, the same kind the walkthrough linked above lists as failing in every run of this suite on this machine:
+
+```text
+✘   59 [chromium] › tests/e2e/preview/file-panel.spec.ts:102:5 › light theme › File info (35): header, tab, filter, count, rows and footer (423ms)
+✘   92 [chromium] › tests/e2e/preview/first-use.spec.ts:78:5 › dark theme › first use (57, UI-S-034): the dialog over the welcome screen, region by region (327ms)
+2 failed
+293 passed (1.7m)
+```
+
+`file-panel.spec.ts:102` read the filter's border as `rgb(145, 145, 145)` where the token gives `rgb(142, 142, 142)`, and `first-use.spec.ts:78` read the name field's border as `rgb(23, 172, 73)` where the token gives `rgb(22, 172, 73)`. They are reported to the owner and not fixed here.
+
+Not run: the server-backed suite (`playwright.config.ts`), which needs a `filesquid-server` build that this machine does not make.
+
+Vitest (`npm test`): `Test Files  130 passed (130)`, `Tests  2967 passed | 1 skipped (2968)`. No coverage report was collected: the package has no coverage tool, and adding one is plan row [Task FS-2.11](../../../../../resources/implementation-plan.md#task-fs-2.11), which is open.
+
 ## Pre-commit hook
 
 `bash scripts/pre-commit.sh` passed on each commit with the line `✅ All Pre-Commit Hooks Passed! Test scope: npm:apps/filesquid/ui`.
+
+On 2026-12-11, with `origin/main` (`c9bfaaf`) merged in and the changes of the review round staged, the same command printed:
+
+```text
+✅ All Pre-Commit Hooks Passed! Test scope: npm:apps/filesquid/ui (76s)
+```
 
 ## Sync Execution Report
 

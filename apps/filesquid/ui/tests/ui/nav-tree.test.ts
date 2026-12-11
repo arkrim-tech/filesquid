@@ -642,6 +642,37 @@ describe("<fs-nav-tree> asynchronous answers", () => {
     expect(() => item(root, "collection", "2025")).toThrow();
   });
 
+  // A reviewer on PR #185: a read that fails after a newer load reopened its node must not
+  // close that node.
+  it("keeps a node the newer load reopened when the older read of it fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let fail: () => void = () => undefined;
+    const gate = new Promise<never>((_, reject) => {
+      fail = () => reject(new ApiError(503, "/api/v1/navigation"));
+    });
+    const source = new MemoryNavigationSource(oneLibrary);
+    const original = source.list.bind(source);
+    let held = true;
+    vi.spyOn(source, "list").mockImplementation(async (parent, cursor, limit) => {
+      if (parent === "c1" && held) {
+        held = false;
+        await gate;
+      }
+      return original(parent, cursor, limit);
+    });
+    const { root } = await mount(source);
+    item(root, "collection", "Photos").focus();
+    press(root, "ArrowRight");
+    await settle();
+    source.replace(structuredClone(oneLibrary));
+    await settle();
+    expect(item(root, "collection", "Photos").getAttribute("aria-expanded")).toBe("true");
+    fail();
+    await settle();
+    expect(item(root, "collection", "Photos").getAttribute("aria-expanded")).toBe("true");
+    expect(item(root, "collection", "2025")).toBeDefined();
+  });
+
   it("keeps the Pinned section, with Remove, when the repository has no library", async () => {
     const empty = new MemoryNavigationSource({ node: "r", kind: "repository", name: null });
     const { root, store } = await mount(empty, { pinned: [{ node: "gone", kind: "folder" }] });
