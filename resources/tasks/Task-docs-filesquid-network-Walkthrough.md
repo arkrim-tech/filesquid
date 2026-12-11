@@ -62,7 +62,7 @@ Two points were the orchestrator's proposal, and the owner confirmed them on 202
 1. The deletion warning lists at most 1,000 aggregates and states the total when there are more.
 2. An aggregate cannot be permanently deleted while an object that has not been expired or permanently deleted still names it as parent (`aggregate_not_empty`).
 
-The 90 added hours are also proposed. Review round 1 below added three more open points, and the owner confirmed them on 2026-12-11: "I confirm all three".
+The 90 added hours (88 in Task FS-2.12 and 2 on UI-F2.17 in Task FS-2.10) are also proposed. Review round 1 below added three more open points, and the owner confirmed them on 2026-12-11: "I confirm all three".
 
 ## Conflicts found and how they were handled
 
@@ -94,6 +94,14 @@ All 35 were valid in whole or in part and were fixed. Most were older sentences 
 - **PRD.** A sentence repeated three times in the paragraph this branch edited is kept once. The repetition was there before this branch.
 
 Owner points still open after this round, all marked in ADR 042: the cap of 1,000 aggregates in the deletion warning; refusing the permanent deletion of an aggregate that an unexpired item names as parent; the snapshot's new identifier; the form of the order key; the per-object meaning of the expected revision; and the proposed hours.
+
+## Review round 2 (Cubic, 11 findings)
+
+- **Architecture overview.** The import diagram, its completion note, the synchronization paragraph, the database decision, the deployment diagram and three table cells still called the snapshot canonical. They now say the file and aggregate objects are canonical and the snapshot is derived.
+- **Snapshot identifier.** ADR 021 required a UUID in `urn:uuid:` form for collection-snapshot objects. It is amended by ADR 042 Decision 9, which the owner confirmed.
+- **Purged members of a virtual collection.** ADR 042 Decision 10 and API-S-039 now say a listed member whose object is gone is skipped and dropped at the next write of that record (orchestrator's proposal, owner to confirm).
+- **Smaller corrections.** DE-S-010 rebuilds the file object identifier again; ADR 041's amendment says which items have no parent; ADR 040's amendment sits in date order; the critical path names Task FS-2.12; UI-F2.17's 2 added hours name the work they cover, without the warning dialog that UI-F2.23 builds; the 90 added hours are split into 88 and 2.
+- **Already settled.** The count of open points and the 1,000 bound were settled by the owner's confirmations in commit 0902f225.
 
 ## Verification
 
@@ -134,6 +142,7 @@ commit 134f2507: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api
 commit d5f70fd5: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (362s)
 commit d5f70fd5, FULL=1: ✅ All Pre-Commit Hooks Passed! Test scope: full (407s)
 commit 33226217: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (426s)
+commit 0902f225: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (395s, second attempt; the first failed in the Background step of collection_move_revision_API-S-011.feature and passed unchanged on the rerun)
 ```
 
 The summary line of the latest commit is recorded in the pull request, because a commit cannot contain the output of its own hook run.

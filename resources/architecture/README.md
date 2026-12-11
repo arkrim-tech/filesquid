@@ -26,7 +26,7 @@ Product requirements remain in the [FileSquid vision](../product-vision.md); the
 | [018](./018-inline-docs-generators.md) | Accepted (revised 2026-10-15) | rustdoc for Rust; TSDoc comments in TypeScript built with Vite; no separate TS doc generator |
 | [019](./019-coding-style-and-lint.md) | Accepted | rustfmt, Clippy, ESLint, Prettier; cargo-deny later |
 | [020](./020-distribution-web-and-tauri.md) | Accepted; amended by 035; amended 2026-10-29 and 2026-12-10 | Axum container/binary; unsigned early-access macOS DMG for the MVP (035); Ubuntu (GNOME) and Windows Tauri installers follow the first backup release; updater out of scaffold |
-| [021](./021-uuid-v4-identifiers.md) | Accepted | RFC 4122/9562 UUID version 4 for newly generated domain IDs |
+| [021](./021-uuid-v4-identifiers.md) | Accepted; amended by 042 (the collection snapshot's identifier) | RFC 4122/9562 UUID version 4 for newly generated domain IDs |
 | [022](./022-dublin-core-descriptive-metadata.md) | Accepted | ISO 15836-2 `/terms/` (`dcterms:`) for owner-authored descriptive metadata; Schema.org overflow |
 | [023](./023-filesquid-ocfl-engine-and-parquet.md) | Accepted; superseded in part by 029; amended by 036 | `filesquid-ocfl` is a stand-alone FOSS OCFL 1.1 product and its own tool; extractable to its own Git repository; FileSquid is a caller; later optional same-crate Parquet projection |
 | [024](./024-filesquid-metadata-engine.md) | Accepted; amended by 027, 032, 036; superseded in part by 029 | `filesquid-metadata` is a stand-alone FOSS metadata engine; CRUD persists through the configured `MetadataStore` (027); FileSquid uses the optional `ocfl` store as canonical |

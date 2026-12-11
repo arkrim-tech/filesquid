@@ -12,6 +12,8 @@ Accepted
 
 Accepted: 2026-09-23T04:12:17Z.
 
+Amended 2026-12-11 (owner decision, verbatim: "I confirm all three"; [ADR 042](./042-aggregate-objects-and-parent-links.md) Decision 9): the derived collection-snapshot object of a library is identified as `urn:filesquid:snapshot:<library-id>`, in the form the history object uses, and no longer by a UUID of its own in the `urn:uuid:` form, because `urn:uuid:<library-id>` now identifies the library aggregate. Every aggregate object uses `urn:uuid:` followed by its own UUID v4. The rest of this ADR is unchanged.
+
 ## Context / Requirement Reference
 
 Every stored FileSquid **file** needs a durable logical identity that survives rename, move, recatalog, and OCFL rebuild. [Architecture 4.1](../architecture.md#41-data-architecture) already requires stable opaque random identifiers that do not encode capture dates or filesystem paths. [TC-001](../prd.md#tc-001-immutable-originals-and-explicit-identity) requires logical asset IDs, source IDs, storage hashes, versions, relationships, and resource roles to remain distinct. [F-001](../prd.md#f-001-independent-local-library-and-ownership) and [F-049](../prd.md#f-049-product-component-terminology-and-item-type) make the file the item type in a portable library.
