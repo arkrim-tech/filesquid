@@ -35,7 +35,8 @@
 #     apps/imagesquid keeps its own npm scripts for running by hand; the hook does not
 #     run its lint, typecheck, Vitest or Playwright suite.
 #     Desktop packaged window (apps/filesquid/crates/desktop/tests/e2e):
-#       8. only when FILESQUID_DESKTOP_E2E=1: build the test-instrumented binary,
+#       8. only when FILESQUID_DESKTOP_E2E=1: build the production UI the binary embeds
+#          (npm run build in apps/filesquid/ui), build the test-instrumented binary,
 #          check formatting, run WebdriverIO (under xvfb-run on Linux without a display)
 #   rust:<crates>  steps 1, 2 and 4 with `-p <crate>` for each listed crate (the
 #          changed crates and every crate that depends on them), step 3 for each
@@ -85,7 +86,8 @@ FAILED=0
 
 run_step() {
   # $1 = label, $2 = directory, remaining = command. Streams output so a
-  # failure shows its cause; records failure instead of exiting.
+  # failure shows its cause; records failure instead of exiting, and returns 1
+  # so a caller can skip the steps that depend on it.
   local label="$1" dir="$2" started=$SECONDS; shift 2
   echo "🔍 $label ($dir)..."
   if (cd "$dir" && "$@"); then
@@ -93,6 +95,7 @@ run_step() {
   else
     echo "❌ $label failed ($((SECONDS - started))s)."
     FAILED=1
+    return 1
   fi
 }
 
@@ -290,9 +293,20 @@ run_desktop_e2e() {
     FAILED=1
     return
   fi
+  # The binary embeds the UI at compile time, and the branding spec (Task DE-F3.1) needs the
+  # production UI in the window, not the build script's stub page: build the UI first.
+  if [ ! -d "$WORKSPACE/ui/node_modules" ]; then
+    echo "❌ ERROR ($WORKSPACE/ui): node_modules missing. Run 'npm ci' in $WORKSPACE/ui first; the packaged-window tests embed its production build."
+    FAILED=1
+    return
+  fi
+  # Without the UI build the binary would embed a stale UI or the build script's stub page, so
+  # a failed UI build ends this step. Tauri's build script watches the files of ui/dist, so
+  # the desktop build below recompiles the crate whenever the UI build changed them.
+  run_step "UI production build (embedded in the desktop binary)" "$WORKSPACE/ui" npm run build || return
   # Built from $WORKSPACE, so a relative CARGO_TARGET_DIR is relative to it; wdio.conf.mjs
   # resolves it the same way and copies the binary to a run-specific directory before launch.
-  run_step "Desktop test-instrumented build" "$WORKSPACE" cargo_locked build -p "$DESKTOP_CRATE" --features test-webdriver --locked
+  run_step "Desktop test-instrumented build" "$WORKSPACE" cargo_locked build -p "$DESKTOP_CRATE" --features test-webdriver --locked || return
   run_step "Prettier (desktop e2e)" "$dir" npm run format:check
   if [ "$(uname -s)" = "Linux" ] && [ -z "$DISPLAY" ]; then
     run_step "Desktop packaged-window e2e" "$dir" xvfb-run -a npm run test:e2e

@@ -15,7 +15,16 @@ Verbatim: "We're abadoning PR Agent for code reviews and switching to Code Rabbi
 
 - It amends the removal of the AI PR Agent workflow earlier the same day: there is again an external reviewer, and agents wait for it.
 - Which reviewers are active has changed since and is recorded in [pr-reviewers.md](./pr-reviewers.md). What this decision asks of the loop applies to every active reviewer.
-- A pull request that was already open when a reviewer became active waits for the owner to start that reviewer's first review. Do not request it yourself, and do not merge the pull request, until that reviewer has reviewed it once; then run the loop below.
+- A pull request that was already open when a reviewer became active waits for the owner to start that reviewer's first review. Do not request it yourself, and do not merge the pull request, until that reviewer has reviewed it once; then run the loop below. The [2026-12-11 decision](#owner-decision-2026-12-11) below makes one exception.
+
+## Owner decision, 2026-12-11
+
+Verbatim: "for pull requests that were already open before Cubic became the active reviewer (#183, #185, #186, #187, #188, #189), I authorise you to start Cubic's first review yourself, overriding the "waits for the owner to start that reviewer's first review" rule of pr-review-loop.md for these PRs only. Have each PR's worker do it as the first step of its first round: merge origin/main and push; wait up to 15 minutes for Cubic to review the new head on its own; only if it has not, comment `@cubic-dev-ai review this PR` alone on its line, once per PR."
+
+- It is an exception to the third bullet of the 2026-11-14 decision above, for pull requests 183, 185, 186, 187, 188 and 189 only. Any other pull request that was open before a reviewer became active still waits for the owner to start that reviewer's first review. For the six pull requests, this decision takes precedence wherever that bullet is restated, the role files in [`.agents/agents/`](../agents/README.md) included.
+- The procedure is the first step of the pull request's first round. Its worker merges `origin/main` into the branch and pushes. It waits up to 15 minutes for the reviewer to review the new head commit on its own. Only if no review has arrived does it post the full-review request quoted above, alone on its line, once per pull request. The requests are made in the orchestrator's priority order, not all at once, because each review is metered ([pr-reviewers.md](./pr-reviewers.md), "Limits"). The orchestrator keeps that order: a worker begins this step only when the orchestrator dispatches it for its pull request. The pull request is not merged until that first review exists; then the loop below runs.
+- Pull request 182 already had the reviewer's first review on 2026-12-10 and needs no first request.
+- For these pull requests the 60 minutes of the [Bound](#bound) run from that first push.
 
 ## Current milestone
 
@@ -93,7 +102,7 @@ The loop is capped at **10 review rounds** per PR (`AGENTS.md` §22). Owner deci
 
 - A reviewer still has an open finding after the tenth round.
 - The same finding returns three times after being fixed.
-- A required reviewer has not reviewed the head commit 60 minutes after a push, review requests included. Time spent waiting out a limit that the reviewer itself stated does not count toward the 60 minutes; the 24-poll cap below still applies. The 60 minutes run from the push, or, for a PR that waited for the owner to start a reviewer's first review, from the moment the owner started that review if that is later. While a PR is still waiting for the owner to start it, report the PR as waiting.
+- A required reviewer has not reviewed the head commit 60 minutes after a push, review requests included. Time spent waiting out a limit that the reviewer itself stated does not count toward the 60 minutes; the 24-poll cap below still applies. The 60 minutes run from the push, or, for a PR that waited for the owner to start a reviewer's first review, from the moment the owner started that review if that is later. While a PR is still waiting for the owner to start it, report the PR as waiting. For the pull requests of the [2026-12-11 decision](#owner-decision-2026-12-11), the 60 minutes run from the first push that decision describes.
 - The 24-poll cap of a round is reached without a review of the head commit by every required reviewer.
 
 ## MUST NOT
