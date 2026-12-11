@@ -57,12 +57,12 @@ The owner then answered four questions the table left open:
 
 They are written into [ADR 042](../architecture/042-aggregate-objects-and-parent-links.md) (Decisions 4, 8, 10, 11 and 13), API-S-039, MD-S-015, SRS-F-004, the OCFL principles page and the plan rows. The deletion warning needs a read-only deletion preview in the API and a confirmation dialog in the default UI, and an aggregate that never expires needs a permanent-deletion command for a user, so API-F2.37 goes from 24 to 28 hours, UI-F2.23 from 4 to 6 and UI-F2.17 (Release A) from 18 to 20. Task FS-2.12 is 88 proposed hours (82 before), phase F2 876, the MVP about 1,271, phases F0 to F3 about 1,407 and the total about 3,090. The progress bar reads 86%.
 
-Two points remain the orchestrator's proposal, owner to confirm:
+Two points were the orchestrator's proposal, and the owner confirmed them on 2026-12-11: "I confirm the 1,000 cap and aggregate_not_empty too":
 
 1. The deletion warning lists at most 1,000 aggregates and states the total when there are more.
 2. An aggregate cannot be permanently deleted while an object that has not been expired or permanently deleted still names it as parent (`aggregate_not_empty`).
 
-The 90 added hours are also proposed. Review round 1 below added three more open points.
+The 90 added hours are also proposed. Review round 1 below added three more open points, and the owner confirmed them on 2026-12-11: "I confirm all three".
 
 ## Conflicts found and how they were handled
 
@@ -83,11 +83,11 @@ The owner deleted seven files from `resources/references/` and asked that the de
 All 35 were valid in whole or in part and were fixed. Most were older sentences that still stated the snapshot-authority rule beside the new one. What changed beyond wording:
 
 - **One deletion rule.** The older "Recently deleted" bullet of SRS-F-004 now states the aggregate-only rule. ADR 042 Decision 8 and API-S-039 separate an item's own deleted state, kept in its record, from its effective deleted state, derived from its nearest deleted ancestor and held only in the indexes. The expiry job uses the effective state.
-- **Identifiers.** The library aggregate and the snapshot object would both have been `urn:uuid:<library-id>`. The snapshot becomes `urn:filesquid:snapshot:<library-id>`, in the form the history object uses (orchestrator's choice, owner to confirm).
-- **Expected revision.** The envelope keeps the field; it now carries the head version of the object the command changes, `0` for a new object and the library aggregate's head for a command on the library. API-S-002, API-S-011, API-S-019, API-S-025 and DE-S-010 are amended to match (orchestrator's proposal, owner to confirm).
+- **Identifiers.** The library aggregate and the snapshot object would both have been `urn:uuid:<library-id>`. The snapshot becomes `urn:filesquid:snapshot:<library-id>`, in the form the history object uses (confirmed by the owner on 2026-12-11).
+- **Expected revision.** The envelope keeps the field; it now carries the head version of the object the command changes, `0` for a new object and the library aggregate's head for a command on the library. API-S-002, API-S-011, API-S-019, API-S-025 and DE-S-010 are amended to match (confirmed by the owner on 2026-12-11).
 - **PROV-O.** ADR 040, PRD F-067 and API-S-028 now except the derived snapshot's versions, as the owner agreed.
 - **Empty folders.** A folder is an aggregate, so a new empty folder is persisted. PRD F-040, F-055 and F-062 and SRS-F-055 said it was not.
-- **Listing order.** MD-S-015 defines the order key (1 to 64 bytes of `[0-9A-Za-z]`, placed between its neighbours' keys), so moving one item writes one record (proposed form, owner to confirm). API-F2.36 measures six cases, with a reorder and a hide of 10,000 files added.
+- **Listing order.** MD-S-015 defines the order key (1 to 64 bytes of `[0-9A-Za-z]`, placed between its neighbours' keys), so moving one item writes one record (form confirmed by the owner on 2026-12-11). API-F2.36 measures six cases, with a reorder and a hide of 10,000 files added.
 - **Schema.** MD-S-008 names `filesquid.original.v2`. DE-1.10 names catalog schema v5 and its step from v4.
 - **Row order.** UI-F2.23 leaned on surfaces that UI-F2.17 builds, and UI-F2.17 is Release A work. UI-F2.23 now changes only surfaces the MVP has (6 hours), and the collection-deletion confirmation of mockup 46, Delete permanently for an aggregate and the upload-surface refusals moved to UI-F2.17 (18 to 20 hours). API-F2.25 depends on API-F2.37. The API-F2.32 note no longer describes an order its dependencies rule out.
 - **Hours.** Task FS-2.12 is 88 proposed hours and Task FS-2.10 is 89; the MVP is about 1,271 hours; phase F2 (876), phases F0 to F3 (about 1,407) and the total (about 3,090) are unchanged. The desktop plan's total was recounted from its rows: 673 hours, 498 unchecked and 175 checked. The 631 that stood there before this branch was already stale.
@@ -133,6 +133,7 @@ Pre-commit hook summary lines. The scope names Rust crates and the UI package be
 commit 134f2507: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (494s)
 commit d5f70fd5: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (362s)
 commit d5f70fd5, FULL=1: ✅ All Pre-Commit Hooks Passed! Test scope: full (407s)
+commit 33226217: ✅ All Pre-Commit Hooks Passed! Test scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-server npm:apps/filesquid/ui (426s)
 ```
 
-The summary line of the review-round commit is recorded in the pull request, because a commit cannot contain the output of its own hook run.
+The summary line of the latest commit is recorded in the pull request, because a commit cannot contain the output of its own hook run.
