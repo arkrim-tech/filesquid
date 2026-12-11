@@ -1,6 +1,6 @@
 # Task API-F2.21 Walkthrough: View and search row facts, the Recent view and destination identifiers
 
-Task row: [API-F2.21](../plan.md). Global task: Task FS-2.5 ([implementation plan](../../../../../../resources/implementation-plan.md)). Owner decisions of 2026-10-31, verbatim: "accept recommendations" (recommendations 2 and 14) and "well do a" (history bytes, option (a)). Contract: 0.39.0 (0.37.0 went to API-F2.30, PR #180, and 0.38.0 to API-F2.27, PR #186).
+Task row: [API-F2.21](../plan.md). Global task: Task FS-2.5 ([implementation plan](../../../../../../resources/implementation-plan.md)). Owner decisions of 2026-10-31, verbatim: "accept recommendations" (recommendations 2 and 14) and "well do a" (history bytes, option (a)). Contract: 0.43.0 (versions 0.37.0 to 0.42.0 went to other pull requests merged or open beside this one; 0.43.0 was reserved for it on 2026-12-11).
 
 ## Summary of changes
 
@@ -74,7 +74,7 @@ None.
 
 ## Sync Execution Report
 
-- `crates/api/openapi.json` 0.39.0 and `ui/src/api/schema.d.ts`, `ui/src/api/contract-version.ts`.
+- `crates/api/openapi.json` 0.43.0 and `ui/src/api/schema.d.ts`, `ui/src/api/contract-version.ts`.
 - `crates/api/resources/srs.md`: API-S-011 names the wire members and records the three readings.
 - `crates/api/resources/plan.md`, `resources/implementation-plan-checklist.md` and the MVP progress bar: API-F2.21 ticked.
 - No PRD, ADR or README change: no new environment variable, service, command or dependency.
