@@ -46,6 +46,7 @@ mod memory;
 mod plan;
 mod policy;
 mod query;
+pub mod route;
 mod schedule;
 mod service;
 mod settings;
