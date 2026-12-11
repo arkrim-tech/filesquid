@@ -118,19 +118,19 @@ impl<B: StorageBackend, R, S> Library<B, R, S> {
     ) -> Result<Arc<FileRecord>, FileError> {
         let size = view::file_details(object, version, path).await?.size;
         if size > MAX_RECORD_BYTES {
-            return Err(FileError::internal(
+            return Err(FileError::unreadable(
                 "a metadata record is over its read bound",
             ));
         }
         let bytes = read(object, version, path, 0, size).await?;
         let read_digest = DigestAlgorithm::ENGINE.digest_hex(&bytes);
         if !DigestAlgorithm::ENGINE.matches(&read_digest, digest) {
-            return Err(FileError::internal(
+            return Err(FileError::unreadable(
                 "a metadata record does not match its digest",
             ));
         }
         let record = decode_record(path, &bytes)
-            .map_err(|_| FileError::internal("a metadata record is not a valid file record"))?;
+            .map_err(|_| FileError::unreadable("a metadata record is not a valid file record"))?;
         let record = Arc::new(record);
         let mut records = lock(&self.records);
         if records.len() >= MAX_CACHED_RECORDS {
