@@ -4,8 +4,10 @@
 //! readable libraries first, then at most 20 newest first, never a path or location ID.
 //! Task API-F2.31 (API-S-034 **Folder and volume names**): the facts name the library's folder
 //! and its volume where the host reads them (the desktop), `null` otherwise, and neither name
-//! is ever journaled.
+//! is ever journaled, sent as an event or logged.
 
+#[path = "../support/global_logs.rs"]
+mod global_logs;
 #[path = "../support/library_routes_fixture.rs"]
 mod library_routes_fixture;
 
@@ -21,6 +23,7 @@ use filesquid_api::navigation::{
     MemoryFolderIndex, NavigationAccess, NavigationService, NodeRef, RepositoryInfo,
 };
 use filesquid_core::{LibraryId, RepositoryId};
+use global_logs::{global_logs, log_probe_from_blocking_thread};
 use library_routes_fixture::{command, library_command, operation_id, Answer, LibraryRig, Mount};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -434,7 +437,10 @@ fn family_names() -> FolderNames {
 
 #[tokio::test]
 async fn the_desktop_facts_name_the_library_folder_and_its_volume_and_never_journal_them() {
+    let logs = global_logs();
+    let mark = logs.mark();
     let rig = LibraryRig::new(Mount::Desktop);
+    let mut events = rig.state.events.subscribe();
     let (library, location) = create_named(&rig, "family", "Archive").await;
     rig.names
         .lock()
@@ -453,6 +459,21 @@ async fn the_desktop_facts_name_the_library_folder_and_its_volume_and_never_jour
         &[&answer, &renamed],
         &["Family archive", "Photos SSD"],
     );
+    log_probe_from_blocking_thread("capture-live-f231-facts").await;
+    let logged = logs.since(mark);
+    assert!(
+        logged.contains("capture-live-f231-facts"),
+        "the capture sees blocking threads: {logged}"
+    );
+    let mut seen = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        seen.push(serde_json::to_string(&event).expect("event"));
+    }
+    for text in [&seen.join("\n"), &logged] {
+        for name in ["Family archive", "Photos SSD"] {
+            assert!(!text.contains(name), "{name} leaked: {text}");
+        }
+    }
 }
 
 #[tokio::test]

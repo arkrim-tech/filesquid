@@ -39,7 +39,7 @@ pub fn is_network_type(fs_type: &str) -> bool {
 /// Most mount table lines read (AGENTS.md section 22). Only the Linux mount table reader
 /// uses it.
 #[cfg(target_os = "linux")]
-const MAX_MOUNTS: usize = 4_096;
+pub(crate) const MAX_MOUNTS: usize = 4_096;
 
 /// The facts of the volume holding `path`. Reads the mount table.
 pub fn gather_volume(path: &Path) -> SourceVolume {

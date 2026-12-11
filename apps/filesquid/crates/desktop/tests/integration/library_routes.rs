@@ -663,7 +663,10 @@ fn the_owner_picks_a_folder_in_the_hosts_dialog_and_the_app_sees_only_its_id() {
         !choice.to_string().contains(&parent),
         "no parent folder: {choice}"
     );
-    assert!(choice["volume_name"].is_null() || choice["volume_name"].is_string());
+    let volume = choice
+        .get("volume_name")
+        .expect("volume_name is always answered");
+    assert!(volume.is_null() || volume.is_string(), "{choice}");
     let (status, again) = desktop.post(
         "/api/v1/libraries/location-choices",
         json!({ "purpose": "open" }),
@@ -821,7 +824,10 @@ fn the_facts_name_the_library_folder_until_it_cannot_be_reached() {
     let (status, facts) = desktop.get(&uri);
     assert_eq!(status, 200, "{facts}");
     assert_eq!(facts["folder_name"], "Tax 2026", "{facts}");
-    let volume = facts["volume_name"].clone();
+    let volume = facts
+        .get("volume_name")
+        .expect("volume_name is always answered")
+        .clone();
     std::fs::rename(&folder, dir.join("Moved away")).expect("moved");
     let (status, facts) = desktop.get(&uri);
     assert_eq!(status, 200, "{facts}");

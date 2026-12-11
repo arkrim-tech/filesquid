@@ -7,6 +7,9 @@
 //! volume's name, each `null` when the host cannot read it, after API-S-005's safe
 //! transformation; neither name reaches the journal, an event or a log line.
 
+#[path = "../support/global_logs.rs"]
+mod global_logs;
+
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use filesquid_api::auth::{Authoriser, LaunchToken};
@@ -17,6 +20,7 @@ use filesquid_api::local_library::choice::{
 use filesquid_api::local_library::FolderNames;
 use filesquid_api::monitor::{Monitor, MonitorConfig, StaticHostChecks};
 use filesquid_api::{router, ApiState};
+use global_logs::{global_logs, log_probe_from_blocking_thread};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
@@ -204,33 +208,10 @@ async fn without_a_dialog_or_with_an_unreadable_body_nothing_is_asked() {
     assert!(!format!("{:?}", host.choices()).contains("someone"));
 }
 
-/// A log line recorder: every event's fields, as text.
-#[derive(Clone, Default)]
-struct Lines(Arc<Mutex<Vec<String>>>);
-
-/// Writes each field of an event into one line.
-struct LineVisitor<'a>(&'a mut String);
-
-impl tracing::field::Visit for LineVisitor<'_> {
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        self.0.push_str(&format!("{}={value:?} ", field.name()));
-    }
-}
-
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Lines {
-    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-        let mut line = String::new();
-        event.record(&mut LineVisitor(&mut line));
-        self.0.lock().expect("lines").push(line);
-    }
-}
-
 #[tokio::test(flavor = "current_thread")]
 async fn a_chosen_folder_is_answered_with_its_own_name_and_volume_and_nothing_else_names_them() {
-    use tracing_subscriber::layer::SubscriberExt;
-    let lines = Lines::default();
-    let _logs =
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(lines.clone()));
+    let logs = global_logs();
+    let mark = logs.mark();
     let host = Host::start();
     let mut events = host.state.events.subscribe();
     let names = FolderNames::safe(Some("Tax 2026"), Some("Backup"));
@@ -250,14 +231,11 @@ async fn a_chosen_folder_is_answered_with_its_own_name_and_volume_and_nothing_el
     while let Ok(event) = events.try_recv() {
         seen.push(serde_json::to_string(&event).expect("event"));
     }
-    tracing::info!(
-        probe = "capture-live",
-        "the recorder sees this thread's log lines"
-    );
-    let logged = lines.0.lock().expect("lines").join("\n");
+    log_probe_from_blocking_thread("capture-live-f231-choice").await;
+    let logged = logs.since(mark);
     assert!(
-        logged.contains("capture-live"),
-        "the log capture is live: {logged}"
+        logged.contains("capture-live-f231-choice"),
+        "the capture sees blocking threads: {logged}"
     );
     for text in [&journal, &seen.join("\n"), &logged] {
         for name in ["Tax 2026", "Backup"] {

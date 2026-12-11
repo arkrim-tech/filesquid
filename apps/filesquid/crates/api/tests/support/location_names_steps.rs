@@ -4,6 +4,7 @@
 //! registry reports the names a desktop would read. The desktop host's own reader over real
 //! folders is covered by the desktop and native tests.
 
+use crate::global_logs::{global_logs, log_probe_from_blocking_thread};
 use crate::library_routes_fixture::{command, operation_id, Answer, LibraryRig, Mount};
 use crate::MonitorWorld;
 use cucumber::{given, then, when};
@@ -12,7 +13,7 @@ use filesquid_api::local_library::choice::{
 };
 use filesquid_api::local_library::FolderNames;
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// A host dialog in which the owner picks the registered `location` whose names are `names`.
 struct PickingDialog {
@@ -165,73 +166,30 @@ async fn reads_facts(w: &mut MonitorWorld) {
     world.answer = Some(world.rig().get(&uri).await);
 }
 
-/// Record every log line of this thread.
-#[derive(Clone, Default)]
-struct Lines(Arc<Mutex<Vec<String>>>);
-
-/// Writes each field of an event into one line.
-struct LineVisitor<'a>(&'a mut String);
-
-impl tracing::field::Visit for LineVisitor<'_> {
-    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-        self.0.push_str(&format!("{}={value:?} ", field.name()));
-    }
-}
-
-impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Lines {
-    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-        let mut line = String::new();
-        event.record(&mut LineVisitor(&mut line));
-        self.0.lock().expect("lines").push(line);
-    }
-}
-
-/// Ask for a location and create a library there on `rig`, on a current-thread runtime of
-/// one blocking thread whose log lines are recorded; answer the rig, the library and every
-/// text seen: both answers, every event and every log line.
-fn choose_and_create_logged(rig: LibraryRig) -> (LibraryRig, String, Vec<String>) {
-    use tracing_subscriber::layer::SubscriberExt;
-    let lines = Lines::default();
-    let subscriber = tracing_subscriber::registry().with(lines.clone());
-    let _logs = tracing::subscriber::set_default(subscriber);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("runtime");
-    let mut events = rig.state.events.subscribe();
-    let (answers, library) = runtime.block_on(async {
-        let chosen = ask(&rig, "create").await;
-        let location = chosen.json()["location_id"]
-            .as_str()
-            .expect("location")
-            .to_string();
-        let library = create_at(&rig, &location).await;
-        (vec![chosen.text()], library)
-    });
-    tracing::info!(
-        probe = "capture-live",
-        "the recorder sees this thread's log lines"
-    );
-    let mut seen = answers;
-    while let Ok(event) = events.try_recv() {
-        seen.push(serde_json::to_string(&event).expect("event"));
-    }
-    let logged = lines.0.lock().expect("lines").clone();
-    assert!(
-        logged.iter().any(|l| l.contains("capture-live")),
-        "capture live"
-    );
-    seen.push(format!("LOG {}", logged.join("\n")));
-    (rig, library, seen)
-}
-
 #[when(expr = "location-names owner asks for a location and then creates a library there")]
 async fn choose_and_create(w: &mut MonitorWorld) {
     let world = &mut w.location_names;
-    let rig = world.rig.take().expect("a host");
-    let run = tokio::task::spawn_blocking(move || choose_and_create_logged(rig));
-    let (rig, library, seen) = run.await.expect("the logged run");
-    world.rig = Some(rig);
+    let logs = global_logs();
+    let mark = logs.mark();
+    let rig = world.rig();
+    let mut events = rig.state.events.subscribe();
+    let chosen = ask(rig, "create").await;
+    let location = chosen.json()["location_id"]
+        .as_str()
+        .expect("location")
+        .to_string();
+    let library = create_at(rig, &location).await;
+    log_probe_from_blocking_thread("capture-live-f231-names").await;
+    let mut seen = vec![chosen.text()];
+    while let Ok(event) = events.try_recv() {
+        seen.push(serde_json::to_string(&event).expect("event"));
+    }
+    let logged = logs.since(mark);
+    assert!(
+        logged.contains("capture-live-f231-names"),
+        "the capture sees blocking threads: {logged}"
+    );
+    seen.push(format!("LOG {logged}"));
     world.library = Some(library);
     world.seen = seen;
 }

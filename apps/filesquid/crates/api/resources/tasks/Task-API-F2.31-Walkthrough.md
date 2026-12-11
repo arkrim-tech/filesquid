@@ -8,7 +8,7 @@ Task row: [API-F2.31](../plan.md). Global task: Task FS-2.5 ([implementation pla
 - **Port for the facts.** `LibraryRegistry::folder_names(location_id)` has a default that answers no names, so every host other than the desktop answers `null` without any change. `MemoryLibraryRegistry::with_folder_names` stands in for a desktop in tests. The plan row named the `LibraryLocations` port. The names went on `LibraryRegistry` instead, because the facts already read the free space through `LibraryRegistry::free_space`, and both reads now share one blocking thread (`read_facts`).
 - **Port for the choice.** `LocationChooser::choose` answers `ChosenFolder { location_id, names }`. The route journals only the location ID and answers both names after `made_safe`. They are `null` when the dialog was cancelled or the name is unreadable.
 - **Answers.** `LocationChoice` and `LibraryFacts` carry `folder_name` and `volume_name`. The facts answer them for the library's folder, `null` when it cannot be reached now. The rename answer carries the same facts.
-- **Desktop reader (`filesquid-native::folder_names`, `desktop` feature).** `read_folder_names` canonicalises the folder; a folder that cannot be reached answers no names. The folder name is its own last component. The volume name comes from the mount point, found with the standard library only: the topmost ancestor on the same device (`MetadataExt::dev`). The mount point is answered only once verified: the next ancestor is on another device, or it is the root. An ancestor whose metadata cannot be read, or a folder more than 256 levels deep, answers no mount point, so an ordinary folder is never taken for a volume (review round 1). A mount point where the operating system mounts external or removable volumes is named after the volume, so its last component is the volume's name. That covers `/Volumes/<name>` on macOS, and `/media/<name>`, `/media/<user>/<name>`, `/run/media/<user>/<name>` and `/mnt/<name>` on Linux. Any other mount answers `null`, including the system disk. Windows answers `null` too, because it has no Unix device numbers.
+- **Desktop reader (`filesquid-native::folder_names`, `desktop` feature).** `read_folder_names` canonicalises the folder; a folder that cannot be reached answers no names. The folder name is its own last component. The volume name comes from the mount point, found with the standard library only: the topmost ancestor on the same device (`MetadataExt::dev`). The mount point is answered only once verified: the next ancestor is on another device, or it is the root. An ancestor whose metadata cannot be read, or a folder more than 256 levels deep, answers no mount point, so an ordinary folder is never taken for a volume (review round 1). On Linux the boundary must also be listed in `/proc/self/mountinfo`, because a btrfs subvolume changes the device number without being a mount (review round 2). A mount point where the operating system mounts external or removable volumes is named after the volume, so its last component is the volume's name. That covers `/Volumes/<name>` on macOS, and `/media/<name>`, `/media/<user>/<name>` and `/run/media/<user>/<name>` on Linux. Any other mount answers `null`, including the system disk and administrator mounts under `/mnt` (review round 2). Windows answers `null` too, because it has no Unix device numbers.
 - **Desktop chooser.** `DesktopChooser::choose` registers the picked folder, then reads its names through `HostLocations::folder_names`.
 - **Contract.** OpenAPI 0.45.0: `folder_name` and `volume_name` (`["string", "null"]`, 1 to 1,024 bytes) on `LocationChoice` and `LibraryFacts`, and updated route descriptions. Both properties are optional in the schema, so clients built against an earlier minor version stay valid. Every host built from 0.45.0 always sends them. `ui/src/api/schema.d.ts` and `contract-version.ts` are regenerated, and the UI package's typecheck, lint and tests pass unchanged.
 - **Feature file.** `library_location_names_API-S-034.feature` is now bound: all 6 scenarios have step definitions in `support/location_names_steps.rs`.
@@ -30,9 +30,9 @@ On the desktop host, the answer for a chosen folder carries `folder_name` (the l
 | A chosen folder answers its location ID with both names | `unit_location_choice::a_chosen_folder_is_answered_with_its_own_name_and_volume_and_nothing_else_names_them`, scenario "A chosen folder is answered with its name and volume", desktop `the_owner_picks_a_folder_in_the_hosts_dialog_and_the_app_sees_only_its_id` |
 | The last path component only, safely transformed; no path or parent folder | `unit_location_choice::the_route_answers_names_only_after_the_safe_transformation`, `integration_library_facts::folder_names_pass_the_safe_transformation_of_api_s_005`, native `a_folder_answers_its_own_name_and_the_volume_of_its_mount_point`, step "answer should carry no path and no parent folder" |
 | An unreadable volume name is `null` | scenario "A volume whose name cannot be read is null", native `the_volume_name_is_the_mount_point_name_of_an_external_volume_only` |
-| An unverified mount point gives no volume name | native `a_folder_deeper_than_the_ancestor_cap_answers_no_mount_point_and_no_volume` |
+| An unverified mount point gives no volume name | native `a_folder_deeper_than_the_ancestor_cap_answers_no_mount_point_and_no_volume`, native `only_a_point_the_mount_table_lists_is_a_mount_point` (a btrfs subvolume is no mount) |
 | A cancelled choice carries no names | `unit_location_choice::a_cancelled_dialog_answers_cancelled_and_journals_it` |
-| Not in a journal entry, event or log line | the unit test above (with a live log recorder), scenario "The names never reach the journal, a refusal or an event", desktop `the_facts_name_the_library_folder_until_it_cannot_be_reached` |
+| Not in a journal entry, event or log line | the unit test above and `integration_library_facts::the_desktop_facts_name_the_library_folder_and_its_volume_and_never_journal_them`, each with a process-wide log capture shown to see blocking threads (review round 2), scenario "The names never reach the journal, a refusal or an event", desktop `the_facts_name_the_library_folder_until_it_cannot_be_reached` |
 | A host without a chooser answers `503` | `unit_location_choice::without_a_dialog_or_with_an_unreadable_body_nothing_is_asked` (unchanged) |
 
 ## API-S-038: Library facts
@@ -130,16 +130,17 @@ Feature: The owner's library folder and volume names on the desktop
    ✔  When location-names owner asks for a location and then creates a library there
    ✔  Then location-names journal, events and log lines should contain neither "Tax 2026" nor "Backup"
    ✔  And location-names journal should name only the opaque location and library IDs
-571 scenarios (388 passed, 183 skipped)
-2015 steps (1832 passed, 183 skipped)
+571 scenarios (397 passed, 174 skipped)
+2040 steps (1866 passed, 174 skipped)
 
 $ cargo test -p filesquid-native --features desktop --test unit_folder_names --locked
-running 3 tests
-test the_volume_name_is_the_mount_point_name_of_an_external_volume_only ... ok
+running 5 tests
+test only_a_point_the_mount_table_lists_is_a_mount_point ... ok
 test a_folder_answers_its_own_name_and_the_volume_of_its_mount_point ... ok
 test the_registry_answers_a_registered_folder_s_names_and_none_once_it_is_gone ... ok
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-running 15 tests
+test the_volume_name_is_the_mount_point_name_of_an_external_volume_only ... ok
+test a_folder_deeper_than_the_ancestor_cap_answers_no_mount_point_and_no_volume ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
 
 $ cargo test -p filesquid-desktop --features test-webdriver --locked   (excerpt; whole run exit 0)
 71 scenarios (71 passed)
@@ -161,7 +162,7 @@ Coverage was not collected: the repository has no coverage tool among its gates 
 <details>
 <summary>The result line of every test binary of filesquid-api, filesquid-native and filesquid-desktop in the FULL=1 run</summary>
 
-Taken from the `FULL=1 bash scripts/pre-commit.sh` run that ended "Test scope: full (556s)". The filesquid-native group lists the binaries whose names no other crate uses; its `features` binary shares its name with other crates and is left out, since the log does not tell them apart.
+Taken from the `FULL=1 bash scripts/pre-commit.sh` run that ended "Test scope: full (556s)". The `tests/unit/folder_names.rs` line is from its re-run in review round 2, which added a fifth test. The filesquid-native group lists the binaries whose names no other crate uses; its `features` binary shares its name with other crates and is left out, since the log does not tell them apart.
 
 ```text
 # filesquid-api (cargo test -p filesquid-api, alone)
@@ -237,7 +238,7 @@ tests/unit/catalog.rs: test result: ok. 37 passed; 0 failed; 0 ignored; 0 measur
 tests/unit/files.rs: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 tests/unit/findings.rs: test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 tests/unit/folder_libraries.rs: test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
-tests/unit/folder_names.rs: test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+tests/unit/folder_names.rs: test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
 tests/unit/import_facts.rs: test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 tests/unit/import_file.rs: test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 tests/unit/import_items.rs: test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s

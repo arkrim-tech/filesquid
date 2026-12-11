@@ -2,12 +2,15 @@
 //! the desktop reads the name of a library folder and of the volume that holds it. The folder
 //! name is the folder's own last path component; the volume name is the name of the mount
 //! point of an external or removable volume (`/Volumes/<name>` on macOS, `/media/<name>`,
-//! `/media/<user>/<name>`, `/run/media/<user>/<name>` or `/mnt/<name>` on Linux) and `None`
-//! for any other mount, the system disk included; a folder that cannot be reached answers no
-//! name at all.
+//! `/media/<user>/<name>` or `/run/media/<user>/<name>` on Linux) and `None` for any other
+//! mount, the system disk and administrator mounts under `/mnt` included; on Linux a device
+//! boundary counts as a mount point only when the mount table lists it, so a btrfs subvolume
+//! is no volume. A folder that cannot be reached answers no name at all.
 
 use filesquid_api::local_library::{FolderNames, LibraryRegistry};
-use filesquid_native::folder_names::{mount_point_of, read_folder_names, volume_name_of_mount};
+use filesquid_native::folder_names::{
+    is_listed_mount_point, mount_point_of, read_folder_names, volume_name_of_mount,
+};
 use filesquid_native::HostLocations;
 use std::path::{Path, PathBuf};
 
@@ -48,7 +51,7 @@ fn the_volume_name_is_the_mount_point_name_of_an_external_volume_only() {
         ("/media/Backup", Some("Backup")),
         ("/media/ana/Photos SSD", Some("Photos SSD")),
         ("/run/media/ana/Backup 2", Some("Backup 2")),
-        ("/mnt/archive", Some("archive")),
+        ("/mnt/archive", None),
         ("/", None),
         ("/home", None),
         ("/Users", None),
@@ -138,4 +141,27 @@ fn a_folder_deeper_than_the_ancestor_cap_answers_no_mount_point_and_no_volume() 
     let names = read_folder_names(&folder);
     assert_eq!(names.folder_name.as_deref(), Some("d"));
     assert_eq!(names.volume_name, None);
+}
+
+/// A device boundary is a mount point only when the mount table lists it: a btrfs subvolume
+/// changes the device number without being mounted, so it must not be named as a volume.
+#[test]
+fn only_a_point_the_mount_table_lists_is_a_mount_point() {
+    let table = "\
+22 1 0:21 / / rw,relatime shared:1 - btrfs /dev/sda2 rw,subvol=/@
+36 22 8:17 / /media/ana/Photos\\040SSD rw,nosuid shared:9 - exfat /dev/sdb1 rw
+37 22 8:33 / /media/Backup rw,nosuid shared:10 - ext4 /dev/sdc1 rw
+";
+    assert!(is_listed_mount_point(table, Path::new("/")));
+    assert!(is_listed_mount_point(table, Path::new("/media/Backup")));
+    assert!(
+        is_listed_mount_point(table, Path::new("/media/ana/Photos SSD")),
+        "octal escapes are decoded"
+    );
+    assert!(
+        !is_listed_mount_point(table, Path::new("/media/snapshots")),
+        "a subvolume that is not mounted is no mount point"
+    );
+    assert!(!is_listed_mount_point(table, Path::new("/media/Back")));
+    assert!(!is_listed_mount_point("", Path::new("/media/Backup")));
 }
