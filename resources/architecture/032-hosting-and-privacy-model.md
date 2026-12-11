@@ -31,8 +31,8 @@ A server that runs the modules on plaintext is a second privacy posture. It MUST
 
 | Host | Runs the FileSquid API and modules | Canonical store | Who can read private files | When |
 |---|---|---|---|---|
-| **Desktop** (`filesquid-desktop`, Tauri 2) | Yes, native, in-process ([ADR 030](./030-filesquid-api-and-transports.md)) | Owner-readable local OCFL root ([ADR 010](./010-ocfl-1-1-dual-profile.md)) | The owner, on their own device | FileSquid release 1 |
-| **Owner-operated server** (`filesquid-server`, Axum) | Yes, native | Local filesystem or S3-compatible OCFL root chosen by the operator | Its users, within their permissions, **and the operator of that server** | FileSquid release 1 |
+| **Desktop** (`filesquid-desktop`, Tauri 2) | Yes, native, in-process ([ADR 030](./030-filesquid-api-and-transports.md)) | Owner-readable local OCFL root ([ADR 010](./010-ocfl-1-1-dual-profile.md)) | The owner, on their own device | FileSquid Release 1.0.0 |
+| **Owner-operated server** (`filesquid-server`, Axum) | Yes, native | Local filesystem or S3-compatible OCFL root chosen by the operator | Its users, within their permissions, **and the operator of that server** | FileSquid Release 1.0.0 |
 | **Hosted backup and sync** (`*.filesquid.tech`, paid) | **No.** Ciphertext storage and relay only | Encrypted hosted OCFL profile, one root per user ([ADR 010](./010-ocfl-1-1-dual-profile.md), [ADR 012](./012-s3-compatible-ciphertext-storage.md)) | Nobody at the service: it holds ciphertext and no keys | Before the ImageSquid release (plan phase F4) |
 | **Encrypted browser host** (roadmap) | Yes, as WebAssembly in the user's browser | Encrypted hosted OCFL profile; browser storage is a cache only | The owner, in their own browser after unlock | Roadmap (plan phase F5) |
 

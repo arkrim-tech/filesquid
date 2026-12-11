@@ -430,6 +430,16 @@ impl ImportRig {
         done
     }
 
+    /// Wait (at most [`IMPORT_WAIT`]) until the import worker of this launch has finished its
+    /// recovery of unfinished jobs; answer whether it did.
+    pub fn wait_recovered(&self) -> bool {
+        let deadline = Instant::now() + IMPORT_WAIT;
+        while !self.worker.recovery_finished() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        self.worker.recovery_finished()
+    }
+
     /// The `import.file` entries of the journal.
     pub fn imported(&self) -> Vec<JournalEntry> {
         self.journal()

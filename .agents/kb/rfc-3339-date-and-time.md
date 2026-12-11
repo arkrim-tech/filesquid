@@ -26,7 +26,7 @@ domain: Date and Time, Standards
 # RFC 3339 - Date and Time on the Internet
 
 ## 1. Overview
-RFC 3339 defines a date and time format for use in Internet protocols. It is a specific profile of the ISO 8601 standard, designed to improve consistency and interoperability by reducing the ambiguity found in the broader ISO standard.
+RFC 3339 defines a date and time format for use in Internet protocols. It is a specific profile of the ISO 8601 standard, designed to improve consistency and interoperability by reducing the ambiguity found in the broader ISO standard.[^rfc3339]
 
 Status: Proposed Standard
 
@@ -111,3 +111,5 @@ Common Error: Using a space instead of T. Correction: Change 2023-01-01 12:00:00
 Common Error: Missing time zone. Correction: Always append Z or a numerical offset like +00:00.
 
 Reference: RFC 3339 (https://www.rfc-editor.org/rfc/rfc3339)
+
+[^rfc3339]: RFC 3339

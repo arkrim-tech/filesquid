@@ -101,4 +101,4 @@ Easier: one extract/CRUD/persist path for FileSquid and independent users; Dubli
 
 - [ADR 016](./016-rust-ocfl-library.md), [ADR 022](./022-dublin-core-descriptive-metadata.md), [ADR 023](./023-filesquid-ocfl-engine-and-parquet.md)
 - [F-046](../prd.md#f-046-media-metadata-inspection-correction-and-privacy-exports), [F-052](../prd.md#f-052-metadata-module)
-- [DCMI Metadata Terms](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/), [ISO 15836 KB](../../.agents/kb/iso-15836-dublin-core.md)
+- [DCMI Metadata Terms](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/), [DCMI Metadata Terms KB](../../.agents/kb/dcmi-terms.md)

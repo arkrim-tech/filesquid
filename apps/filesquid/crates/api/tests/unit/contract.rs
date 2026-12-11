@@ -85,7 +85,7 @@ fn contract_is_openapi_3_1_with_the_crate_api_version() {
     let doc = contract();
     assert_eq!(doc["openapi"], "3.1.0");
     assert_eq!(doc["info"]["version"], API_VERSION);
-    assert_eq!(API_VERSION, "0.40.0");
+    assert_eq!(API_VERSION, "0.42.0");
 }
 
 #[test]
@@ -334,7 +334,9 @@ async fn call(state: &ApiState, method: &Method, path: &str) -> (StatusCode, Vec
     let trash_json = *method != Method::GET
         && matches!(
             path,
-            "/api/v1/recently-deleted/commands" | "/api/v1/settings/recently-deleted"
+            "/api/v1/recently-deleted/commands"
+                | "/api/v1/settings/recently-deleted"
+                | "/api/v1/libraries/collections"
         );
     if body.is_none() && trash_json {
         request = request.header("content-type", "application/json");
@@ -407,6 +409,14 @@ fn sample_body(method: &Method, path: &str) -> Body {
         });
         return Body::from(settings.to_string());
     }
+    if path == "/api/v1/libraries/collections" {
+        let command = serde_json::json!({
+            "envelope": {"schema_version": 1, "operation_id": "op-collection", "expected_revision": "1",
+                         "scope": format!("library:{COLLECTIONS_LIBRARY}")},
+            "input": {"library_id": COLLECTIONS_LIBRARY, "title": "untitled collection"},
+        });
+        return Body::from(command.to_string());
+    }
     if path == "/api/v1/recently-deleted/commands" {
         let command = serde_json::json!({
             "envelope": {"schema_version": 1, "operation_id": "op-trash", "expected_revision": "1",
@@ -420,6 +430,37 @@ fn sample_body(method: &Method, path: &str) -> Body {
 
 /// The library of the contract's Recently deleted library service.
 const TRASH_LIBRARY: &str = "5e0c1b2a-3948-4f57-8a6b-7c8d9e0f1a2b";
+
+/// The library the create-collection sample creates its collection in, apart from
+/// [`TRASH_LIBRARY`] so that sample does not move the revision the Recently deleted sample
+/// expects.
+const COLLECTIONS_LIBRARY: &str = "6f1d2c3b-4a59-4068-9b7c-8d9e0f1a2b3c";
+
+/// Seed library `id` named `name` at revision 1 in `catalog`.
+fn seed_library(catalog: &filesquid_api::library::MemoryCatalog, id: &str, name: &str) {
+    use filesquid_api::library::{CatalogChange, CatalogCommit, LibraryCatalog, LibraryRecord};
+    let library = filesquid_core::LibraryId::new(id).expect("library");
+    let record = LibraryRecord {
+        library: filesquid_core::Library::new(
+            library.clone(),
+            filesquid_core::RepositoryId::new("repository").expect("repository"),
+        ),
+        name: name.into(),
+    };
+    catalog
+        .commit(CatalogCommit {
+            operation_id: filesquid_api::operation::OperationId::new(format!("seed-{id}"))
+                .expect("op"),
+            library_id: library,
+            expected_revision: filesquid_api::operation::ExpectedRevision::new("0").expect("rev"),
+            changes: vec![CatalogChange::CreateLibrary(record)],
+            journal: JournalEntry::new("seed", filesquid_api::journal::Outcome::Succeeded),
+            created_id: None,
+            deletion: None,
+            restored_into: Vec::new(),
+        })
+        .expect("seed");
+}
 
 /// Install a library service over an in-memory catalog holding [`TRASH_LIBRARY`] at
 /// revision 1, with in-memory Recently deleted settings.
@@ -449,6 +490,7 @@ fn install_recently_deleted(state: &ApiState, monitor: &Monitor) {
             restored_into: Vec::new(),
         })
         .expect("seed");
+    seed_library(&catalog, COLLECTIONS_LIBRARY, "Collections library");
     let service = LibraryService::new(catalog, monitor.journal())
         .with_settings(Arc::new(MemorySettings::new()));
     assert!(state.install_library_service(Arc::new(service)));
@@ -843,7 +885,46 @@ fn samples() -> Vec<(&'static str, Vec<Value>)> {
     all.extend(client_event_samples());
     all.extend(jobs_contract::samples());
     all.extend(recently_deleted_samples());
+    all.extend(create_collection_samples());
     all
+}
+
+/// The schemas of the create-collection route (Task API-F2.32).
+fn create_collection_samples() -> Vec<(&'static str, Vec<Value>)> {
+    use filesquid_api::envelope::{Command, CommandAnswer};
+    use filesquid_api::library::route::{CreateCollectionInput, CreatedCollection};
+    let input = CreateCollectionInput {
+        library_id: filesquid_core::LibraryId::new(COLLECTIONS_LIBRARY).expect("library"),
+        title: "untitled collection".into(),
+    };
+    let created = CreatedCollection {
+        collection_id: "4b5c6d7e-8f90-4a1b-9c2d-3e4f5a6b7c8d".into(),
+        title: "untitled collection".into(),
+    };
+    let envelope = CommandEnvelope::new(
+        OperationId::new("op-collection").expect("op"),
+        ExpectedRevision::new("1").expect("revision"),
+        OperationScope::new(format!("library:{COLLECTIONS_LIBRARY}")).expect("scope"),
+    );
+    let outcome = CommandOutcome::new(
+        OperationId::new("op-collection").expect("op"),
+        CommandOutcomeKind::Committed,
+    );
+    vec![
+        ("CreateCollectionRequest", vec![to_value(&input)]),
+        (
+            "CreateCollectionCommand",
+            vec![to_value(Command { envelope, input })],
+        ),
+        ("CreatedCollection", vec![to_value(&created)]),
+        (
+            "CreatedCollectionOutcome",
+            vec![to_value(CommandAnswer {
+                outcome,
+                result: Some(created),
+            })],
+        ),
+    ]
 }
 
 /// A pin of every kind, each with a distinct handle of a node of that kind.
