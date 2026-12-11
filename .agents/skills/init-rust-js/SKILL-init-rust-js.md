@@ -4,7 +4,7 @@ description: Initialize a Rust and TypeScript monorepo as one product-local Carg
 allowed-tools:
   - code_interpreter
 references:
-  - ../../kb/tauri2.md
+  - ../../kb/tauri-2.md
 copyright: Pieter Van Garderen (2026)
 license: CC-BY
 ---
@@ -18,14 +18,14 @@ This skill guides the AI agent to initialize a **Rust + TypeScript** monorepo. I
 **Hard constraints (already accepted unless a later ADR supersedes them):**
 - Language manifests (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `package.json`) MUST live **inside `apps/`**, never at the repository root ([workspace-boundaries.md](../../rules/workspace-boundaries.md)).
 - The product is **one product-local Cargo workspace** (`apps/<product>/Cargo.toml`) with member crates under `apps/<product>/crates/` ([ADR 029](../../../resources/architecture/029-filesquid-unified-product-and-distributions.md), amending [ADR 013](../../../resources/architecture/013-cargo-svelte-workspaces.md)). Do not add a root Cargo workspace and do not scatter independent crates directly under `apps/`.
-- Stay on **stable Tauri major 2**. Do not adopt Tauri 3 prereleases or unfiltered "Latest" badges. Recheck crates.io/npm and [tauri2.md](../../kb/tauri2.md) before pinning.
+- Stay on **stable Tauri major 2**. Do not adopt Tauri 3 prereleases or unfiltered "Latest" badges. Recheck crates.io/npm and [tauri-2.md](../../kb/tauri-2.md) before pinning.
 - Domain logic lives in Rust module crates behind the API crate. The TypeScript UI talks to the API only. Do not put privileged filesystem, process, or secret operations in the frontend ([src-isolation.md](../../rules/src-isolation.md)).
 - Logging is unbuffered structured JSON on **stdout** (`tracing`), plus the product's own activity journal. MUST NOT open log files on disk ([logging-enforce.md](../../rules/logging-enforce.md), [ADR 033](../../../resources/architecture/033-activity-journal-and-live-health-monitoring.md)).
 - Docker Compose at the repo root orchestrates backing services, the optional server container and the opt-in telemetry sinks. The Tauri desktop host runs **natively** on the developer OS (system webviews). Do not containerize the desktop crate ([centralized-infrastructure.md](../../rules/centralized-infrastructure.md)).
 
 Keep every file and folder already in the repository root. Do not delete product-vision, PRD, ADRs, or `.agents/`.
 
-**Progressive disclosure:** Before writing Tauri commands, capabilities, plugins, packaging, or updater code, load [`.agents/kb/tauri2.md`](../../kb/tauri2.md) (Agent contract, Release snapshot, and Security model first). Do not invent permission identifiers, Cargo features, configuration fields, or JS import paths.
+**Progressive disclosure:** Before writing Tauri commands, capabilities, plugins, packaging, or updater code, load [`.agents/kb/tauri-2.md`](../../kb/tauri-2.md) (Agent contract, Release snapshot, and Security model first). Do not invent permission identifiers, Cargo features, configuration fields, or JS import paths.
 
 ---
 
@@ -156,7 +156,7 @@ You MUST configure the following. Do not add FastAPI, Phoenix, WordPress, Actix,
 
 ## Step 4: Tauri Security, IPC, and Host Boundaries
 
-Load [`.agents/kb/tauri2.md`](../../kb/tauri2.md) before implementing this step. Apply the knowledge-base **Agent contract** on every desktop change.
+Load [`.agents/kb/tauri-2.md`](../../kb/tauri-2.md) before implementing this step. Apply the knowledge-base **Agent contract** on every desktop change.
 
 **Trust boundary:** Webview inputs, deep links, imported files, and subprocess output are untrusted. Authorization is enforced in Rust, not by hiding UI. Prefer domain operations ("export this document") over arbitrary "read any path".
 

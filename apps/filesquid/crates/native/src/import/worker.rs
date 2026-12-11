@@ -23,7 +23,7 @@ use filesquid_api::journal::{JournalEntry, Level, Outcome};
 use filesquid_api::journal_writer::JournalSender;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -76,10 +76,18 @@ pub struct ImportServices {
     pub recover: bool,
 }
 
-/// The import worker: its queue and its thread.
+/// Where this launch's recovery stands, as [`ImportWorker`] shares it with its thread.
+const RECOVERY_RUNNING: u8 = 0;
+/// Every unfinished job was tried once.
+const RECOVERY_FINISHED: u8 = 1;
+/// The recovery stopped looking after `MAX_RECOVERY_FAILURES` failed reads.
+const RECOVERY_GAVE_UP: u8 = 2;
+
+/// The import worker: its queue, its thread, and where its launch recovery stands.
 pub struct ImportWorker {
     sender: SyncSender<Queued>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    recovery: Arc<AtomicU8>,
 }
 
 impl std::fmt::Debug for ImportWorker {
@@ -106,14 +114,37 @@ impl ImportWorker {
             .build()
             .map_err(|err| format!("the import worker's runtime could not be built: {err}"))?;
         let (sender, receiver) = sync_channel(MAX_QUEUED_IMPORTS);
+        let start = match services.recover {
+            true => RECOVERY_RUNNING,
+            false => RECOVERY_FINISHED,
+        };
+        let recovery = Arc::new(AtomicU8::new(start));
+        let shared = recovery.clone();
         let thread = std::thread::Builder::new()
             .name("filesquid-import".into())
-            .spawn(move || worker_loop(&services, &runtime, &receiver))
+            .spawn(move || worker_loop(&services, &runtime, &receiver, &shared))
             .map_err(|err| format!("the import worker could not be started: {err}"))?;
         Ok(Self {
             sender,
             thread: Mutex::new(Some(thread)),
+            recovery,
         })
+    }
+
+    /// Whether this launch's recovery of unfinished jobs has finished: every unfinished job
+    /// was tried once (a job paused, or waiting for the retry of a failed file, is tried and
+    /// left as it is). Always true for a worker that does not recover; never true for a
+    /// recovery that gave up ([`ImportWorker::recovery_gave_up`]). It lets a caller wait on
+    /// the recovery's end rather than for a fixed time (Task DE-F3.5).
+    pub fn recovery_finished(&self) -> bool {
+        self.recovery.load(Ordering::SeqCst) == RECOVERY_FINISHED
+    }
+
+    /// Whether this launch's recovery stopped looking after `MAX_RECOVERY_FAILURES` (5)
+    /// failed reads of the plans, without trying every unfinished job (each failed read is
+    /// journaled as `recovery_unavailable`).
+    pub fn recovery_gave_up(&self) -> bool {
+        self.recovery.load(Ordering::SeqCst) == RECOVERY_GAVE_UP
     }
 
     /// Queue the import job `job_id`, whose source identity is `source`.
@@ -167,17 +198,27 @@ impl JobRunner for ImportWorker {
     }
 }
 
-/// The recovery of one launch: where the paging stands, how often it failed, and the jobs
-/// already run.
+/// The recovery of one launch: where the paging stands, how often it failed, whether it gave
+/// up, and the jobs already run.
 #[derive(Default)]
 struct Recovery {
     after: Option<String>,
     done: bool,
+    gave_up: bool,
     failures: u32,
     ran: HashSet<String>,
 }
 
 impl Recovery {
+    /// Where this recovery stands, as the worker shares it. Pure.
+    fn stage(&self) -> u8 {
+        match (self.done, self.gave_up) {
+            (false, _) => RECOVERY_RUNNING,
+            (true, false) => RECOVERY_FINISHED,
+            (true, true) => RECOVERY_GAVE_UP,
+        }
+    }
+
     /// Remember that `job_id` ran this launch (up to [`MAX_RUN_IDS`]).
     fn note_ran(&mut self, job_id: &str) {
         if self.ran.len() < MAX_RUN_IDS {
@@ -187,11 +228,12 @@ impl Recovery {
 }
 
 /// Run queued jobs, and unfinished ones whenever none is queued, until the stop flag is set
-/// or the queue closes.
+/// or the queue closes; share in `stage` where the recovery stands.
 fn worker_loop(
     services: &ImportServices,
     runtime: &tokio::runtime::Runtime,
     receiver: &Receiver<Queued>,
+    stage: &AtomicU8,
 ) {
     let mut recovery = Recovery {
         done: !services.recover,
@@ -205,6 +247,9 @@ fn worker_loop(
             }
             Err(RecvTimeoutError::Timeout) => recover_page(services, runtime, &mut recovery),
             Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if recovery.done {
+            stage.store(recovery.stage(), Ordering::SeqCst);
         }
     }
 }
@@ -227,6 +272,7 @@ fn recover_page(
         Err(_) => {
             recovery.failures += 1;
             recovery.done = recovery.failures >= MAX_RECOVERY_FAILURES;
+            recovery.gave_up = recovery.done;
             return journal_failure(services, None, "recovery_unavailable");
         }
     };

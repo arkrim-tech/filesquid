@@ -16,7 +16,7 @@
 //! operation and operator grammar of API-S-012; the journal and commit linkage of the file
 //! and metadata routes of API-S-028; the PROV-O records those commits write (SRS-F-067);
 //! the sealing service and journal rebuild of API-S-032; and the job routes and job events
-//! of API-S-037).
+//! of API-S-037; and the create-collection route of API-S-019).
 //!
 //! Scenarios that need domain operations not built yet (import, journal-linked renames, the metadata writes
 //! beyond the API-S-035 routes, such as the inspector's EXIF edits, C2PA scans, sync) or the
@@ -154,6 +154,11 @@ mod job_steps;
 #[path = "support/command_steps.rs"]
 mod command_steps;
 
+#[path = "support/create_collection_fixture.rs"]
+#[allow(dead_code)]
+mod create_collection_fixture;
+#[path = "support/create_collection_steps.rs"]
+mod create_collection_steps;
 #[path = "support/home_steps.rs"]
 mod home_steps;
 #[path = "support/import_fixture.rs"]
@@ -230,6 +235,7 @@ struct MonitorWorld {
     facts: library_facts_steps::FactsWorld,
     imports: import_steps::ImportsWorld,
     home: home_steps::HomeWorld,
+    collections: create_collection_steps::CollectionWorld,
 }
 
 impl std::fmt::Debug for MonitorWorld {

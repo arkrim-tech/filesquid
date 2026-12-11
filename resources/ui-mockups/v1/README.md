@@ -1,6 +1,6 @@
 # UI mockups v1: FileSquid default UI
 
-Draft mockups of the screens the FileSquid MVP (the first consumer release) needs, drawn from the [PRD](../../prd.md), the [SRS](../../srs.md) and the module SRS files with the [FileSquid Design Guide](../../assets/FileSquid-design-guide-v1.html).
+Draft mockups of the screens the FileSquid MVP (Release 1.0.0) needs, drawn from the [PRD](../../prd.md), the [SRS](../../srs.md) and the module SRS files with the [FileSquid Design Guide](../../assets/FileSquid-design-guide-v1.html).
 
 **Status: archived, superseded by [v3](../v3/README.md)** (owner decision 2026-10-22, verbatim: "yes, make v3 the active suite in that PR"). The [mockups README](../README.md) names the active suite. These files MUST NOT be read as SRS requirements.
 
