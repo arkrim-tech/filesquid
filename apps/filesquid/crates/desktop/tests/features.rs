@@ -135,43 +135,31 @@ impl Drop for Launched {
 /// Scenario counter, so concurrent scenarios get separate data directories.
 static SCENARIOS: AtomicU32 = AtomicU32::new(0);
 
-/// How often [`stop_when_quiet`] looks at the sink.
-const DRAIN_TICK: Duration = Duration::from_millis(10);
+/// The longest a scenario waits for its events to reach the window. A bound, never a pause:
+/// the forwarder stops as soon as the last published event is delivered.
+const DRAIN_BOUND: Duration = Duration::from_secs(30);
 
-/// How many ticks without a new event end a drain once an event has arrived (50 ms).
-const DRAIN_QUIET_TICKS: u32 = 5;
-
-/// The most ticks one drain waits (5 s), so a drain that receives nothing still ends.
-const DRAIN_MAX_TICKS: u32 = 500;
-
-/// Stop the pump once `sink` has received at least one event and nothing new has arrived for
-/// [`DRAIN_QUIET_TICKS`], or after [`DRAIN_MAX_TICKS`]. A fixed 50 ms window raced the
-/// forwarder on a loaded machine and ended some drains before the first event was forwarded.
-async fn stop_when_quiet(sink: Arc<KeepingSink>, stop: Arc<AtomicBool>) {
-    let mut seen = 0;
-    let mut quiet = 0;
-    for _ in 0..DRAIN_MAX_TICKS {
-        tokio::time::sleep(DRAIN_TICK).await;
-        let now = sink.0.lock().expect("events").len();
-        quiet = if now > 0 && now == seen { quiet + 1 } else { 0 };
-        seen = now;
-        if quiet >= DRAIN_QUIET_TICKS {
-            break;
-        }
-    }
-    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+/// A sink that keeps every event it is given and sets the forwarder's stop flag once it has
+/// been given the scenario's last published event, so the forwarder stops on delivery and
+/// never on a timer that a loaded machine can beat.
+struct KeepingSink {
+    /// The events delivered, in order.
+    events: Mutex<Vec<ApiEvent>>,
+    /// The forwarder's stop flag.
+    stop: Arc<AtomicBool>,
+    /// True for the scenario's last published event.
+    last: fn(&ApiEvent) -> bool,
 }
-
-/// A sink that keeps every event it is given.
-#[derive(Default)]
-struct KeepingSink(Mutex<Vec<ApiEvent>>);
 
 impl EventSink for KeepingSink {
     fn deliver(&self, event: &ApiEvent) -> Result<(), String> {
-        self.0
+        self.events
             .lock()
             .map_err(|e| e.to_string())?
             .push(event.clone());
+        if (self.last)(event) {
+            self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
         Ok(())
     }
 }
@@ -201,9 +189,11 @@ impl DesktopWorld {
         self.response.as_ref().expect("an answer")
     }
 
-    /// Forward the open subscription to a sink until the bus has nothing more, then keep what
-    /// the window received.
-    async fn drain(&mut self) {
+    /// Forward the open subscription to a sink until it has delivered the event `last`
+    /// recognises, the scenario's last published one, then keep what the window received.
+    /// Bounded by [`DRAIN_BOUND`]; a drain that reaches it fails the scenario, whatever
+    /// arrived, because the window never received the last event.
+    async fn drain(&mut self, last: fn(&ApiEvent) -> bool) {
         let subscription = self.subscription.take().expect("subscribed");
         let stop = Arc::new(AtomicBool::new(false));
         let forwarding = Forwarding {
@@ -211,11 +201,19 @@ impl DesktopWorld {
             heartbeat: Duration::from_millis(10),
             process: None,
         };
-        let sink = Arc::new(KeepingSink::default());
-        let stopper = tokio::spawn(stop_when_quiet(sink.clone(), stop));
-        pump(subscription, &*sink, forwarding).await;
-        stopper.await.expect("stopper");
-        self.received = std::mem::take(&mut *sink.0.lock().expect("events"));
+        let sink = KeepingSink {
+            events: Mutex::default(),
+            stop,
+            last,
+        };
+        let drained =
+            tokio::time::timeout(DRAIN_BOUND, pump(subscription, &sink, forwarding)).await;
+        self.received = sink.events.into_inner().expect("events");
+        assert!(
+            drained.is_ok(),
+            "the window did not receive the last published event within {DRAIN_BOUND:?}; it received {:?}",
+            self.received
+        );
     }
 }
 
@@ -345,7 +343,9 @@ async fn process_update(world: &mut DesktopWorld) {
         .state()
         .events
         .publish(ApiEvent::new(topic::PROCESS_UPDATE, data));
-    world.drain().await;
+    world
+        .drain(|event| event.topic == topic::PROCESS_UPDATE)
+        .await;
 }
 
 #[when("one more event than the buffer holds is published")]
@@ -356,7 +356,7 @@ async fn overflow(world: &mut DesktopWorld) {
             .events
             .publish(ApiEvent::new("test.marker", serde_json::json!({ "n": n })));
     }
-    world.drain().await;
+    world.drain(|event| event.data["n"] == EVENT_BUFFER).await;
 }
 
 #[then(expr = "the window should receive a {string} event")]
