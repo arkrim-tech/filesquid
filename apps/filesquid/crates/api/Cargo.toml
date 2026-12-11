@@ -109,6 +109,10 @@ name = "unit_journal_query"
 path = "tests/unit/journal_query.rs"
 
 [[test]]
+name = "unit_journal_own"
+path = "tests/unit/journal_own.rs"
+
+[[test]]
 name = "unit_journal_coverage"
 path = "tests/unit/journal_coverage.rs"
 
@@ -215,6 +219,10 @@ path = "tests/integration/streamed_copy_large.rs"
 [[test]]
 name = "integration_search"
 path = "tests/integration/search.rs"
+
+[[test]]
+name = "integration_row_facts"
+path = "tests/integration/row_facts.rs"
 
 [[test]]
 name = "integration_drive"

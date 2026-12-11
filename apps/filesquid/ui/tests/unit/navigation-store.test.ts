@@ -81,6 +81,22 @@ describe("NavigationStore", () => {
     expect(saved(data)).toMatchObject({ pinned: [], collapsed: [] });
   });
 
+  // A reviewer on PR #185: opening several collapsed nodes at once is one change, not one each.
+  it("expands several nodes in one change, and none when none was collapsed", () => {
+    const { store, data } = started();
+    store.setCollapsed("l1", true);
+    store.setCollapsed("l2", true);
+    store.setCollapsed("l3", true);
+    const listener = vi.fn();
+    store.addEventListener("change", listener);
+    store.expandAll(["l1", "l3", "unknown"]);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(saved(data)).toMatchObject({ collapsed: ["l2"] });
+    store.expandAll(["l1", "unknown"]);
+    store.expandAll([]);
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
   it("dispatches nothing and writes nothing when a change changes nothing", () => {
     const { store, data } = started();
     const listener = vi.fn();

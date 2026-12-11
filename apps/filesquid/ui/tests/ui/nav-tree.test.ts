@@ -372,10 +372,21 @@ describe("<fs-nav-tree> keyboard", () => {
     expect(photos.getAttribute("aria-expanded")).toBe("true");
     expect(photos.hasAttribute("aria-busy")).toBe(false);
     expect(root.activeElement).toBe(photos);
-    expect(root.getElementById(photos.getAttribute("aria-owns") ?? "")?.getAttribute("role")).toBe(
-      "group",
-    );
-    expect(item(root, "collection", "2025").getAttribute("aria-level")).toBe("2");
+    // The tree is flat (Task UI-F3.4): no group is owned; each item states its own level, the
+    // size of its level and its place in it.
+    expect(photos.hasAttribute("aria-owns")).toBe(false);
+    expect(root.querySelector('[role="group"]')).toBeNull();
+    expect([photos.getAttribute("aria-setsize"), photos.getAttribute("aria-posinset")]).toEqual([
+      "2",
+      "1",
+    ]);
+    const inner = item(root, "collection", "2025");
+    expect(inner.getAttribute("aria-level")).toBe("2");
+    expect([inner.getAttribute("aria-setsize"), inner.getAttribute("aria-posinset")]).toEqual([
+      "2",
+      "1",
+    ]);
+    expect(item(root, "collection", "Hobbies").getAttribute("aria-posinset")).toBe("2");
     press(root, "ArrowRight");
     expect(root.activeElement?.textContent).toBe("2025");
     press(root, "ArrowLeft");
@@ -505,6 +516,26 @@ describe("<fs-nav-tree> sections and pins", () => {
   });
 });
 
+describe("<fs-nav-tree> several libraries opened at once", () => {
+  // A reviewer on PR #185: `*` over collapsed libraries changes the kept choices once.
+  it("* expands every collapsed library in one change of the kept choices", async () => {
+    const { root, store } = await mount(new MemoryNavigationSource(twoLibraries), {
+      collapsed: ["l1", "l2"],
+    });
+    const changes = vi.fn();
+    store.addEventListener("change", changes);
+    item(root, "collection", "Family").focus();
+    press(root, "*");
+    await settle();
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(store.preferences.collapsed).toEqual([]);
+    expect(item(root, "collection", "Family").getAttribute("aria-expanded")).toBe("true");
+    expect(item(root, "collection", "Archive").getAttribute("aria-expanded")).toBe("true");
+    expect(item(root, "collection", "Old").getAttribute("aria-level")).toBe("2");
+    expect(root.activeElement).toBe(item(root, "collection", "Family"));
+  });
+});
+
 describe("<fs-nav-tree> load states", () => {
   it("shows loading until the first answer, then the sections, without moving focus", async () => {
     let release: () => void = () => undefined;
@@ -629,6 +660,37 @@ describe("<fs-nav-tree> asynchronous answers", () => {
     await settle();
     expect(item(root, "collection", "Renamed")).toBeDefined();
     expect(() => item(root, "collection", "2025")).toThrow();
+  });
+
+  // A reviewer on PR #185: a read that fails after a newer load reopened its node must not
+  // close that node.
+  it("keeps a node the newer load reopened when the older read of it fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let fail: () => void = () => undefined;
+    const gate = new Promise<never>((_, reject) => {
+      fail = () => reject(new ApiError(503, "/api/v1/navigation"));
+    });
+    const source = new MemoryNavigationSource(oneLibrary);
+    const original = source.list.bind(source);
+    let held = true;
+    vi.spyOn(source, "list").mockImplementation(async (parent, cursor, limit) => {
+      if (parent === "c1" && held) {
+        held = false;
+        await gate;
+      }
+      return original(parent, cursor, limit);
+    });
+    const { root } = await mount(source);
+    item(root, "collection", "Photos").focus();
+    press(root, "ArrowRight");
+    await settle();
+    source.replace(structuredClone(oneLibrary));
+    await settle();
+    expect(item(root, "collection", "Photos").getAttribute("aria-expanded")).toBe("true");
+    fail();
+    await settle();
+    expect(item(root, "collection", "Photos").getAttribute("aria-expanded")).toBe("true");
+    expect(item(root, "collection", "2025")).toBeDefined();
   });
 
   it("keeps the Pinned section, with Remove, when the repository has no library", async () => {

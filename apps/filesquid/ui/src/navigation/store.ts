@@ -151,6 +151,19 @@ export class NavigationStore extends EventTarget {
   }
 
   /**
+   * Expand several nodes that are open by default, as one change: one write and one `change`
+   * event however many were collapsed, and none when none was. I/O: writes Web Storage.
+   *
+   * @param nodes The node handles.
+   */
+  expandAll(nodes: readonly string[]): void {
+    const expanding = new Set(nodes);
+    const collapsed = this.prefs.collapsed.filter((node) => !expanding.has(node));
+    if (collapsed.length === this.prefs.collapsed.length) return;
+    this.change({ collapsed });
+  }
+
+  /**
    * Pin or unpin a destination. Pinning beyond {@link MAX_PINNED} is refused with a console
    * message. I/O: writes Web Storage.
    *

@@ -8,6 +8,9 @@
  * - With the largest view the API answers loaded in full (11,000 rows), rows in the DOM stay
  *   within the visible rows plus two overscans of 5, and the scrolling area is no taller than
  *   the window.
+ * - The navigation tree likewise (Task UI-F3.4, UI-S-035): with a level of 10,000 nodes shown,
+ *   its tree items in the DOM stay within the items in its window plus two overscans of 5, its
+ *   scrolling area is no taller than the window, and the level says where it stopped.
  * - Every folder and file row appears once, in the host's sorted order, across all pages (the
  *   list is read back by scrolling it to the end and reading the footer and the DOM).
  * - The Large profile's scope is over the API's caps: the limit chip shows (`complete: false`).
@@ -15,7 +18,7 @@
  *   forced-GC heap within 10% of its baseline (NFR-003 post-warm-up growth), with the DOM element
  *   count reported.
  */
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { BUDGETS, VIEWPORT } from "./budgets";
 import { folderClass, layoutClass, selectClass, sortClass } from "./browse-classes";
 import { BIG_NODE, Catalogue, PROFILES, VIEW_CAPS, type ProfileId } from "./fixtures";
@@ -28,7 +31,54 @@ const labels = activeLabels();
 
 const OVERSCAN = 5;
 const ROW_PX = 44;
+/** The navigation tree, its scrolling area in the shell's sidebar and its row height (30 px). */
+const TREE = "fs-app-shell >> fs-nav-tree";
+const TREE_AREA = "fs-app-shell >> .tree";
+const TREE_ROW_PX = 30;
 const PAGES = Math.ceil(11_000 / VIEW_CAPS.pageSize);
+
+/** The vertical span of a box in client pixels. */
+interface Span {
+  /** Its top edge. */
+  y: number;
+  /** Its height. */
+  height: number;
+}
+
+/**
+ * Whether every tree has drawn the rows of the part of it that is in view: the tree draws its
+ * window when the scroll event arrives, a frame or more after the scroll position was set, so
+ * rows counted before that are those of the window before it. Runs in the page.
+ *
+ * @param tree - The `<fs-nav-tree>` element.
+ * @param view - The scrolling area's box, or null when it has none.
+ * @returns True when no part of a tree that is in view lacks its rows.
+ */
+function windowDrawn(tree: Element, view: Span | null): boolean {
+  if (!view) return false;
+  const lists = [...(tree.shadowRoot?.querySelectorAll('[role="tree"]') ?? [])];
+  return lists.every((list) => {
+    const box = list.getBoundingClientRect();
+    const top = Math.max(box.top, view.y);
+    const bottom = Math.min(box.bottom, view.y + view.height);
+    if (bottom <= top) return true;
+    const first = list.firstElementChild?.getBoundingClientRect();
+    const last = list.lastElementChild?.getBoundingClientRect();
+    return first !== undefined && last !== undefined && first.top <= top && last.bottom >= bottom;
+  });
+}
+
+/**
+ * Wait until the tree has drawn its window at the scroll position it has now. I/O: polls the
+ * page, for at most Playwright's `expect` timeout.
+ *
+ * @param page - The page.
+ */
+async function treeWindowDrawn(page: Page): Promise<void> {
+  const area = page.locator("fs-app-shell .tree");
+  const tree = page.locator("fs-app-shell fs-nav-tree");
+  await expect.poll(async () => tree.evaluate(windowDrawn, await area.boundingBox())).toBe(true);
+}
 
 for (const id of ["medium", "large"] as ProfileId[]) {
   test(`${id}: the DOM holds a bounded window with every page loaded`, async ({ page }, info) => {
@@ -98,6 +148,66 @@ for (const id of ["medium", "large"] as ProfileId[]) {
     expect(host.unserved).toEqual([]);
   });
 }
+
+test("large: the navigation tree holds a bounded window of its 10,000 nodes", async ({
+  page,
+}, info) => {
+  // Task UI-F3.4, UI-S-035: the tree holds at most the tree items in its window plus two
+  // overscans of 5, however many nodes its open levels hold, and its scrolling area is never
+  // taller than the window. The Large library lists 50,000 collections; the level shows 10,000.
+  const session = await openView(page, new Catalogue(PROFILES.large));
+  const { probe } = session;
+  const items = `${TREE} >> [role='treeitem']`;
+  await expect(page.locator("fs-nav-tree [role='treeitem']").first()).toBeVisible();
+  const counts: number[] = [];
+  let heights = { clientHeight: 0, scrollHeight: 0 };
+  for (const top of [0, 15, 4_000, 150_000, 299_000]) {
+    await probe.scrollTo(TREE_AREA, top);
+    await treeWindowDrawn(page);
+    counts.push(await probe.rowCount(items));
+  }
+  heights = await probe.scrollToEnd(TREE_AREA);
+  await treeWindowDrawn(page);
+  counts.push(await probe.rowCount(items));
+  // The rows in view, one more for a row cut by an edge, and the two overscans.
+  const bound = Math.ceil(heights.clientHeight / TREE_ROW_PX) + 1 + 2 * OVERSCAN;
+  const records = [
+    value({
+      id: "dom-tree-items-large",
+      title: "Tree items in the DOM with a level of 10,000 nodes shown, large catalog",
+      budget: "UI-S-035: tree items in the window + 2 x overscan of 5",
+      value: Math.max(...counts),
+      max: bound,
+      notes: {
+        atEachScrollPosition: counts.join(", "),
+        scrollerClientHeightPx: heights.clientHeight,
+        contentHeightPx: heights.scrollHeight,
+        domElements: await probe.domCount(),
+      },
+    }),
+    value({
+      id: "tree-scroller-height-large",
+      title: "Height of the tree's scrolling area, large catalog (never taller than the window)",
+      budget: "UI-S-035, UI-S-025: the tree scrolls inside the sidebar (window 900 px)",
+      value: heights.clientHeight,
+      max: VIEWPORT.height,
+    }),
+  ];
+  await publish(info, records);
+  assertBudgets(records);
+  expect(Math.min(...counts)).toBeGreaterThan(heights.clientHeight / TREE_ROW_PX / 2);
+  // All 10,000 rows are there to scroll through (30 px each), and the level says where it stopped.
+  expect(heights.scrollHeight).toBeGreaterThanOrEqual(10_000 * TREE_ROW_PX);
+  await expect(page.locator("fs-nav-tree li.limit")).toHaveText(
+    fill(label(labels, "navigationLevelLimit"), { count: "10,000" }),
+  );
+  await expect(page.locator("fs-nav-tree [role='treeitem']").last()).toHaveAttribute(
+    "aria-setsize",
+    "10000",
+  );
+  expect(session.errors).toEqual([]);
+  expect(session.host.unserved).toEqual([]);
+});
 
 test("heap growth after warm-up stays within 10% over 600 mixed interactions", async ({
   page,
