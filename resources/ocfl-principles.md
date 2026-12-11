@@ -18,7 +18,7 @@ Revised 2026-12-11 for [ADR 042](./architecture/042-aggregate-objects-and-parent
 
 - A library is a folder the owner chooses, and it holds only the OCFL storage root.
 - Each library, collection, folder and virtual collection has one aggregate object at `aggregates/<aggregate-id>` (identifier `urn:uuid:<aggregate-id>`). It holds only its metadata record `metadata/<aggregate-uuid>.metadata.md` and its provenance records, never content bytes (API-S-039).
-- Each library has one snapshot object at `snapshot/`. It is an index derived from the file and aggregate objects and holds no information of its own.
+- Each library has one snapshot object at `snapshot/` (identifier `urn:filesquid:snapshot:<library-id>`; the library aggregate has `urn:uuid:<library-id>`). It is an index derived from the file and aggregate objects and holds no information of its own.
 - Each managed file (an upload, a copying import or a copy) has one object at `files/<file-id>` (identifier `urn:uuid:<file-id>`), holding its original and `original/<file-uuid>.metadata.md` beside it. The original is stored as `original/<file-uuid>.<ext>` when the owner's file name has an extension of 1 to 16 ASCII letters or digits, and as `original/<file-uuid>` with no suffix when it has none (API-S-026).
 - An explicit referenced import is the exception: it records the existing bytes and their location instead of copying them, so its object holds the metadata record, which states that the bytes were referenced, and no independent original ([ADR 038](./architecture/038-import-file-record.md) Decision 1, [F-009](./prd.md#f-009-multiple-libraries-and-filesystem-administration)). A referenced original is never claimed as an independent copy.
 - The stored name is a storage detail. The owner's original file name lives in the metadata record and is the default display name; an owner rename overrides it, and the stored name is never shown (API-S-027).
@@ -28,7 +28,7 @@ Revised 2026-12-11 for [ADR 042](./architecture/042-aggregate-objects-and-parent
 
 - One OCFL object per file, not per folder (owner decision confirmed 2026-12-10: "we wont change").
 - Folders, collections, virtual collections and the library itself are aggregate objects. They are not entries that exist only in the snapshot.
-- Every file and aggregate names its one parent in its own record (`parent_id`). Membership is recorded on the child only, so adding a file never writes a version of its folder.
+- Every file and aggregate names one parent in its own record (`parent_id`). At the top of the hierarchy it is empty: a collection and the library aggregate have no parent. Parent membership is recorded on the child only, so adding a file never writes a version of its folder.
 - Every file has exactly one home collection: the nearest collection found by walking up its parents.
 - A move writes one new version of the moved object's record. Its bytes stay where they are, and moving a folder writes nothing for the items inside it.
 - Hide state, deleted state and listing order live in each item's own record. A library's own facts live in its library aggregate, and a virtual collection's ordered members in its own record.
@@ -37,7 +37,7 @@ Revised 2026-12-11 for [ADR 042](./architecture/042-aggregate-objects-and-parent
 
 - Deletion is a state, not a move, and it is recorded on the deleted item. A deleted file keeps its object and its parent until its retention expires.
 - Deleting a collection or folder marks that aggregate only. Everything beneath it counts as deleted while it is, and the user is warned first.
-- A collection or folder never expires by itself, even when it is empty. Only a user's explicit permanent deletion removes it.
+- No aggregate (library, collection, folder or virtual collection) expires by itself, even when it is empty. Only a user's explicit permanent deletion removes one.
 - At expiry a file's object is either deleted outright ("delete all version history") or replaced by a tombstone that keeps only the version history ("keep version history", the default).
 
 ### Writing
@@ -47,7 +47,7 @@ Revised 2026-12-11 for [ADR 042](./architecture/042-aggregate-objects-and-parent
 - Rename, delete and reinstate change `state` only and copy no bytes.
 - A writer reserves `vN` under a fenced per-object lease before it writes, and writes the root inventory and its sidecar last.
 - If the head moved, the engine rebases when no staged path conflicts, and otherwise reports a conflict. Rebasing is bounded.
-- Each committed version carries its own `provenance/<version>.jsonld` record.
+- Each committed version of a file or aggregate object carries its own `provenance/<version>.jsonld` record. The derived snapshot's versions carry none.
 
 ### Reading and integrity
 
