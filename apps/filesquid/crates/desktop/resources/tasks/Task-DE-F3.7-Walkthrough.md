@@ -274,7 +274,7 @@ The import tests and scenarios are part of the full hook runs, one with the defa
 
 ## Coverage
 
-No coverage report was produced. The suites ran, so [`REVIEW.md`](../../../../../../REVIEW.md) asks for one, and this task does not meet that: the repository sets no numeric coverage threshold, no Architecture Decision Record approves a coverage tool, and none is installed in the Cargo workspace, so there was nothing to run without adding a dependency. No exemption has been approved; the owner has been asked to decide. In place of a report: every branch of the changed function `has_room` has a test (over the cap, unreadable volume, below the reserve, exactly at it, with room), and `HostVolume::read` is tested for a readable and an unreadable folder.
+No coverage report was produced. The suites ran, so [`REVIEW.md`](../../../../../../REVIEW.md) asks for one, and this task does not meet that: the repository sets no numeric coverage threshold, no Architecture Decision Record approves a coverage tool, and none is installed in the Cargo workspace, so there was nothing to run without adding a dependency. No exemption has been approved; the owner has been asked to decide. In place of a report: every branch of the changed function `has_room` has a test (over the cap, unreadable volume, below the reserve, exactly at it, with room), and `HostVolume::read` is tested for a folder it can read and for a folder that does not exist.
 
 ## Mocked Environment Variables
 
