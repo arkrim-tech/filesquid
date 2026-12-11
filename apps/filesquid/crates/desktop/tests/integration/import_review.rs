@@ -193,7 +193,9 @@ fn a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart() {
     assert_eq!(items[1]["state"], "failed");
     assert_eq!(items[1]["error_code"], "source_missing");
     block_on(rig.relaunch());
-    std::thread::sleep(Duration::from_millis(1_000));
+    // The launch's recovery tries every unfinished job once and leaves a job that waits for
+    // a retry alone; once it has finished, the job must not have been started again.
+    assert!(rig.wait_recovered(), "the launch finished its recovery");
     let (_, view) = block_on(rig.get(&format!("/api/v1/jobs/{job}")));
     assert_eq!(view["attempts"], 1, "the launch did not start it: {view}");
     std::fs::write(folder.join("Notes.txt"), b"notes").expect("second file back");
