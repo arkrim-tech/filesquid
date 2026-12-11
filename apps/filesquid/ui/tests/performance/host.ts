@@ -87,7 +87,8 @@ function searchParams(params: URLSearchParams): SearchParams {
  *   API-S-030), acknowledged as the host does. The Large catalogue's levels are longer than the
  *   50 pages the view loads, so the view warns by design, and the page forwards that warning.
  *
- * Unserved, either takes the catch-all's 404, which the browser logs as a console error.
+ * Without these two routes, each of those requests takes the catch-all's 404, which the browser
+ * logs as a console error.
  */
 async function serveShell(page: Page, host: Host): Promise<void> {
   await page.route("**/api/v1/health", (route) =>
