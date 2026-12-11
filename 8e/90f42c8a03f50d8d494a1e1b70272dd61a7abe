@@ -1,0 +1,36 @@
+resources/assets/mvp-progress.svg
+  s_5a4d7c3e8214cb::t_05fe96f55fb7eb 35,42-94
+resources/implementation-plan-checklist.md
+  s_5a4d7c3e8214cb::t_05fe96f55fb7eb 6,21,23-24,184
+apps/filesquid/crates/desktop/resources/plan.md
+  s_5a4d7c3e8214cb::t_05fe96f55fb7eb 462-463,465-470
+  s_5a4d7c3e8214cb::t_2ca39a6219dd7d 464
+resources/implementation-plan.md
+  s_bf3253341e010c::t_058e0e38a0f8e5 442,1197,1276,1292
+resources/tasks/Task-docs-plan-mvp-cut-and-release-roadmap-Walkthrough.md
+  s_bf3253341e010c::t_e8966c08f6ab2d 62,151-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8e90f42c8a03f50d8d494a1e1b70272dd61a7abe",
+  "prompts": {},
+  "sessions": {
+    "s_5a4d7c3e8214cb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e9f1c4c-3d7f-40b5-9c34-b7a3c4f63610",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    },
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
