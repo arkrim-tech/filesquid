@@ -17,19 +17,34 @@ Each failure was a request from the built page that reached a fake host, or the 
 - [`host.ts`](../../tests/performance/host.ts): the shell routes answer `GET /api/v1/jobs` with an empty `JobPage` and acknowledge `POST /api/v1/client-events` as the host does (`acknowledged`, `journaled`, `principal`), like the preview suite's Logs fake. The catch-all still answers 404 to anything else and records it.
 - [`provenance-panel.spec.ts`](../../tests/e2e/preview/provenance-panel.spec.ts): the test answers the Logs view's journal reads with an empty page and its library read with an empty list before it clicks. It now also asserts that the Logs view settles in its empty state and that its first journal read carries `file=<the file's ID>`.
 
-TDD-ENFORCE: Not applicable - only test fakes change, and the failing tests are the proof (each failure is reproduced below without the change and passes with it).
+TDD-ENFORCE: Not applicable - only test fakes change, and the failing tests are the proof. What the runs below show, and no more: causes 1 and 2 each fail one targeted run of an unchanged spec when their route is missing from `host.ts`; cause 3 fails only in a throwaway copy of the spec that waits 2 seconds before its last assertion, and the unchanged spec did not fail in this round's suite run.
 
 ## How the runs below were made
 
 Every run on this page was made on 2026-12-11 on the branch with `origin/main` (`ef1e9a8`) merged in, one run at a time under the shared Playwright lock (`flock -w 5400 /dev/shm/filesquid-ui-playwright.lock <command>`), with `--trace off`. They replace the excerpts this walkthrough held before, whose raw files were not kept.
 
-- **Browser.** The pinned Playwright (1.64.1) looks for Chromium build 1248, and this machine holds build 1243 (Chromium 158.0.8127.88). Each run therefore used a throwaway copy of the suite's configuration that only adds `launchOptions.executablePath` for the installed Chromium; the copies were deleted afterwards and are not part of the change. The commands below name the suite's own configuration file.
+- **Browser.** The pinned Playwright (1.64.1) looks for Chromium build 1248, and this machine holds build 1243 (Chromium 158.0.8127.88). So no run used a suite's configuration file as it is: with it, every test stops at launch ("Executable doesn't exist"). Each run used a throwaway wrapper, `ui-preview-unfaked-requests-<suite>.config.ts` beside the suite's configuration, that imports it and only adds `launchOptions.executablePath` for the installed Chromium. The commands below are the ones that were run and name that wrapper. The wrappers were deleted afterwards and are not part of the change; on a machine that holds build 1248, the same command with `playwright.<suite>.config.ts` needs no wrapper. The wrapper for the performance suite (the preview one differs only in the import):
+
+  ```ts
+  import base from "./playwright.performance.config";
+
+  const launchOptions = { executablePath: "/opt/pw-browsers/chromium" };
+
+  export default {
+    ...base,
+    use: { ...base.use, launchOptions },
+    projects: (base.projects ?? []).map((project) => ({
+      ...project,
+      use: { ...project.use, launchOptions },
+    })),
+  };
+  ```
 - **Web-server lines.** Playwright prefixes the output of `vite build` and `vite preview` with `[WebServer]`. In the preview suite nearly all of those lines are the proxy's `ECONNREFUSED 127.0.0.1:8083` report for a request that no fake answers and that strict-dom excuses (there is no host behind the preview server). Each block below is the whole output of its run with only the `[WebServer]` lines removed (`grep -v '^\[WebServer\]'`), and the number removed is stated under the block.
-- **Paths.** The checkout's absolute path is written `<checkout>`. Nothing else in a block is edited.
+- **Paths.** The checkout's absolute path is written `<checkout>`. Nothing else in a block is edited. `/opt/pw-browsers/chromium` above is where this machine keeps its browser.
 
 ## Before: the performance suite without the `host.ts` change
 
-`npx playwright test -c playwright.performance.config.ts tests/performance/00-control.perf.spec.ts --trace off`, with `host.ts` as it is on `origin/main` and every other file from this branch: 1 passed, 2 failed, on the 404 lines of cause 1.
+Cause 1. `npx playwright test -c ui-preview-unfaked-requests-performance.config.ts tests/performance/00-control.perf.spec.ts --trace off`, with `host.ts` as it is on `origin/main` and every other file from this branch: 1 passed, 2 failed, on the 404 lines of cause 1.
 
 ````text
 Running 3 tests using 1 worker
@@ -132,13 +147,88 @@ Performance summary (milliseconds; frame rows are frame intervals)
 
 Web-server lines left out of this block: 6.
 
-The first round of this fix also reported that, with the jobs route alone, the Large-catalogue tests still failed on the 404 lines of cause 2. That run's output was not kept and it was not repeated, so it is not offered as evidence here; the whole-suite run below shows no such line with both routes answered.
+Cause 2. `npx playwright test -c ui-preview-unfaked-requests-performance.config.ts tests/performance/40-resources.perf.spec.ts -g "the DOM holds a bounded window" --trace off`, with this branch's `host.ts` less its `client-events` route (the jobs route kept): the Medium catalogue passes and the Large catalogue fails on 404 lines.
+
+````text
+Running 2 tests using 1 worker
+
+  ✓  1 [chromium] › tests/performance/40-resources.perf.spec.ts:34:3 › medium: the DOM holds a bounded window with every page loaded (3.7s)
+  ✘  2 [chromium] › tests/performance/40-resources.perf.spec.ts:34:3 › large: the DOM holds a bounded window with every page loaded (5.5s)
+
+Performance summary (milliseconds; frame rows are frame intervals)
+
+```json
+{
+  "recorded": "2026-12-11T05:46:48.780Z",
+  "host": "linux 6.18.44-fc-v1523",
+  "cpu": "Intel(R) Xeon(R) Processor @ 2.30GHz",
+  "cores": 4,
+  "memoryGiB": 15.7,
+  "freeMemoryGiB": 14.8,
+  "loadBefore": [
+    0.73,
+    0.86,
+    1.3
+  ],
+  "node": "v22.23.5",
+  "note": "Headless Chromium in a container, loopback, fake host with no modelled latency; not the packaged macOS app.",
+  "loadAfter": [
+    0.86,
+    0.88,
+    1.3
+  ]
+}
+```
+
+| measurement | n | warm-up | p50 | p90 | p95 | p99 | max | value | budget | verdict |
+|---|---|---|---|---|---|---|---|---|---|---|
+| content-height-large | 1 | 0 |  |  |  |  |  | 484000 | UI-S-026: rows are 44 px tall; 11,000 rows (the footer counts them all) | pass |
+| content-height-medium | 1 | 0 |  |  |  |  |  | 484000 | UI-S-026: rows are 44 px tall; 11,000 rows (the footer counts them all) | pass |
+| dom-rows-large | 1 | 0 |  |  |  |  |  | 20 | NFR-003 bounded queues and caches: window rows + 2 x overscan of 5 | pass |
+| dom-rows-medium | 1 | 0 |  |  |  |  |  | 20 | NFR-003 bounded queues and caches: window rows + 2 x overscan of 5 | pass |
+| scroller-height-large | 1 | 0 |  |  |  |  |  | 654 | UI-S-025: the list scrolls inside the content area (window 900 px) | pass |
+| scroller-height-medium | 1 | 0 |  |  |  |  |  | 654 | UI-S-025: the list scrolls inside the content area (window 900 px) | pass |
+
+
+
+  1) [chromium] › tests/performance/40-resources.perf.spec.ts:34:3 › large: the DOM holds a bounded window with every page loaded
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    +   "Failed to load resource: the server responded with a status of 404 (Not Found)",
+    + ]
+
+       95 |     if (id === "large") expect(footer).toContain(limit);
+       96 |     else expect(footer).not.toContain(limit);
+    >  97 |     expect(session.errors).toEqual([]);
+          |                            ^
+       98 |     expect(host.unserved).toEqual([]);
+       99 |   });
+      100 | }
+        at <checkout>/apps/filesquid/ui/tests/performance/40-resources.perf.spec.ts:97:28
+
+    Error Context: tests/test-results/40-resources.perf-large-th-7fe3b-ndow-with-every-page-loaded-chromium/error-context.md
+
+  1 failed
+    [chromium] › tests/performance/40-resources.perf.spec.ts:34:3 › large: the DOM holds a bounded window with every page loaded
+  1 passed (17.7s)
+````
+
+Web-server lines left out of this block: 6.
+
+The first round of this fix reported that the whole suite failed 13 of 30 in that state. That run's output was not kept and the whole suite was not run again in that state, so the count is not offered as evidence; the one targeted run above is.
 
 ## Before and after: the provenance test
 
 In the whole preview suite the test fails only when the 502 line arrives before the test ends. In this round's run of the suite with the spec as it is on `origin/main` the test passed (287 passed, 2 failed, both in other specs; see [Other failures](#other-failures-in-the-preview-suite)), so that run does not show the fault. A throwaway copy of the spec that waits 2 seconds before the test's last assertion (`await page.waitForTimeout(2000)` before `expect(errors).toEqual([])`, deleted afterwards) shows it every time.
 
-`npx playwright test -c playwright.preview.config.ts <the copy> -g "View in Logs" --repeat-each=3 --workers=1 --trace off`, the copy made from the spec on `origin/main`: the test fails 3 of 3. (`-g` also matches the two "Panel states" tests, whose titles end in "View in Logs".)
+`npx playwright test -c ui-preview-unfaked-requests-preview.config.ts <the copy> -g "View in Logs" --repeat-each=3 --workers=1 --trace off`, the copy made from the spec on `origin/main`: the test fails 3 of 3. (`-g` also matches the two "Panel states" tests, whose titles end in "View in Logs".)
 
 ````text
 Running 9 tests using 1 worker
@@ -254,7 +344,7 @@ Web-server lines left out of this block: 708.
 
 ## After: the whole preview suite
 
-`npx playwright test -c playwright.preview.config.ts --trace off`: 287 passed, 2 failed. The provenance test (`provenance-panel.spec.ts:568`) passes, and no test fails on a console line. The two failures are computed-style assertions in tests this fix does not change; see [Other failures](#other-failures-in-the-preview-suite).
+`npx playwright test -c ui-preview-unfaked-requests-preview.config.ts --trace off`: 287 passed, 2 failed. The provenance test (`provenance-panel.spec.ts:568`) passes, and no test fails on a console line. The two failures are computed-style assertions in tests this fix does not change; see [Other failures](#other-failures-in-the-preview-suite).
 
 ````text
 Running 289 tests using 2 workers
@@ -628,7 +718,7 @@ The preview suite did not pass in any of this round's five runs, and the failing
 
 ## After: the whole performance suite
 
-`npx playwright test -c playwright.performance.config.ts --trace off` (what `npm run test:perf` runs), all 30 tests, both `70-load` background-work tests included: 27 passed, 3 failed. No test fails on a console line or an unserved request any more (the output holds no 404 line), which is what this fix is for. The three failures have other causes, described under the block.
+`npx playwright test -c ui-preview-unfaked-requests-performance.config.ts --trace off` (the tests `npm run test:perf` runs, without its `pretest:perf` clean-up of earlier results), all 30 tests, both `70-load` background-work tests included: 27 passed, 3 failed. No test fails on a console line or an unserved request any more (the output holds no 404 line), which is what this fix is for. The three failures have other causes, described under the block.
 
 ````text
 Running 30 tests using 1 worker
@@ -822,10 +912,10 @@ No coverage report was collected. The runs above are Playwright suites against t
 
 ## Pre-commit hook
 
-`bash scripts/pre-commit.sh` on the content of the head commit, before it was committed:
+`bash scripts/pre-commit.sh` on the content of the head commit, run before this line was written in (the run repeated with the line in place gave the same scope):
 
 ```text
-✅ All Pre-Commit Hooks Passed! Test scope: npm:apps/filesquid/ui (69s)
+✅ All Pre-Commit Hooks Passed! Test scope: npm:apps/filesquid/ui (71s)
 ```
 
 ## Suites run and not run

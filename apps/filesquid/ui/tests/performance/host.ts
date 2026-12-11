@@ -79,7 +79,8 @@ function searchParams(params: URLSearchParams): SearchParams {
 }
 
 /**
- * The shell's health, host, event channel and two routes every page of the build calls:
+ * The shell's health, host, event channel and two routes the build calls, the first on every page
+ * and the second only when a page has a console warning to forward:
  *
  * - the Jobs button's start-up listing of import jobs (`GET /api/v1/jobs`, UI-1.2, API-S-037),
  *   answered as an empty page, since the measured views import nothing;
