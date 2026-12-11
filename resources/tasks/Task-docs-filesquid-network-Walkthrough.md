@@ -44,23 +44,29 @@ The owner then answered four questions the table left open:
 - New module rows: [MD-0.11](../../apps/filesquid/crates/metadata/resources/plan.md) (10 hours), [API-F2.36](../../apps/filesquid/crates/api/resources/plan.md) (28), [API-F2.37](../../apps/filesquid/crates/api/resources/plan.md) (24), [DE-1.10](../../apps/filesquid/crates/desktop/resources/plan.md) (16) and [UI-F2.23](../../apps/filesquid/ui/resources/plan.md) (4). All 82 hours are proposed and not yet confirmed by the owner.
 - Layout notes on the open rows that write hierarchy to the snapshot: API-F2.21, API-F2.32, API-F2.25 and API-F2.22.
 - Phase F2 goes from 786 to 868 hours, the MVP from about 1,183 to about 1,265, phases F0 to F3 from about 1,317 to about 1,399, the total from about 3,000 to about 3,080 and the desktop plan from 631 to 647.
-- The [checklist](../implementation-plan-checklist.md) has Task FS-2.12 as item 26, before the installer and the gate, and the progress bar was redrawn: 87% (about 1,096 of 1,265 hours; 93% before).
+- The [checklist](../implementation-plan-checklist.md) has Task FS-2.12 as item 26, before the installer and the gate, and the progress bar was redrawn (93% before). These first figures were revised the same day by the owner's answers below.
 
-## Open questions for the owner
+## Owner answers to the open questions (2026-12-11, verbatim)
 
-[ADR 042](../architecture/042-aggregate-objects-and-parent-links.md) lists five, each with the proposal the requirements use until answered:
+- Question 1, deleting a collection or folder that still holds items: "Yes, deleting an aggregate deletes the files that list it as a parent_id, a warning should be displayed first, including a list of all other aggregates that the file is a member of"
+- Question 2, the depth limit: "make it 16"
+- Question 3, no history on the snapshot: "agreed"
+- Question 4, expiry of an aggregate: "Dont expire an aggregate, even if it has 0 children. Only a user can make that decision."
+- Question 5, the refusal code `library_layout_unsupported`: "sure"
+- Question 6, at most 100,000 members in a virtual collection: "sure"
 
-1. Deleting a collection or folder that still holds items: the state is written on the aggregate only, and everything beneath counts as deleted while an ancestor is deleted.
-2. The depth limit of 32 parents.
-3. No PROV-O records on the derived snapshot's own versions.
-4. An aggregate is expired only when no unexpired object still names it as parent.
-5. The refusal code `library_layout_unsupported`.
+They are written into [ADR 042](../architecture/042-aggregate-objects-and-parent-links.md) (Decisions 4, 8, 10, 11 and 13), API-S-039, MD-S-015, SRS-F-004, the OCFL principles page and the plan rows. The deletion warning needs a read-only deletion preview in the API and a confirmation dialog in the default UI, and an aggregate that never expires needs a permanent-deletion command for a user, so API-F2.37 goes from 24 to 28 hours and UI-F2.23 from 4 to 8. Task FS-2.12 is 90 proposed hours (82 before), phase F2 876, the MVP about 1,273, phases F0 to F3 about 1,407 and the total about 3,090. The progress bar reads 86%.
 
-Also proposed and unconfirmed: the cap of 100,000 members in one virtual collection, and the 82 hours.
+Two points remain the orchestrator's proposal, owner to confirm:
+
+1. The deletion warning lists at most 1,000 aggregates and states the total when there are more.
+2. An aggregate cannot be permanently deleted while an object that has not been expired or permanently deleted still names it as parent (`aggregate_not_empty`).
+
+The 90 hours are also proposed.
 
 ## Conflicts found and how they were handled
 
-- **ADR 041 Decision 8** marks every file of a deleted collection deleted "in the same command and version". With state on each object there is no single version. Recorded as open question 1 of ADR 042 with a proposal; not resolved silently.
+- **ADR 041 Decision 8** marks every file of a deleted collection deleted "in the same command and version". With state on each object there is no single version. Raised as open question 1 of ADR 042 and answered by the owner: the state is written on the aggregate, and everything beneath it counts as deleted.
 - **Rows in flight.** API-F2.21 is open in a pull request and writes row facts on today's layout. It is left as it is, and API-F2.37 depends on it.
 - **Code on `main`** implements the earlier layout. The upstream documents were changed on the owner's explicit instruction, and the OCFL principles page says the code has not caught up.
 
@@ -68,9 +74,11 @@ Also proposed and unconfirmed: the cap of 100,000 members in one virtual collect
 
 ADR 042 (new) → ADR 041 and ADR 010 (amended) → module SRS (API-S-039 new, API-S-026 amended, MD-S-015 new, DE-S-009 and DE-S-010 amended) → product SRS (SRS-F-004, SRS-F-008, SRS-F-042) → PRD (F-042) → product vision (terminology) → architecture section 4 → OCFL principles page → implementation plan, checklist and the five module plans. No BDD feature file was changed: the new requirements have no code yet, and each new module row's Agent Prompt invokes `@feature-writer` for its scenarios.
 
-## Verification
+## Reference files the owner removed
 
-The owner's working tree held uncommitted deletions of five files under `resources/references/` that three tracked documents still link to. They are the owner's and are not part of this branch. They were set aside with `git stash` while the verifiers ran and put back unchanged afterwards.
+The owner deleted seven files from `resources/references/` and asked that the deletions stick (verbatim: "I want my deletions to stick so please fix all the broken links before we attempt a commit"): `EU-AI-act-analysis.md`, `FileSquid backup design report.html`, `FileSquid backup design report.pdf`, `FileSquid backup product vision.md`, `FileSquid field media pipeline.html`, `filesquid-migration-playbook.md` and `rust-language-dev-briefing.md`. Nine links pointed at them, in the PRD (2), the architecture document (1), the product vision (1), ADR 012 (3) and two earlier walkthroughs (1 each). Each link is now plain text followed by "(removed from the repository on 2026-12-11)". No requirement text changed.
+
+## Verification
 
 ```text
 $ bash scripts/verify_docs.sh
@@ -79,7 +87,7 @@ $ bash scripts/verify_docs.sh
 OK: every requirement is accounted for in a plan task
 ✅ Plan traceability passed.
 🔍 Relative links and anchors...
-checked 339 Markdown files: 0 broken link(s)
+checked 336 Markdown files: 0 broken link(s)
 ✅ Relative links and anchors passed.
 🔍 FileSquid and ImageSquid document boundary...
 checked 190 documents: 0 link(s) cross the FileSquid/ImageSquid boundary

@@ -217,7 +217,7 @@ Logs: stdout JSON ([DE-S-003](./srs.md)). Default: checkpoint-on-quit. `bundle.a
     - Reconcile at open: a missing, foreign or stale index is rebuilt in one journaled reconcile; a snapshot that disagrees with the objects is rebuilt; a file object whose parent is missing is reported, never placed.
     - The intent record of DE-S-010 names the objects and expected versions of the operation in place of the expected library revision, and a crash between the object versions and the snapshot resumes once under the same operation ID.
     - Opening a folder in the snapshot-only layout shows the `library_layout_unsupported` refusal and leaves the folder unchanged.
-    - The expiry job reads deleted state and `purge_after` from the index built from each item's record, and the library's retention period from its library aggregate.
+    - The expiry job reads deleted state and `purge_after` from the index built from each item's record, and the library's retention period from its library aggregate. It purges files only and never an aggregate, even an empty one (owner decision 2026-12-11, verbatim: "Dont expire an aggregate, even if it has 0 children. Only a user can make that decision.").
     - Recreate the test and fixture libraries in the new layout; none is converted.
   - **Estimated Time:** 16 hours
   - **Dependencies:** Task API-F2.36, Task API-F2.37, Task DE-1.7, Task DE-1.8

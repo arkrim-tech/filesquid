@@ -36,7 +36,9 @@ Revised 2026-12-11 for [ADR 042](./architecture/042-aggregate-objects-and-parent
 ### Deletion
 
 - Deletion is a state, not a move, and it is recorded on the deleted item. A deleted file keeps its object and its parent until its retention expires.
-- At expiry the object is either deleted outright ("delete all version history") or replaced by a tombstone that keeps only the version history ("keep version history", the default).
+- Deleting a collection or folder marks that aggregate only. Everything beneath it counts as deleted while it is, and the user is warned first.
+- A collection or folder never expires by itself, even when it is empty. Only a user's explicit permanent deletion removes it.
+- At expiry a file's object is either deleted outright ("delete all version history") or replaced by a tombstone that keeps only the version history ("keep version history", the default).
 
 ### Writing
 
