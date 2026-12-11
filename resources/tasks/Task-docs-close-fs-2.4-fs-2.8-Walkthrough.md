@@ -47,7 +47,7 @@ Every pull request in the table is merged. The pull request numbers come from th
 
 ### Related Tests
 
-The task names [`prov_o_history_F-067.feature`](../../apps/filesquid/crates/api/tests/features/prov_o_history_F-067.feature). It exists and has 16 scenarios. No Rust test ran for this documentation change, so the state below is read from the repository, not from a new run.
+The task names [`prov_o_history_F-067.feature`](../../apps/filesquid/crates/api/tests/features/prov_o_history_F-067.feature). It exists and has 16 scenario declarations: 14 scenarios and two outlines with 15 and 3 examples, 32 cases when expanded. No Rust test ran for this documentation change, so the state below is read from the repository, not from a new run.
 
 - Bound in the `filesquid-api` harness (`tests/support/prov_steps.rs`, API-F2.9): the operations the router drives through the file and metadata routes.
 - Left unbound there and reported as skipped, as the feature's header and the "Not delivered, and why" section of the [API-F2.9 walkthrough](../../apps/filesquid/crates/api/resources/tasks/Task-API-F2.9-Walkthrough.md) record:
