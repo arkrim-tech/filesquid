@@ -158,9 +158,11 @@ where
     /// a storage failure otherwise. Nothing is published on any error, and the source never
     /// changes. What the attempt staged is cleared on a best-effort basis: after a failure, and
     /// through a drop guard when the copy is dropped before it settles. A failure to clear is
-    /// logged. A copy dropped while the OCFL stage streams its source leaves that stage, which
-    /// runs as its own task on native targets, to finish its multipart upload; the clearing
-    /// waits for it. On `wasm32` the stage runs inline and may leave its upload open.
+    /// logged. On a Tokio runtime, a copy dropped while the OCFL stage streams its source
+    /// leaves that stage, which runs as its own task, to finish its multipart upload, and the
+    /// clearing waits for it. Without a runtime, and on `wasm32`, the stage runs inline and the
+    /// drop guard cannot spawn its cleanup, so a dropped copy may leave its upload and staging
+    /// area behind.
     ///
     /// `expected` is the source file object's head the caller read; any other, before the
     /// stage or at the commit, is a `conflict`, and nothing is copied.
@@ -433,7 +435,7 @@ where
 /// runtime, since clearing a staging area is asynchronous. The copy disarms it once the
 /// attempt settled (committed, or failed and cleared).
 ///
-/// On native targets the stage runs as its own task ([`StageGuard::stage`]); a guard dropped
+/// On a Tokio runtime the stage runs as its own task ([`StageGuard::stage`]); a guard dropped
 /// while that task runs hands it to the cleanup, which waits for it to end, so the OCFL
 /// stage completes or aborts its multipart upload before the area is cleared.
 ///
@@ -504,7 +506,7 @@ where
     /// keeps until it ends: a copy dropped meanwhile leaves the task to finish its multipart
     /// upload, and the cleanup waits for it before clearing, so no upload is left open. A host
     /// that drives the copy on another executor has no runtime to spawn on, so the stage runs
-    /// inline there ([`stage_inline`]). Storage I/O; spawns a task.
+    /// inline there ([`stage_inline`]). Storage I/O; spawns a task on a Tokio runtime.
     ///
     /// # Errors
     /// As [`stage_source`]; `internal` when the stage's task failed.
