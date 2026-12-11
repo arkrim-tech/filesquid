@@ -203,7 +203,7 @@ Release 0.2.0 follows the MVP (owner decision 2026-12-10): the rows deferred fro
 29. [ ] [Task FS-2.11](./implementation-plan.md#task-fs-2.11) Coverage reports in the hook (Release 0.2.0)
 30. [ ] [Task FS-3.4](./implementation-plan.md#task-fs-3.4) MVP performance gate (macOS desktop)
     - [x] [UI-F3.1](../apps/filesquid/ui/resources/plan.md#phase-f3-mvp-performance-global-task-fs-34) Production-build browsing performance
-    - [ ] [UI-F3.4](../apps/filesquid/ui/resources/plan.md#phase-f3-mvp-performance-global-task-fs-34) Virtualised navigation tree
+    - [x] [UI-F3.4](../apps/filesquid/ui/resources/plan.md#phase-f3-mvp-performance-global-task-fs-34) Virtualised navigation tree
     - [ ] [DE-F3.2](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Packaged desktop file-browsing performance
 
 ### First encrypted backup (phase F4, first part)
