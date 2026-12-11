@@ -1,0 +1,22 @@
+resources/tasks/Task-docs-cubic-required-before-merge-Walkthrough.md
+  s_bf3253341e010c::t_b95ae50a0178df 1-19
+  s_bf3253341e010c::t_65361fca91f139 20-22
+.agents/rules/pr-reviewers.md
+  s_bf3253341e010c::t_b95ae50a0178df 18,26-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d42653a808f62e857772f45edd5118d76088cca4",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
