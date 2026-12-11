@@ -45,7 +45,7 @@ function readBrand() {
     }
     return found;
   };
-  /** Whether `element` takes up space and is not hidden, transparent or out of view. */
+  /** Whether `element` takes up space and is not hidden or transparent. */
   const shown = (element) => {
     if (!element) return false;
     const box = element.getBoundingClientRect();

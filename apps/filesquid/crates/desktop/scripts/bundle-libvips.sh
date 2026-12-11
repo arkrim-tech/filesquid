@@ -23,9 +23,16 @@
 #
 # Needs otool, install_name_tool and codesign (Xcode Command Line Tools). Bash 3.2.
 #
-# Exit status: 0 staged; 1 usage error, a missing library, a linked library that cannot be
-# found, two libraries with one file name, a failing tool, or more than MAX_LIBRARIES
-# libraries; 2 ImageMagick is linked (ADR 006). Nothing is staged unless the status is 0.
+# A library reached under two names (a symbolic link and its file) is staged once, under its
+# file's name, and every reference to it points at that copy. Everything is staged in a
+# private folder first and moved to <out> only when every step succeeded, so a failed run
+# leaves no partial <out>. A name that only an app's executable can resolve
+# (@executable_path) cannot be resolved before the app exists, so it is refused.
+#
+# Exit status: 0 staged; 1 usage error, <out> not empty, a missing library, a linked library
+# that cannot be found, two libraries with one file name, a failing tool, or more than
+# MAX_LIBRARIES libraries; 2 ImageMagick is linked (ADR 006). Nothing is staged unless the
+# status is 0.
 
 set -u
 
@@ -147,13 +154,19 @@ resolve_reference() {
   fi
 }
 
-# Record library $1 (an original file) for staging under its file name, unless it is
-# recorded already. Exits on ImageMagick, a file-name clash or too many libraries.
+# Print the file name library $1 (a physical path) is staged under, once it is recorded.
+staged_leaf() {
+  awk -F'\t' -v original="$1" '$2 == original { print $1; exit }' "$WORK/staged"
+}
+
+# Record library $1 for staging under the name of the file it is (a symbolic link is
+# followed), unless that file is recorded already. Exits on ImageMagick, a file-name clash or
+# too many libraries.
 record_library() {
   local original leaf
   original=$(physical_path "$1") || fail 1 "cannot resolve $1"
   grep -Fxq "$original" "$WORK/seen" && return
-  leaf=$(basename "$1")
+  leaf=$(basename "$original")
   names_imagemagick "$leaf" && fail 2 "ImageMagick is linked ($1); ADR 006 excludes it from the bundle"
   if awk -F'\t' -v leaf="$leaf" '$1 == leaf { found = 1 } END { exit !found }' "$WORK/staged"; then
     fail 1 "two different libraries are named $leaf; the bundle can hold only one"
@@ -165,17 +178,21 @@ record_library() {
 }
 
 # Record every library that library $2 (an original file, staged as $1) links, and the
-# reference each name needs rewritten in its copy. Exits on a library that cannot be found.
+# reference each name needs rewritten in its copy: to the copy of the file the name resolves
+# to. A name of macOS itself, before or after resolution, stays as it is. Exits on a library
+# that cannot be found.
 record_references() {
-  local leaf="$1" original="$2" name resolved
+  local leaf="$1" original="$2" name resolved physical
   list_references "$original" > "$WORK/references" || exit 1
   while IFS= read -r name; do
     is_system_library "$name" && continue
     resolved=$(resolve_reference "$name" "$original")
     [ -n "$resolved" ] || fail 1 "$name, linked by $original, cannot be found"
-    names_imagemagick "$(basename "$resolved")" && fail 2 "ImageMagick is linked ($resolved, by $original); ADR 006 excludes it from the bundle"
-    record_library "$resolved"
-    printf '%s\t%s\t%s\n' "$leaf" "$name" "$(basename "$resolved")" >> "$WORK/edges"
+    physical=$(physical_path "$resolved") || fail 1 "cannot resolve $resolved"
+    is_system_library "$physical" && continue
+    names_imagemagick "$(basename "$physical")" && fail 2 "ImageMagick is linked ($resolved, by $original); ADR 006 excludes it from the bundle"
+    record_library "$physical"
+    printf '%s\t%s\t%s\n' "$leaf" "$name" "$(staged_leaf "$physical")" >> "$WORK/edges"
   done < "$WORK/references"
 }
 
@@ -237,8 +254,38 @@ write_overlay() {
   } > "$2"
 }
 
+# Print the absolute path <out> will have, creating its parent folder. Exits when <out>
+# exists and is not an empty folder.
+final_out_path() {
+  local parent
+  if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT" 2>/dev/null)" ]; then
+    fail 1 "$OUT exists and is not empty"
+  fi
+  parent=$(dirname "$OUT")
+  mkdir -p "$parent" || fail 1 "cannot create $parent"
+  printf '%s/%s\n' "$(cd "$parent" && pwd -P)" "$(basename "$OUT")"
+}
+
+# Stage the recorded libraries in private folder $1, for their final place $2: copy, rewrite,
+# sign, and write the overlay naming the copies at $2/Frameworks.
+stage_libraries() {
+  mkdir -p "$1/Frameworks" || fail 1 "cannot create $1/Frameworks"
+  copy_libraries "$1/Frameworks"
+  rewrite_libraries "$1/Frameworks"
+  sign_libraries "$1/Frameworks"
+  write_overlay "$2/Frameworks" "$1/tauri.bundle.libvips.json" || fail 1 "cannot write the overlay"
+}
+
+# Move the private staging folder $1 to its final place $2 (an empty folder there goes).
+publish_stage() {
+  if [ -d "$2" ]; then
+    rmdir "$2" || fail 1 "cannot replace the empty folder $2"
+  fi
+  mv "$1" "$2" || fail 1 "cannot move the staged libraries to $2"
+}
+
 main() {
-  local library frameworks
+  local library final
   parse_arguments "$@"
   library=$(default_library)
   [ -n "$library" ] && [ -f "$library" ] || fail 1 "no libvips 8 found at ${library:-the Homebrew prefixes}; pass --library"
@@ -247,14 +294,11 @@ main() {
   : > "$WORK/seen"; : > "$WORK/staged"; : > "$WORK/queue"; : > "$WORK/edges"
   record_library "$library"
   walk_libraries
-  mkdir -p "$OUT/Frameworks" || fail 1 "cannot create $OUT/Frameworks"
-  frameworks=$(cd "$OUT/Frameworks" && pwd -P)
-  copy_libraries "$frameworks"
-  rewrite_libraries "$frameworks"
-  sign_libraries "$frameworks"
-  write_overlay "$frameworks" "$OUT/tauri.bundle.libvips.json"
-  echo "bundle-libvips: staged $(wc -l < "$WORK/staged" | tr -d ' ') libraries in $frameworks"
-  echo "bundle-libvips: overlay $OUT/tauri.bundle.libvips.json"
+  final=$(final_out_path) || exit 1
+  stage_libraries "$WORK/stage" "$final"
+  publish_stage "$WORK/stage" "$final"
+  echo "bundle-libvips: staged $(wc -l < "$WORK/staged" | tr -d ' ') libraries in $final/Frameworks"
+  echo "bundle-libvips: overlay $final/tauri.bundle.libvips.json"
 }
 
 main "$@"

@@ -50,7 +50,7 @@ set -u
 MAX_ITEMS=5000
 case "${FILESQUID_INVENTORY_MAX_ITEMS:-}" in
   '' | *[!0-9]* | 0) ;;
-  *) MAX_ITEMS="$FILESQUID_INVENTORY_MAX_ITEMS" ;;
+  *) [ "$FILESQUID_INVENTORY_MAX_ITEMS" -lt "$MAX_ITEMS" ] && MAX_ITEMS="$FILESQUID_INVENTORY_MAX_ITEMS" ;;
 esac
 
 # Files and libraries counted against MAX_ITEMS so far in this run.
@@ -184,23 +184,30 @@ list_dependencies_linux() {
   done
 }
 
-# Print the folders the dynamic loader searches first for ELF file $1's own libraries: its
-# DT_RUNPATH, or its DT_RPATH when it has no RUNPATH, with $ORIGIN expanded to its folder.
+# Print the folders the dynamic loader searches before its cache for ELF file $1's own
+# libraries, in its order: DT_RPATH when the file has no DT_RUNPATH, then the folders of
+# LD_LIBRARY_PATH, then DT_RUNPATH; $ORIGIN expanded to the file's folder.
 list_search_folders_linux() {
   local origin
   origin=$(dirname "$1")
-  awk -v origin="$origin" '
-    /\(RUNPATH\)/ { runpath = $0 }
-    /\(RPATH\)/ { rpath = $0 }
-    END {
-      line = (runpath != "") ? runpath : rpath
-      if (line == "") exit
-      start = index(line, "[")
-      count = split(substr(line, start + 1, length(line) - start - 1), parts, ":")
+  awk -v origin="$origin" -v library_path="${LD_LIBRARY_PATH:-}" '
+    function emit(list,    count, parts, i) {
+      count = split(list, parts, ":")
       for (i = 1; i <= count; i++) {
         gsub(/\$\{ORIGIN\}|\$ORIGIN/, origin, parts[i])
         if (parts[i] != "") print parts[i]
       }
+    }
+    function value(line,    start) {
+      start = index(line, "[")
+      return substr(line, start + 1, length(line) - start - 1)
+    }
+    /\(RUNPATH\)/ { runpath = value($0) }
+    /\(RPATH\)/ { rpath = value($0) }
+    END {
+      if (runpath == "") emit(rpath)
+      emit(library_path)
+      emit(runpath)
     }' "$WORK/dynamic"
 }
 

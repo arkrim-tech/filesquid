@@ -39,6 +39,27 @@ esac
 /// A stand-in that appends its name and arguments, one call per line, to `$CALLS`.
 const RECORDER: &str = "#!/bin/sh\nprintf '%s' \"$(basename \"$0\")\" >> \"$CALLS\"\nfor a in \"$@\"; do printf ' %s' \"$a\" >> \"$CALLS\"; done\necho >> \"$CALLS\"\n";
 
+/// Syntax Bash 3.2, the Bash macOS ships, lacks or mishandles: array expansion (an empty
+/// array under `set -u` fails, so the scripts use no arrays), associative arrays,
+/// `declare -g`, namerefs, mapfile/readarray, case-changing expansions, `|&`, the `;&` and
+/// `;;&` case terminators, `wait -n` and `[[ -v`.
+const BASH_4_SYNTAX: [&str; 14] = [
+    "[@]",
+    "[*]",
+    "declare -A",
+    "declare -g",
+    "local -n",
+    "mapfile",
+    "readarray",
+    ",,}",
+    "^^}",
+    "|&",
+    ";&",
+    ";;&",
+    "wait -n",
+    "[[ -v",
+];
+
 /// The bundling script in the crate.
 fn script() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/bundle-libvips.sh")
@@ -213,22 +234,21 @@ fn it_points_every_staged_library_at_the_bundle() {
     ]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let calls = prefix.calls();
-    let staged_vips = out
-        .join("Frameworks/libvips.42.dylib")
-        .display()
-        .to_string();
     let expected = [
-        format!("install_name_tool -id @executable_path/../Frameworks/libvips.42.dylib {staged_vips}"),
+        "install_name_tool -id @executable_path/../Frameworks/libvips.42.dylib ".to_string(),
         format!(
-            "install_name_tool -change {} @executable_path/../Frameworks/libglib-2.0.0.dylib {staged_vips}",
+            "install_name_tool -change {} @executable_path/../Frameworks/libglib-2.0.0.dylib ",
             prefix.lib("libglib-2.0.0.dylib")
         ),
-        format!(
-            "install_name_tool -change @rpath/libgobject-2.0.0.dylib @executable_path/../Frameworks/libgobject-2.0.0.dylib {staged_vips}"
-        ),
+        "install_name_tool -change @rpath/libgobject-2.0.0.dylib \
+         @executable_path/../Frameworks/libgobject-2.0.0.dylib "
+            .to_string(),
     ];
     for call in &expected {
-        assert!(calls.contains(call), "missing {call}\n{calls:#?}");
+        let found = calls
+            .iter()
+            .any(|c| c.starts_with(call.as_str()) && c.ends_with("/Frameworks/libvips.42.dylib"));
+        assert!(found, "missing {call}\n{calls:#?}");
     }
     assert!(
         !calls.iter().any(|c| c.contains("/usr/lib/")),
@@ -249,14 +269,18 @@ fn it_signs_every_staged_library_ad_hoc_after_rewriting_it() {
     ]);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let calls = prefix.calls();
-    for leaf in staged(&out) {
-        let file = out.join("Frameworks").join(&leaf).display().to_string();
-        let sign = format!("codesign --force --sign - {file}");
-        let sign_at = calls.iter().position(|c| *c == sign);
+    let leaves = staged(&out);
+    assert_eq!(leaves.len(), 4, "{leaves:?}");
+    for leaf in leaves {
+        let ends = format!("/Frameworks/{leaf}");
+        let sign_at = calls
+            .iter()
+            .position(|c| c.starts_with("codesign --force --sign - ") && c.ends_with(&ends))
+            .unwrap_or_else(|| panic!("{leaf} not signed: {calls:#?}"));
         let last_rewrite = calls
             .iter()
-            .rposition(|c| c.starts_with("install_name_tool") && c.ends_with(&file));
-        assert!(sign_at.is_some(), "{leaf} not signed: {calls:#?}");
+            .rposition(|c| c.starts_with("install_name_tool") && c.ends_with(&ends))
+            .unwrap_or_else(|| panic!("{leaf} never rewritten: {calls:#?}"));
         assert!(
             sign_at > last_rewrite,
             "{leaf} signed before its last rewrite"
@@ -379,18 +403,97 @@ fn it_refuses_two_libraries_with_one_file_name() {
 }
 
 #[test]
+fn it_follows_a_library_reached_under_two_names_to_its_one_copy() {
+    let prefix = Prefix::new("two-names");
+    let vips = prefix.homebrew_vips(&[]);
+    let alias = prefix.0.join("lib/libintl.dylib");
+    std::os::unix::fs::symlink(prefix.0.join("lib/libintl.8.dylib"), &alias).expect("alias");
+    let alias_name = alias.display().to_string();
+    let gobject_deps = format!("{}\n{alias_name}\n", prefix.lib("libglib-2.0.0.dylib"));
+    std::fs::write(
+        format!("{}.deps", prefix.lib("libgobject-2.0.0.dylib")),
+        gobject_deps,
+    )
+    .expect("deps");
+    let out = prefix.0.join("out");
+    let output = prefix.run(&[
+        "--library",
+        &vips.display().to_string(),
+        "--out",
+        &out.display().to_string(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(staged(&out).len(), 4, "{:?}", staged(&out));
+    let rewrite = format!(
+        "install_name_tool -change {alias_name} @executable_path/../Frameworks/libintl.8.dylib "
+    );
+    let calls = prefix.calls();
+    let found = calls
+        .iter()
+        .any(|c| c.starts_with(&rewrite) && c.ends_with("/libgobject-2.0.0.dylib"));
+    assert!(
+        found,
+        "the alias does not point at the one staged copy: {calls:#?}"
+    );
+}
+
+#[test]
+fn it_leaves_out_a_system_library_reached_through_a_run_path() {
+    let prefix = Prefix::new("system-rpath");
+    let system = std::fs::read_dir("/usr/lib")
+        .expect("/usr/lib")
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| p.is_file())
+        .expect("a file in /usr/lib");
+    let name = format!(
+        "@rpath/{}",
+        system.file_name().expect("name").to_string_lossy()
+    );
+    let vips = prefix.homebrew_vips(&[&name]);
+    std::fs::write(
+        format!("{}.rpaths", vips.display()),
+        "@loader_path\n/usr/lib\n",
+    )
+    .expect("rpaths");
+    let out = prefix.0.join("out");
+    let output = prefix.run(&[
+        "--library",
+        &vips.display().to_string(),
+        "--out",
+        &out.display().to_string(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(staged(&out).len(), 4, "{:?}", staged(&out));
+}
+
+#[test]
+fn it_leaves_nothing_behind_when_a_step_fails() {
+    let prefix = Prefix::new("no-partial");
+    let vips = prefix.homebrew_vips(&[]);
+    prefix.tool(
+        "codesign",
+        "#!/bin/sh\necho 'codesign: refused' >&2\nexit 1\n",
+    );
+    let out = prefix.0.join("out");
+    let output = prefix.run(&[
+        "--library",
+        &vips.display().to_string(),
+        "--out",
+        &out.display().to_string(),
+    ]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        !out.exists(),
+        "a partial staging folder was left at {}",
+        out.display()
+    );
+}
+
+#[test]
 fn it_uses_no_shell_feature_newer_than_the_bash_macos_ships() {
     let text = std::fs::read_to_string(script()).expect("script");
-    for feature in [
-        "[@]",
-        "[*]",
-        "declare -A",
-        "mapfile",
-        "readarray",
-        "local -n",
-        ",,}",
-        "^^}",
-    ] {
+    for feature in BASH_4_SYNTAX {
         assert!(!text.contains(feature), "bundle-libvips.sh uses {feature}");
     }
 }

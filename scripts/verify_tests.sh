@@ -306,7 +306,7 @@ run_desktop_e2e() {
   run_step "UI production build (embedded in the desktop binary)" "$WORKSPACE/ui" npm run build || return
   # Built from $WORKSPACE, so a relative CARGO_TARGET_DIR is relative to it; wdio.conf.mjs
   # resolves it the same way and copies the binary to a run-specific directory before launch.
-  run_step "Desktop test-instrumented build" "$WORKSPACE" cargo_locked build -p "$DESKTOP_CRATE" --features test-webdriver --locked
+  run_step "Desktop test-instrumented build" "$WORKSPACE" cargo_locked build -p "$DESKTOP_CRATE" --features test-webdriver --locked || return
   run_step "Prettier (desktop e2e)" "$dir" npm run format:check
   if [ "$(uname -s)" = "Linux" ] && [ -z "$DISPLAY" ]; then
     run_step "Desktop packaged-window e2e" "$dir" xvfb-run -a npm run test:e2e

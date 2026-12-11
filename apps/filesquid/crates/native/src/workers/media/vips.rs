@@ -85,7 +85,8 @@ pub fn gobject_candidates(exe: &Path) -> Vec<PathBuf> {
 }
 
 /// The `VIPSHOME` a worker started as `exe` needs: inside a macOS app bundle the bundle's
-/// own folder, so libvips looks for loader modules only there; elsewhere none. Pure.
+/// `Contents/Resources/vips` folder, so libvips looks for loader modules only there (the
+/// bundle carries none); elsewhere none. Pure.
 pub fn bundled_vips_home(exe: &Path) -> Option<PathBuf> {
     bundle_executable_folder(exe).map(|folder| folder.join(BUNDLED_VIPS_HOME))
 }

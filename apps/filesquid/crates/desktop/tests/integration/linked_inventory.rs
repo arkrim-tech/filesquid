@@ -828,21 +828,52 @@ fn its_help_shows_the_whole_header() {
 #[test]
 fn it_uses_no_shell_feature_newer_than_the_bash_macos_ships() {
     let text = std::fs::read_to_string(script()).expect("script");
-    for feature in [
+    let bash_4_syntax = [
         "[@]",
         "[*]",
         "declare -A",
+        "declare -g",
+        "local -n",
         "mapfile",
         "readarray",
-        "local -n",
         ",,}",
         "^^}",
-    ] {
+        "|&",
+        ";&",
+        ";;&",
+        "wait -n",
+        "[[ -v",
+    ];
+    for feature in bash_4_syntax {
         assert!(
             !text.contains(feature),
             "linked-inventory.sh uses {feature}"
         );
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn it_resolves_an_elf_library_through_ld_library_path() {
+    let scratch = Scratch::new("elf-library-path");
+    let library = scratch.object("only-here/libonly-here.so.1");
+    let folder = scratch.0.join("only-here").to_string_lossy().into_owned();
+    let program = this_binary();
+    let body = format!(
+        "if [ \"$3\" = '{program}' ]; then printf ' 0x1 (NEEDED) Shared library: [libonly-here.so.1]\\n'; fi"
+    );
+    scratch.tool("readelf", &body);
+    let output = run_inventory_in(
+        &scratch,
+        &[("LD_LIBRARY_PATH", &folder)],
+        &["--without-vips", "--no-crates", &program],
+    );
+    let text = stdout(&output);
+    assert_eq!(output.status.code(), Some(0), "{text}");
+    assert!(
+        rows(&text, "lib").iter().any(|row| row.ends_with(&library)),
+        "{text}"
+    );
 }
 
 #[test]

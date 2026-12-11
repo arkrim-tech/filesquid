@@ -458,6 +458,7 @@ fn a_bundled_worker_looks_for_libvips_modules_only_inside_the_bundle() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn the_pool_gives_a_bundled_worker_the_bundle_as_its_libvips_home() {
     let (monitor, _) = monitor();
