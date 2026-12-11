@@ -10,7 +10,7 @@ Branch `docs/record-cubic-first-review-decision`. One rule file changed; no sour
 - The worker merges `origin/main` and pushes, waits up to 15 minutes for a review of the new head, and only then posts the one full-review request, once per pull request. Requests follow the orchestrator's priority order, because each review is metered.
 - Pull request 182 was reviewed on 2026-12-10 and needs no first request.
 - For these pull requests the Bound's 60 minutes are counted from that first push.
-- For the six pull requests the decision takes precedence wherever the 2026-11-14 bullet is restated, the role files included. The orchestrator keeps the priority order by dispatching one worker at a time to this step.
+- For the six pull requests the decision takes precedence wherever the 2026-11-14 bullet is restated, the role files included. The orchestrator keeps the priority order: a worker begins this step only when the orchestrator dispatches it for its pull request.
 
 Two existing bullets point to the new section: the third bullet of the 2026-11-14 decision, and the 60-minute bullet of the Bound.
 
@@ -18,7 +18,7 @@ Two existing bullets point to the new section: the third bullet of the 2026-11-1
 
 ## Validation
 
-`bash scripts/verify_docs.sh` passed. The scope is `docs`, so the hook skipped every Cargo and npm suite and there is no coverage report ([REVIEW.md](../../REVIEW.md)). The 54 tests in the output are the document checker's own merge-driver tests, which `verify_docs.sh` runs on every commit without coverage instrumentation. `bash scripts/pre-commit.sh` on the staged change, raw output:
+`bash scripts/verify_docs.sh` passed. The scope is `docs`, so the hook skipped every Cargo and npm suite and there is no coverage report ([REVIEW.md](../../REVIEW.md)). The 54 tests in the output are the document checker's own MVP queue and merge-driver tests, which `verify_docs.sh` runs on every commit without coverage instrumentation. `bash scripts/pre-commit.sh` on the staged change, raw output:
 
 ```text
 changed_scope: docs (only documentation or always-run checker scripts outside the crates and npm packages changed)
