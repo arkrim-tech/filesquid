@@ -24,7 +24,7 @@ domain: Requirements Engineering, Standards
 
 # RFC 2119: Key words for use in RFCs to Indicate Requirement Levels
 
-**Purpose:** This document defines the exact terminology used across all requirements documentation (PRDs, SRSs, etc.) in this project to ensure unambiguous specifications. All agents MUST strictly adhere to these definitions when reading, updating, or generating requirement documents.
+**Purpose:** This document defines the exact terminology used across all requirements documentation (PRDs, SRSs, etc.) in this project to ensure unambiguous specifications. All agents MUST strictly adhere to these definitions when reading, updating, or generating requirement documents.[^rfc2119]
 
 ## Definitions
 
@@ -42,3 +42,5 @@ When generating an SRS or evaluating code against a PRD/SRS:
 1. Treat every **MUST** or **MUST NOT** as a strict technical constraint that requires a test (Gherkin scenario).
 2. Treat **SHOULD** and **SHOULD NOT** as strong recommendations but allow for architectural flexibility if a better path exists (document the deviation in an ADR).
 3. Treat **MAY** as an enhancement that can be deprioritized if time or budget is tight.
+
+[^rfc2119]: RFC 2119

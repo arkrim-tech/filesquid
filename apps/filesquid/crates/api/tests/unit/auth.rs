@@ -380,7 +380,8 @@ fn every_routed_path_declares_its_action() {
             | "/api/v1/imports/{plan_id}"
             | "/api/v1/imports/{plan_id}/items"
             | "/api/v1/imports/{plan_id}/start"
-            | "/api/v1/recently-deleted/commands" => Action::WriteFiles,
+            | "/api/v1/recently-deleted/commands"
+            | "/api/v1/libraries/collections" => Action::WriteFiles,
             "/api/v1/content/{handle}" => Action::ReadContent,
             "/api/v1/history" => Action::ReadHistory,
             "/api/v1/libraries"

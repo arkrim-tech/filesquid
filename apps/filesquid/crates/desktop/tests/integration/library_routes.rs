@@ -1091,3 +1091,78 @@ fn expiry_monitor_follows_the_stored_interval(
     assert!(monitor.tick(), "the new interval already passed: at once");
     assert_eq!(monitor.last_started_ms(), Some(52 * MINUTE_MS));
 }
+
+/// Task API-F2.32 (API-S-019 **Create-collection route**): the desktop serves
+/// `POST /api/v1/libraries/collections` through its library service. The command the default
+/// UI's first use sends creates the collection as one snapshot version of the library with its
+/// PROV-O activity, answers `{collection_id, title}`, is journaled once as
+/// `library.collection.create` without the title, and a library the host has not opened is
+/// `not_found`.
+#[test]
+fn a_created_collection_is_one_snapshot_version_with_its_prov_o_activity() {
+    use filesquid_desktop_lib::recently_deleted::install_recently_deleted;
+    let dir = fresh_dir("create-collection");
+    let desktop = Desktop::launch(dir.join("data"));
+    install_navigation(&desktop.state, desktop.catalog.clone(), &installation()).expect("nav");
+    install_recently_deleted(
+        &desktop.state,
+        &desktop.host,
+        desktop.catalog.clone(),
+        &desktop.dir,
+    )
+    .expect("library service");
+    let folder = dir.join("Family archive");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let location = desktop.register(&folder);
+    let (status, body) = desktop.command("/api/v1/libraries", json!({ "location_id": location }));
+    assert_eq!(status, 200, "{body}");
+    let library = body["library_id"].as_str().expect("library id").to_string();
+    let (status, facts) = desktop.get(&format!("/api/v1/libraries/{library}/facts"));
+    assert_eq!(status, 200, "{facts}");
+    let revision = facts["revision"].as_str().expect("revision").to_string();
+    let command = json!({
+        "envelope": {"schema_version": 1, "operation_id": "op-first-collection",
+                     "expected_revision": revision, "scope": format!("library:{library}")},
+        "input": {"library_id": library, "title": "untitled collection"},
+    });
+    let (status, answer) = desktop.post("/api/v1/libraries/collections", command);
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["kind"], "committed", "{answer}");
+    assert_eq!(answer["result"]["title"], "untitled collection");
+    let collection = answer["result"]["collection_id"]
+        .as_str()
+        .expect("id")
+        .to_string();
+    let (status, history) = desktop.get("/api/v1/history?operation=op-first-collection");
+    assert_eq!(status, 200, "{history}");
+    let items = history["items"].as_array().expect("items");
+    assert_eq!(
+        items.len(),
+        1,
+        "one snapshot version with its activity: {history}"
+    );
+    assert_eq!(items[0]["operation_id"], "op-first-collection");
+    assert!(items[0]["version"].is_object(), "{history}");
+    let unknown = json!({
+        "envelope": {"schema_version": 1, "operation_id": "op-unknown",
+                     "expected_revision": "1",
+                     "scope": "library:9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f"},
+        "input": {"library_id": "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f", "title": "Drawings"},
+    });
+    let (status, refused) = desktop.post("/api/v1/libraries/collections", unknown);
+    assert_eq!(status, 404, "{refused}");
+    let (_, entries) = desktop.stop();
+    let created: Vec<_> = entries
+        .iter()
+        .filter(|e| e.operation == "library.collection.create")
+        .collect();
+    assert_eq!(created.len(), 2, "the commit and the refusal: {created:?}");
+    assert_eq!(created[0].outcome, Outcome::Succeeded);
+    assert!(created[0].target_ids.contains(&collection));
+    assert_eq!(created[1].error_code.as_deref(), Some("library_not_found"));
+    let text = serde_json::to_string(&created).expect("json");
+    assert!(
+        !text.contains("untitled") && !text.contains("Drawings"),
+        "{text}"
+    );
+}
