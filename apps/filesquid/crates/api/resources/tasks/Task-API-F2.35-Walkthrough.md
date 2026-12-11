@@ -15,7 +15,7 @@ The two dependency fixes were committed by the lane that started the task (commi
 - **Plans** (no "when" in the SRS, per decoupled-execution.md):
   - the API-F2.35 row is narrowed, retitled "Dependency fixes for the wasm32 build of filesquid-api", and set to 2 hours (proposed);
   - the API-F5.1 row takes the `Send` work and the hook's wasm32 check of `filesquid-api`, and grows from 24 to 44 hours (proposed);
-  - in the implementation plan: Task FS-2.5 drops from 216 to 214 hours, Task FS-5.1 rises from 48 to 68 hours, and the MVP total drops from 1,183 to 1,181 hours;
+  - in the implementation plan: Task FS-2.5 drops from 216 to 214 hours, Task FS-5.1 rises from 48 to 68 hours, the MVP total drops from 1,183 to 1,181 hours, and the Summary Timeline rows move by the same amounts (Phase F2 from 786 to 784, Phase F5 from 100 to 120, the latter now the sum of its tasks; Cubic round 1);
   - the MVP-cut note and the gate (Task FS-3.9) list the wasm32 build as an open gap;
   - the checklist carries the new title.
 - **SRS:** [API-S-010](../srs.md) keeps its requirement and gains a "Known gap" note in the style of OCFL-S-018, naming the remaining cause.

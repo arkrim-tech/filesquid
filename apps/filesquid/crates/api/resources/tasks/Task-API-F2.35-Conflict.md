@@ -30,7 +30,7 @@ They fall in `files/handle.rs`, `files/download.rs`, `journal/seal/object.rs`, `
 - its boxed futures are `Pin<Box<dyn Future + Send>>` (`FileFuture`, `NameFuture`, `SealFuture` and others);
 - the axum router requires its state to be `Send + Sync` (`MethodRouter<ApiState>`) and every handler future to be `Send`.
 
-`src/` carries 55 such bounds in 38 files.
+`src/` carries 72 lines with such bounds in 44 files, counted on 2026-12-11 after the merge of `main` at 10d84fd as the non-comment lines that `grep -rnE '\b(Send|Sync)\b' src --include=*.rs` finds in `crates/api` (first counted as "55 bounds in 38 files" by another method).
 
 So the API cannot hold the engine's futures on wasm32 without dropping `Send` on wasm32. Dropping it then breaks axum's `Send` requirement on the router. The build is not a regression to restore: it has not passed since at least Task CL-0.1 ([walkthrough](./Task-CL-0.1-Walkthrough.md#wasm32), October 2026), and the axum and `mio` failure hid the `Send` failure behind it.
 
