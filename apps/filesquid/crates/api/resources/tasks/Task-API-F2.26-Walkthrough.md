@@ -6,7 +6,7 @@ Branch `feat/api-f2.26-streamed-copies`, module `filesquid-api` ([plan row](../p
 
 | SRS ID and title | Covered by |
 |---|---|
-| [API-S-011](../srs.md) View operation, sort keys, storage use, copy, move and ZIP download: a copy of a file version of any size MUST stream through bounded ranged reads and writes and MUST NOT hold the file in memory, on every host, the desktop included | `integration_streamed_copies` (8 tests, an empty file, a retry sent while the copy stages and a copy dropped after its stage among them), `integration_streamed_copy_large` (600 MiB), the scenario outline "A copy of any size streams with bounded memory on a disk-backed staging area" (1, 65 and 600 MiB) and the scenario "A source that changes during a streamed copy fails with nothing left staged" of [`copy_provenance_and_streamed_copies_API-S-011.feature`](../../tests/features/copy_provenance_and_streamed_copies_API-S-011.feature), and `filesquid-desktop`'s `integration_streamed_copy` through the `filesquid://` scheme |
+| [API-S-011](../srs.md) View operation, sort keys, storage use, copy, move and ZIP download: a copy of a file version of any size MUST stream through bounded ranged reads and writes and MUST NOT hold the file in memory, on every host, the desktop included | `integration_streamed_copies` (11 tests, among them an empty file, a retry sent while the copy stages, a copy dropped after its stage, a retry right after a dropped copy, the copy adding no head of its source, and the engine bounds bound to the promised 8 MiB and 64 MiB), `integration_streamed_copy_large` (600 MiB), the scenario outline "A copy of any size streams with bounded memory on a disk-backed staging area" (1, 65 and 600 MiB) and the scenario "A source that changes during a streamed copy fails with nothing left staged" of [`copy_provenance_and_streamed_copies_API-S-011.feature`](../../tests/features/copy_provenance_and_streamed_copies_API-S-011.feature), and `filesquid-desktop`'s `integration_streamed_copy` through the `filesquid://` scheme |
 | [NFR-003](../../../../../../resources/prd.md#nfr-003-bounded-processing-and-migration-endurance) Bounded processing and migration endurance | `a_copy_above_512_mib_keeps_its_memory_bounded` (peak resident memory grows by at most 256 MiB while 600 MiB are copied), `a_copy_above_64_mib_streams_in_bounded_reads_and_writes` (no read above 8 MiB, no write above 64 MiB) |
 | [OCFL-S-026](../../../ocfl/resources/srs.md) Streamed stage of one logical file from a backend | used unchanged through `ChangeModel::stage_file`; the `ocfl` crate is not edited |
 | [API-S-026](../srs.md) FileSquid OCFL application profile: the copy's record cites the content its version holds | `a_copy_record_keeps_what_the_owner_sees_and_is_bound_to_the_new_object`, `a_small_copy_is_streamed_too_and_cites_its_content` |
@@ -15,6 +15,7 @@ Branch `feat/api-f2.26-streamed-copies`, module `filesquid-api` ([plan row](../p
 ## What changed
 
 - **Copy (`src/files/copy.rs`).** `FileService::copy` no longer reads the source into memory. It resolves the storage key of the source's original at its head (`Object::content_key`), stages that content into the new object's staging area with `ChangeModel::stage_file` (ranged reads of at most 8 MiB, at most two passes, multipart parts of at most 64 MiB), and commits it with `commit_staged_original`, the same pair the import uses. `MAX_COPY_BYTES` and its `400 invalid_request` refusal are removed.
+- **Release A review round (2026-12-11).** A per-object stage lock, held from before the stage until the attempt settles or, for a dropped copy, until its spawned cleanup finished, so a retry of the same operation never stages while that cleanup could clear its bytes. The copy no longer reads its source's `head` before and after the stage (a filesystem `head` hashes the whole file); the staged SHA-256 must equal the one the source's record cites, whose size the copy takes. The test fixture fails on an unreadable directory, and the transfer bounds are asserted as 8 MiB and 64 MiB literals with a test binding the engine's constants to them. API-S-011 states the best-effort cleanup. `a_retry_right_after_a_dropped_copy_keeps_its_own_stage` passed before the lock as well (the race depends on timing), so it is a regression test, not a proof of the fix; `a_copy_reads_its_source_only_through_the_stage` failed first (5 large heads, now the stage's own 3).
 - **Write lock.** The stage runs outside the library's write lock. The lock is taken for the commit only; under it the copy rechecks that no earlier run of the same operation committed the copy (it then answers that copy and makes a best-effort clear of its own stage) and that the source's head is still the expected revision (else `409 conflict`).
 - **Failures.** Any failure makes a best-effort clear of the new object's staging area: a failure to clear is logged and the staged bytes may remain, since only an attempt that reuses the same file ID resets that area and a copy with a fresh ID never does. A copy dropped before it settles (a cancelled request, after its source was staged) is cleared by a guard that hands the clearing to a task on the Tokio runtime (CodeRabbit round 1). The spawn is native only; on `wasm32`, where storage backends need not be `Send` (API-S-010), the guard logs and leaves the stage (CodeRabbit round 2). The crate does not build for `wasm32` today, on main as on this branch, because tokio's `net` feature pulls in mio. A copy dropped while the OCFL stage is still streaming its source can leave that stage's unfinished multipart upload in the staging area; removing it needs the `ocfl` crate (an abort when `stage_file`'s upload is dropped, or a sweep of abandoned uploads), so it is reported, not changed here. A stored original that changes between the stage's reads, or between the size read before and after the stage, is `409 conflict` with `source_changed` in the message; one that cannot be read is `409 conflict` with `source_unreadable`. Storage errors are logged, never answered, since they name a storage key.
 - **Record (`src/canonical/copy.rs`).** `copy_record` takes the content's SHA-256 and size (from the stage) and not the bytes.
@@ -53,23 +54,24 @@ test result: FAILED. 1 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out; 
 After the change, `cargo test -p filesquid-api --locked --test integration_streamed_copies --test integration_streamed_copy_large --test unit_canonical --test unit_contract` (the two new binaries in full, then the two changed tests of the others):
 
 ```text
-     Running tests/integration/streamed_copies.rs (<target>/debug/deps/integration_streamed_copies-53ba7e08fad0c7a5)
-
-running 5 tests
-test a_small_copy_is_streamed_too_and_cites_its_content ... ok
-test an_empty_file_is_copied_too ... ok
-test a_retry_while_the_copy_stages_is_refused_and_leaves_its_stage_alone ... ok
+     Running tests/integration/streamed_copies.rs (<target>/debug/deps/integration_streamed_copies-403e3c96a3a24c12)
+running 11 tests
+test a_copy_reads_its_source_only_through_the_stage ... ok
 test a_copy_dropped_after_its_stage_leaves_nothing_staged ... ok
-test a_source_that_changes_while_it_is_read_fails_with_nothing_staged ... ok
+test a_small_copy_is_streamed_too_and_cites_its_content ... ok
 test a_source_that_cannot_be_read_fails_with_nothing_staged ... ok
+test a_retry_while_the_copy_stages_is_refused_and_leaves_its_stage_alone ... ok
+test an_empty_file_is_copied_too ... ok
+test a_retry_right_after_a_dropped_copy_keeps_its_own_stage ... ok
+test the_engine_bounds_are_the_bounds_the_copy_promises ... ok
+test a_source_that_changes_while_it_is_read_fails_with_nothing_staged ... ok
 test another_write_completes_while_a_copy_stages_and_the_stale_copy_is_refused ... ok
 test a_copy_above_64_mib_streams_in_bounded_reads_and_writes ... ok
-
-     Running tests/integration/streamed_copy_large.rs (<target>/debug/deps/integration_streamed_copy_large-6d3f742a6097c336)
-
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.12s
+     Running tests/integration/streamed_copy_large.rs (<target>/debug/deps/integration_streamed_copy_large-91507eb0c6796068)
 running 1 test
 test a_copy_above_512_mib_keeps_its_memory_bounded ... ok
-
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.39s
 test a_copy_record_keeps_what_the_owner_sees_and_is_bound_to_the_new_object ... ok
 test contract_is_openapi_3_1_with_the_crate_api_version ... ok
 ```
@@ -120,7 +122,7 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ## Coverage
 
-The repository sets no numeric coverage threshold for `filesquid-api`; every branch added in `src/files/copy.rs` has a test above: the committed path (0 bytes, 1 MiB, 65 MiB, 600 MiB), the stale source at the commit, the changed source, the unreadable source, and the cleared stage after each failure.
+No coverage report is attached. No ADR in `resources/architecture/` names a coverage tool, none is installed here (`cargo llvm-cov` and `cargo tarpaulin` are absent), and no other walkthrough of this crate carries one. Adding one is a tooling decision for the owner (reported in the hand-back). Branch by branch, every path added in `src/files/copy.rs` has a test above: the committed path (0 bytes, 1 MiB, 9 MiB, 65 MiB, 600 MiB), the stale source at the commit, the changed source, the unreadable source, the retry refused while in flight, the copy dropped after its stage, the retry after a dropped copy, and the cleared stage after each failure.
 
 ## Hook
 

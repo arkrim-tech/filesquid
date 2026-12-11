@@ -39,8 +39,8 @@ use filesquid_ocfl::read::{Object, ReadError};
 use filesquid_ocfl::storage::{StorageBackend, StorageError, StorageKey};
 use filesquid_ocfl::write::VersionReservations;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, OnceLock, PoisonError};
 
 /// Body of `POST /api/v1/files/copies`.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -98,6 +98,8 @@ struct Source {
     record: FileRecord,
     /// The storage key of the original's content in the library's storage root.
     key: StorageKey,
+    /// The SHA-256 and size of that content, as the record's latest import entry cites it.
+    cited: (String, u64),
 }
 
 /// The staged content of one copy: its SHA-256 (lowercase hexadecimal) and size in bytes.
@@ -198,7 +200,7 @@ where
             expected,
             started: self.created(),
         };
-        let guard = StageGuard::new(&library, &root, &object_id);
+        let guard = StageGuard::lock(&library, &request.library_id, &root, &object_id).await;
         let copied = self.stage_and_commit(&library, &model, &attempt).await;
         match &copied {
             Ok(_) => library.remember(&object_id, &root),
@@ -224,7 +226,7 @@ where
         let source = attempt.source;
         let path = crate::canonical::original::original_path_of(attempt.file_id, &source.record)
             .map_err(copy_error)?;
-        let staged = stage_source(model, &path, backend, &source.key).await?;
+        let staged = stage_source(model, &path, (backend, &source.key), &source.cited).await?;
         let _writing = library.writes.lock().await;
         if let CopyTarget::Committed(view) = copy_target(backend, attempt.request).await? {
             clear_staged(model).await;
@@ -345,11 +347,13 @@ async fn read_source<B: StorageBackend>(
             path: original.path.clone(),
         })?;
     let key = object.content_key(file)?;
+    let cited = cited_content(&original.record)?;
     Ok(Source {
         file_id,
         version: head.to_string(),
         record: original.record,
         key,
+        cited,
     })
 }
 
@@ -371,11 +375,26 @@ async fn check_source_head<B: StorageBackend>(
     }
 }
 
+/// The SHA-256 and size of the content `record`'s latest import entry cites: the content of
+/// the original at the head the record belongs to. Pure.
+///
+/// # Errors
+/// `internal` for a record with no import entry.
+fn cited_content(record: &FileRecord) -> Result<(String, u64), FileError> {
+    let entry = record
+        .imports()
+        .last()
+        .ok_or_else(|| FileError::internal("a file record has no import entry"))?;
+    Ok((entry.acquisition.sha256.clone(), entry.acquisition.size))
+}
+
 /// Stage the stored content at `key` of `source` as the logical file `path` of `model`'s
 /// object, after clearing what an earlier attempt left staged, and answer its SHA-256 and
-/// size: the size the content has before and after the stage. The content is read in ranges
-/// of at most 8 MiB, at most twice, and written in multipart parts of at most 64 MiB
-/// (OCFL-S-026). Storage I/O.
+/// size. The content is read only by the stage, in ranges of at most 8 MiB, at most twice,
+/// and written in multipart parts of at most 64 MiB (OCFL-S-026); no `head` of the source is
+/// made, since a filesystem backend hashes the whole file for one. The staged SHA-256 must be
+/// the one the source's record `cited`, so the size is that record's too: a stored original
+/// that changed is refused. Storage I/O.
 ///
 /// # Errors
 /// `conflict` with `source_changed` or `source_unreadable` in its message (see
@@ -383,8 +402,8 @@ async fn check_source_head<B: StorageBackend>(
 async fn stage_source<B, R, S>(
     model: &ChangeModel<'_, B, R, S>,
     path: &str,
-    source: &B,
-    key: &StorageKey,
+    (source, key): (&B, &StorageKey),
+    cited: &(String, u64),
 ) -> Result<StagedContent, FileError>
 where
     B: StorageBackend,
@@ -392,16 +411,14 @@ where
     S: StorageBackend,
 {
     model.reset().await?;
-    let before = source.head(key).await.map_err(source_unreadable)?;
     let sha256 = model
         .stage_file(path, source, key.as_str())
         .await
         .map_err(|err| stage_error(err, key))?;
-    let after = source.head(key).await.map_err(source_unreadable)?;
-    match after == before {
+    match sha256 == cited.0 {
         true => Ok(StagedContent {
             sha256,
-            size: before.size,
+            size: cited.1,
         }),
         false => Err(source_changed()),
     }
@@ -416,6 +433,12 @@ where
 ///
 /// A multipart upload the OCFL module's stage had open when the copy was dropped is the
 /// module's own and is not cleared here.
+///
+/// The guard also holds the object's stage lock ([`lock_stage`]) from before the stage until
+/// the attempt settled or, for a dropped copy, until its cleanup finished. A retry of the same
+/// operation writes the same object, so it waits for that lock and never stages while an
+/// earlier attempt's cleanup could still clear its bytes: the in-flight refusal of the route
+/// ends when the dropped request does, before that cleanup has run.
 struct StageGuard<B, R, S>
 where
     B: StorageBackend + 'static,
@@ -425,6 +448,7 @@ where
     library: Option<Arc<Library<B, R, S>>>,
     root: String,
     object_id: String,
+    held: Option<StageLock>,
 }
 
 impl<B, R, S> StageGuard<B, R, S>
@@ -433,18 +457,29 @@ where
     R: VersionReservations + 'static,
     S: StorageBackend + 'static,
 {
-    /// An armed guard of the staging area of `object_id` at `root` of `library`. Pure.
-    fn new(library: &Arc<Library<B, R, S>>, root: &str, object_id: &str) -> Self {
+    /// An armed guard of the staging area of `object_id` at `root` of `library` (`library_id`),
+    /// once it holds that area's stage lock: it waits while another attempt, or the cleanup
+    /// of a dropped one, holds it.
+    async fn lock(
+        library: &Arc<Library<B, R, S>>,
+        library_id: &str,
+        root: &str,
+        object_id: &str,
+    ) -> Self {
+        let held = lock_stage(library_id, object_id).await;
         Self {
             library: Some(library.clone()),
             root: root.to_string(),
             object_id: object_id.to_string(),
+            held: Some(held),
         }
     }
 
-    /// The attempt settled; nothing is left for the guard to clear. Pure.
+    /// The attempt settled; nothing is left for the guard to clear, and the stage lock is
+    /// released. Pure.
     fn disarm(mut self) {
         self.library = None;
+        self.held = None;
     }
 }
 
@@ -465,16 +500,20 @@ where
             std::mem::take(&mut self.root),
             std::mem::take(&mut self.object_id),
         );
-        spawn_clear(library, root, object_id);
+        spawn_clear(library, (root, object_id), self.held.take());
     }
 }
 
 /// Hand the clearing of the staging area of `object_id` at `root` of `library`, which a
 /// dropped copy left, to a task on the current Tokio runtime; without a runtime the failure is
-/// logged and the stage stays, as [`StageGuard`]'s drop documents. Spawns a task.
+/// logged and the stage stays, as [`StageGuard`]'s drop documents. The task holds the
+/// object's stage lock `held` until the clearing finished. Spawns a task.
 #[cfg(not(target_arch = "wasm32"))]
-fn spawn_clear<B, R, S>(library: Arc<Library<B, R, S>>, root: String, object_id: String)
-where
+fn spawn_clear<B, R, S>(
+    library: Arc<Library<B, R, S>>,
+    (root, object_id): (String, String),
+    held: Option<StageLock>,
+) where
     B: StorageBackend + 'static,
     R: VersionReservations + 'static,
     S: StorageBackend + 'static,
@@ -483,15 +522,45 @@ where
         tracing::warn!("a dropped copy's staging area could not be cleared: no runtime");
         return;
     };
-    runtime.spawn(async move { clear_abandoned(&library, &root, &object_id).await });
+    runtime.spawn(async move {
+        clear_abandoned(&library, &root, &object_id).await;
+        drop(held);
+    });
 }
 
 /// On `wasm32` the storage backends need not be `Send` (API-S-010), so a dropped copy's
 /// staging area is not cleared from a task: the stage stays, and the warning is logged
 /// (best-effort, as [`FileService::copy`] documents). Pure but for the log.
 #[cfg(target_arch = "wasm32")]
-fn spawn_clear<B, R, S>(_library: Arc<Library<B, R, S>>, _root: String, _object_id: String) {
+fn spawn_clear<B, R, S>(
+    _library: Arc<Library<B, R, S>>,
+    _place: (String, String),
+    _held: Option<StageLock>,
+) {
     tracing::warn!("a dropped copy's staging area is not cleared on this target");
+}
+
+/// One held stage lock of [`lock_stage`].
+type StageLock = tokio::sync::OwnedMutexGuard<()>;
+
+/// The stage locks of the objects copies write, by library and object ID.
+type StageLocks = std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>;
+
+/// This process's stage locks ([`lock_stage`]).
+static STAGE_LOCKS: OnceLock<StageLocks> = OnceLock::new();
+
+/// Wait for and hold the stage lock of the object `object_id` of `library_id`. Locks no
+/// attempt holds are dropped from the table first, so it holds one entry per object being
+/// copied or cleaned up.
+async fn lock_stage(library_id: &str, object_id: &str) -> StageLock {
+    let lock = {
+        let table = STAGE_LOCKS.get_or_init(StageLocks::default);
+        let mut table = table.lock().unwrap_or_else(PoisonError::into_inner);
+        table.retain(|_, lock| Arc::strong_count(lock) > 1);
+        let key = format!("{library_id}\n{object_id}");
+        table.entry(key).or_default().clone()
+    };
+    lock.lock_owned().await
 }
 
 /// Clear the staging area of `object_id` at `root` of `library`, which a dropped copy left;

@@ -27,12 +27,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// One mebibyte.
 pub const MIB: u64 = 1024 * 1024;
 
-/// The largest ranged read the streamed stage makes: 8 MiB (`MAX_CHUNK_BYTES`).
-pub const MAX_READ: u64 = filesquid_ocfl::storage::MAX_CHUNK_BYTES;
+/// The largest ranged read a copy may make: 8 MiB, the bound API-S-011 and OCFL-S-026 state.
+/// Written out rather than taken from the engine's `MAX_CHUNK_BYTES`, so a larger engine
+/// bound fails the tests instead of widening them.
+pub const MAX_READ: u64 = 8 * MIB;
 
-/// The largest single write the streamed stage makes: one multipart part of 64 MiB
-/// (`MAX_PART_BYTES`).
-pub const MAX_WRITE: u64 = filesquid_ocfl::storage::MAX_PART_BYTES;
+/// The largest single write a copy may make: one multipart part of 64 MiB, the bound API-S-011
+/// and OCFL-S-026 state, written out for the same reason (`MAX_PART_BYTES`).
+pub const MAX_WRITE: u64 = 64 * MIB;
 
 /// The key of a source file in its own folder.
 const SOURCE_KEY: &str = "source.bin";
@@ -201,7 +203,9 @@ pub async fn stored(rig: &FilesRig, file_id: &str) -> Stored {
     }
 }
 
-/// Every regular file under `dir`, by a bounded walk; none when `dir` does not exist.
+/// Every regular file under `dir`, by a bounded walk; none when `dir` does not exist. A
+/// directory or entry that cannot be read fails the test, so an unreadable staging area is
+/// never taken for an empty one.
 pub fn files_under(dir: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     let mut pending = vec![dir.to_path_buf()];
@@ -209,12 +213,17 @@ pub fn files_under(dir: &Path) -> Vec<PathBuf> {
         let Some(next) = pending.pop() else {
             return found;
         };
-        let Ok(entries) = std::fs::read_dir(&next) else {
-            continue;
+        let entries = match std::fs::read_dir(&next) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => panic!("{next:?} cannot be read: {err}"),
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            match path.is_dir() {
+        for entry in entries {
+            let path = entry.expect("a readable entry").path();
+            let kind = std::fs::symlink_metadata(&path)
+                .expect("its metadata")
+                .file_type();
+            match kind.is_dir() {
                 true => pending.push(path),
                 false => found.push(path),
             }

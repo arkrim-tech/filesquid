@@ -134,6 +134,7 @@ pub struct CountedFs {
     reads: AtomicU64,
     content_reads: AtomicU64,
     content_heads: AtomicU64,
+    large_heads: AtomicU64,
     largest_read: AtomicU64,
     chunk_reads: AtomicU64,
     largest_write: AtomicU64,
@@ -149,6 +150,7 @@ impl CountedFs {
             reads: AtomicU64::new(0),
             content_reads: AtomicU64::new(0),
             content_heads: AtomicU64::new(0),
+            large_heads: AtomicU64::new(0),
             largest_read: AtomicU64::new(0),
             chunk_reads: AtomicU64::new(0),
             largest_write: AtomicU64::new(0),
@@ -160,6 +162,12 @@ impl CountedFs {
     /// The most bytes one ranged read answered so far.
     pub fn largest_read(&self) -> u64 {
         self.largest_read.load(Ordering::SeqCst)
+    }
+
+    /// The `head` calls so far on objects of at least 1 MiB. On the filesystem backend each
+    /// one hashes the whole object, so it reads the file once more.
+    pub fn large_heads(&self) -> u64 {
+        self.large_heads.load(Ordering::SeqCst)
     }
 
     /// The ranged reads so far that answered at least 1 MiB: chunks of a large file.
@@ -263,7 +271,11 @@ impl StorageBackend for CountedFs {
         }
         self.read();
         tokio::task::yield_now().await;
-        self.inner.head(key).await
+        let meta = self.inner.head(key).await;
+        if meta.as_ref().is_ok_and(|meta| meta.size >= 1024 * 1024) {
+            self.large_heads.fetch_add(1, Ordering::SeqCst);
+        }
+        meta
     }
 
     async fn exists(&self, key: &StorageKey) -> Result<bool, StorageError> {

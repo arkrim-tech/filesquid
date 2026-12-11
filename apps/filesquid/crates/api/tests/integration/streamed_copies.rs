@@ -326,3 +326,110 @@ async fn a_copy_dropped_after_its_stage_leaves_nothing_staged() {
     );
     assert_eq!(object_count(&rig), objects, "no object was committed");
 }
+
+/// The `head` calls the OCFL module's streamed stage makes of its source itself
+/// (OCFL-S-026): the copy adds none of its own.
+const STAGE_HEADS: u64 = 3;
+
+#[tokio::test]
+async fn a_copy_reads_its_source_only_through_the_stage() {
+    let rig = FilesRig::new().await;
+    let source = import_source(&rig, "film.mov", TWO_READS, Fill::Pattern).await;
+    let heads = rig.root.large_heads();
+    let answer = copy(&rig, &source.file_id).await;
+    assert_eq!(answer.status, StatusCode::OK, "{:?}", answer.json());
+    assert_eq!(
+        rig.root.large_heads() - heads,
+        STAGE_HEADS,
+        "the copy adds no head of the source, which hashes it whole on the filesystem backend"
+    );
+    let copy_id = answer.result()["file_id"].as_str().expect("id").to_string();
+    assert_eq!(stored(&rig, &copy_id).await.sha256, source.sha256);
+}
+
+/// How often [`a_retry_right_after_a_dropped_copy_keeps_its_own_stage`] repeats the race.
+const RETRY_RACES: usize = 3;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_retry_right_after_a_dropped_copy_keeps_its_own_stage() {
+    let rig = Arc::new(FilesRig::new().await);
+    let source = import_source(&rig, "film.mov", TWO_READS, Fill::Pattern).await;
+    for race in 0..RETRY_RACES {
+        let reserved = format!("7a1b2c3d-4e5f-4a6b-8c7d-{race:012x}");
+        drop_after_stage(&rig, &source.file_id, &reserved).await;
+        let request = reserved_copy(&source.file_id, &reserved);
+        let retried = rig.service.copy(request, "owner", "v1").await;
+        let retried = retried.expect("the retry commits its own copy");
+        assert_eq!(retried.view.file_id, reserved, "the reserved file");
+        assert_eq!(stored(&rig, &reserved).await.sha256, source.sha256);
+        assert_eq!(
+            wait_until_unstaged(&rig).await,
+            Vec::<std::path::PathBuf>::new()
+        );
+    }
+}
+
+/// A copy of `file_id` into the reserved file `reserved`, as the route builds it. Pure.
+fn reserved_copy(file_id: &str, reserved: &str) -> filesquid_api::files::copy::CopyRequest {
+    filesquid_api::files::copy::CopyRequest {
+        library_id: LIBRARY.to_string(),
+        file_id: file_id.to_string(),
+        message: None,
+        collection_id: None,
+        folder: None,
+        reserved_file_id: Some(reserved.to_string()),
+    }
+}
+
+/// Start a copy of `file_id` into `reserved` through the service and drop it right after its
+/// stage, before its commit.
+async fn drop_after_stage(rig: &Arc<FilesRig>, file_id: &str, reserved: &str) {
+    let root = rig.root.clone();
+    let chunks = root.chunk_reads();
+    let (staged, staged_seen) = mpsc::channel::<()>();
+    let (dropped, dropped_seen) = mpsc::channel::<()>();
+    let hand_over = Mutex::new((staged, dropped_seen));
+    let (fired, mark) = (AtomicBool::new(false), AtomicU64::new(u64::MAX));
+    // Two passes of two chunks each; the first root read after the last chunk follows the stage.
+    rig.root.on_read(Box::new(move || {
+        let last_chunk = root.chunk_reads() >= chunks + 4;
+        if last_chunk && mark.load(Ordering::SeqCst) == u64::MAX {
+            mark.store(root.reads(), Ordering::SeqCst);
+        }
+        let after_stage = last_chunk && root.reads() > mark.load(Ordering::SeqCst);
+        if after_stage && !fired.swap(true, Ordering::SeqCst) {
+            let (staged, dropped_seen) = &*hand_over.lock().expect("hand-over");
+            staged.send(()).expect("the test waits for the stage");
+            dropped_seen
+                .recv_timeout(HAND_OVER)
+                .expect("the test drops the copy");
+        }
+    }));
+    let copying = {
+        let (rig, request) = (rig.clone(), reserved_copy(file_id, reserved));
+        tokio::spawn(async move { rig.service.copy(request, "owner", "v1").await })
+    };
+    let waiting = tokio::task::spawn_blocking(move || staged_seen.recv_timeout(HAND_OVER));
+    waiting
+        .await
+        .expect("joined")
+        .expect("the copy staged its source");
+    copying.abort();
+    dropped.send(()).expect("the copy waits to be dropped");
+    assert!(copying.await.expect_err("dropped").is_cancelled());
+    rig.root.on_read(Box::new(|| {}));
+}
+
+#[test]
+fn the_engine_bounds_are_the_bounds_the_copy_promises() {
+    assert_eq!(
+        filesquid_ocfl::storage::MAX_CHUNK_BYTES,
+        MAX_READ,
+        "8 MiB reads"
+    );
+    assert_eq!(
+        filesquid_ocfl::storage::MAX_PART_BYTES,
+        MAX_WRITE,
+        "64 MiB parts"
+    );
+}
