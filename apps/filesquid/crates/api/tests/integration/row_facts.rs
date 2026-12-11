@@ -513,7 +513,7 @@ async fn a_view_keeps_a_member_with_no_home_collection_that_its_library_lets_the
 }
 
 #[tokio::test]
-async fn a_file_object_with_two_declarations_fails_the_view_instead_of_being_hidden() {
+async fn a_file_object_with_two_declarations_is_left_out_and_the_view_says_incomplete() {
     let (rig, drive) = rig().await;
     in_collection(&rig, &drive, "kept.jpg", b"1234").await;
     let broken = "0c0c0c0c-1111-4222-8333-444455556666";
@@ -525,11 +525,17 @@ async fn a_file_object_with_two_declarations_fails_the_view_instead_of_being_hid
     }
     drive.file_in_collection(broken);
     let answer = view(&rig, &drive.collection_node(), "").await;
+    assert_eq!(answer.status, StatusCode::OK, "{:?}", answer.json());
+    let page = answer.json();
     assert_eq!(
-        answer.status,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "{:?}",
-        answer.json()
+        page["complete"], false,
+        "API-S-011: the view says so: {page}"
+    );
+    let listed = rows(&answer);
+    row(&listed, "kept.jpg");
+    assert!(
+        listed.iter().all(|r| r["file_id"] != broken),
+        "the malformed object is left out of the view: {page}"
     );
 }
 

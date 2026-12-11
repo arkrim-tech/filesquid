@@ -3,8 +3,9 @@
 //! from its own object `files/<file-id>` and its metadata record, and the bytes the history of
 //! a set of files keeps.
 //!
-//! A file the catalog lists whose object or record cannot be found is left out and reported,
-//! so the view says it is incomplete instead of failing whole; any other storage failure
+//! A file the catalog lists whose object or record cannot be read (nothing stored at its
+//! object root, a malformed object or record) is left out and reported, so the view says it
+//! is incomplete instead of failing whole (API-S-011); a failure of the storage backend itself
 //! fails the request.
 
 use super::drive::FileFacts;
@@ -55,7 +56,7 @@ pub struct CollectionHistorySizeView {
 pub struct FactsAnswer {
     /// The facts, in the order asked.
     pub facts: Vec<FileFacts>,
-    /// False when a file's object or record could not be found.
+    /// False when a file's object or record could not be read.
     pub complete: bool,
 }
 
@@ -68,7 +69,7 @@ where
     /// What each of `files` of `library_id` is at its head.
     ///
     /// # Errors
-    /// `not_found` for an unknown library; a storage failure other than a missing file.
+    /// `not_found` for an unknown library; a failure of the storage backend.
     pub async fn file_facts(
         &self,
         library_id: &str,
@@ -84,7 +85,7 @@ where
             match head_facts(&library, backend, &file_id).await {
                 Ok(Some(facts)) => answer.facts.push(facts),
                 Ok(None) => answer.complete = false,
-                Err(err) if err.code() == ErrorCode::NotFound => answer.complete = false,
+                Err(err) if left_out(&err) => answer.complete = false,
                 Err(err) => return Err(err),
             }
         }
@@ -140,30 +141,25 @@ where
     }
 }
 
-/// The OCFL validation code of an object root that holds no object declaration.
-const NO_OBJECT_DECLARATION: &str = "E003";
+/// True when `err` says a file's object or record cannot be read: it is missing or malformed.
+/// The file is then left out of a view, which says it is incomplete (API-S-011). Pure.
+fn left_out(err: &FileError) -> bool {
+    matches!(err.code(), ErrorCode::NotFound | ErrorCode::Internal)
+}
 
-/// True when `err` says the storage root holds no object at an object's root (nothing is
-/// there, or what is there declares no OCFL object): the catalog lists a file whose object
-/// cannot be read. Pure.
-fn object_missing(err: &ReadError) -> bool {
+/// True when `err` says the object at an object root cannot be read: nothing is stored there,
+/// or what is stored breaks an OCFL rule. A failure of the storage backend or its guard is not
+/// one, and fails the read. Pure.
+fn object_unreadable(err: &ReadError) -> bool {
     match err {
         ReadError::Storage(StorageError::NotFound { .. }) => true,
-        ReadError::Format(format) => format.code() == Some(NO_OBJECT_DECLARATION),
-        _ => false,
+        ReadError::Storage(_) | ReadError::Guard(_) => false,
+        _ => true,
     }
 }
 
-/// True when the storage root holds no key at all under the object root `root`: the object
-/// is missing, not malformed. A root that holds anything (two declarations, an inventory
-/// without a declaration) is a broken object, which fails the read rather than being hidden.
-async fn root_is_empty<B: StorageBackend>(backend: &B, root: &str) -> Result<bool, FileError> {
-    let page = backend.list(&format!("{root}/"), None, 1).await?;
-    Ok(page.keys.is_empty())
-}
-
-/// What `file_id` is at its head, or `None` when nothing is stored at its object root or its
-/// object holds no record.
+/// What `file_id` is at its head, or `None` when the object at its object root cannot be read
+/// or holds no record.
 async fn head_facts<B: StorageBackend, R, S>(
     library: &super::service::Library<B, R, S>,
     backend: &B,
@@ -172,9 +168,7 @@ async fn head_facts<B: StorageBackend, R, S>(
     let root = file_object_root(file_id).map_err(|_| FileError::not_found())?;
     let object = match Object::open(backend, &root).await {
         Ok(object) => object,
-        Err(err) if object_missing(&err) && root_is_empty(backend, &root).await? => {
-            return Ok(None);
-        }
+        Err(err) if object_unreadable(&err) => return Ok(None),
         Err(err) => return Err(err.into()),
     };
     let head = object.head().clone();
@@ -208,4 +202,34 @@ async fn head_facts<B: StorageBackend, R, S>(
             .map(|statement| (statement.curie(), statement.value.clone()))
             .collect(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    //! The rule that decides which read failures leave a file out of a view (API-S-011).
+
+    use super::*;
+
+    /// A missing or malformed object is left out; a failing backend is not.
+    #[test]
+    fn a_missing_or_malformed_object_is_unreadable_and_a_failing_backend_is_not() {
+        let missing = ReadError::Storage(StorageError::NotFound { key: "k".into() });
+        let unpublished = ReadError::VersionNotFound {
+            version: "v9".into(),
+        };
+        let down = ReadError::Storage(StorageError::Backend {
+            reason: "down".into(),
+        });
+        assert!(object_unreadable(&missing));
+        assert!(object_unreadable(&unpublished));
+        assert!(!object_unreadable(&down));
+    }
+
+    /// A record that cannot be found or parsed is left out; an unavailable store fails.
+    #[test]
+    fn an_unavailable_store_fails_the_view_and_an_unreadable_record_does_not() {
+        assert!(left_out(&FileError::not_found()));
+        assert!(left_out(&FileError::internal("bad record")));
+        assert!(!left_out(&FileError::unavailable("store down")));
+    }
 }
