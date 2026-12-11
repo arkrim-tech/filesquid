@@ -29,6 +29,8 @@ Owner decision, 2026-12-11, verbatim: "change Cubic to Required before merge Yes
 
 Owner decision, 2026-12-11. The orchestrator asked, verbatim: "how should a clean head be proven? One option is to add a third form to the Cubic section: the "cubic · AI code reviewer" check run on the head SHA completed with success and its summary reads "0 issues found". That summary is tied to the commit, unlike a bare completed check." The owner answered, verbatim: "yes proceed". The "Reviewed the head commit" entry of the Cubic section below holds that form.
 
+Owner decision, 2026-12-11. The orchestrator recommended, verbatim: "count such a head as reviewed when Cubic's check run says it only merges another branch, the previous head was proven clean, and the merge carries nothing beyond conflict resolution." The owner answered, verbatim: "Implement your recommendations for each". "Such a head" is a head commit that only merges the base branch into the pull request branch. The "Reviewed the head commit" entry of the Cubic section below holds the three conditions.
+
 Reviewers' product names may appear in this file, in pull request text and in thread replies. The role files' ban on model and tool names covers coding tools and models, not reviewers.
 
 ## What reviewers are asked to look for
@@ -50,7 +52,7 @@ Each reviewer's section answers the same questions, so the loop can refer to the
 ## Cubic
 
 - **Account:** `cubic-dev-ai[bot]`, a GitHub App.
-- **Starts:** automatically, on every pull request when it is opened and on every push to it ("Review incremental commits" is on; owner). Draft pull requests and pull requests opened by bots are not reviewed. A missing automatic review is a fault to report to the owner.
+- **Starts:** automatically, on every pull request when it is opened and on every push to it ("Review incremental commits" is on; owner). Draft pull requests and pull requests opened by bots are not reviewed. A missing automatic review is a fault to report to the owner. Observed 2026-12-11 on #200: Cubic does not review a commit that only merges another branch; its check run completes and says so.
 - **Reviewed the head commit:** a `cubic-dev-ai[bot]` review whose `commit_id` equals the head SHA, and whose body is a summary. Three forms were observed:
   - "N issues found across M files" (2026-12-10, #182);
   - "All reported issues were addressed across M files (changes from recent commits)" (2026-10-31, #166);
@@ -63,6 +65,13 @@ Each reviewer's section answers the same questions, so the loop can refer to the
   - its `output.summary` states that the review completed with 0 issues found. Observed 2026-12-11 on #197, head `4d9e923`: "AI review completed with 1 review. 0 issues found across 1 file (changes from recent commits)."
 
   Read it with `gh api repos/<owner>/<repo>/commits/<sha>/check-runs`, fields `head_sha`, `conclusion` and `output.summary`. A completed check run does not count by itself: the summary text is what counts. A check run whose summary reports issues, or that has no such summary, does not count.
+
+  A head commit that only merges the base branch into the pull request branch also counts as reviewed (owner decision, 2026-12-11, above) when all three of these hold:
+  - the check run "cubic · AI code reviewer" whose `head_sha` is that head has `conclusion` `success`, and its `output.summary` states that the commit only merges another branch and that no AI review ran. Observed 2026-12-11 on #200, head `d7388ee`: "This commit only merges another branch into the PR branch, so cubic completed this check without running an AI review. cubic will review your next non-merge commit.";
+  - the head's first parent, which is the previous head, was itself proven reviewed with no open finding by one of the other forms of this entry;
+  - the merge commit carries nothing beyond conflict resolution. Check with `git show --cc <sha>`. A merge commit that carries other changes needs a normal commit on top, which Cubic then reviews.
+
+  Do not post a review request for such a head.
 - **Request a review:** comment one of these on the pull request, as Cubic's [interactive comments](https://docs.cubic.dev/ai-review/interactive-comments.md) page documents. Cubic answers "I have started the AI code review" (observed).
   - `@cubic-dev-ai incremental review` (changes since the last review);
   - `@cubic-dev-ai review this PR` (full review).

@@ -24,7 +24,15 @@ A second owner decision of 2026-12-11 is recorded in [pr-reviewers.md](../../.ag
 - The "Reviewed the head commit" entry of the Cubic section keeps its rule and gains one alternative: the check run on the head SHA completed with success and its summary states 0 issues found. A completed check run still does not count by itself.
 - Three observations of 2026-12-11 are added and marked as observed: a third summary form, the rewritten body of an earlier review, and the answer to an incremental request when the head has nothing new.
 
-The table, "Starts", "Limits" and the other reviewers' sections are unchanged. [pr-review-loop.md](../../.agents/rules/pr-review-loop.md) needed no change for this: its sentence that a completed check run never counts by itself still holds.
+## Merge-only heads decision
+
+A third owner decision of 2026-12-11 is recorded in the same file, at the owner's request. On pull request 200 the reviewer did not review a head that only merged `main`; its check run said so.
+
+- The decision, with the orchestrator's recommendation and the owner's answer verbatim, sits with the other dated decisions.
+- The "Reviewed the head commit" entry gains a third way. A head that only merges the base branch counts as reviewed when the check run's summary says the commit only merges another branch and no review ran, the previous head was proven reviewed with no open finding, and the merge carries nothing beyond conflict resolution (`git show --cc <sha>`). No review request is posted for such a head.
+- "Starts" gains one observation: the reviewer does not review a merge-only commit.
+
+The table, "Limits" and the other reviewers' sections are unchanged. [pr-review-loop.md](../../.agents/rules/pr-review-loop.md) needed no change for this: its sentence that a completed check run never counts by itself still holds.
 
 ## Validation
 
