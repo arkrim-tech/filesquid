@@ -59,7 +59,7 @@ The owner also approved the recommendations of the orchestrator hand-over of 202
 - **Narrowed:** API-F2.32 is the create-collection route alone (2 hours). Tasks FS-2.4 (51 hours), FS-2.5 (216 hours with API-F2.35) and FS-2.8 (79 hours) lost the rows that moved to Task FS-2.10. Task FS-3.9 no longer depends on Task FS-3.4, and its claims are narrowed in its Description.
 - **Moved to Release A:** Task FS-3.4 (the performance gate) and the module rows API-F2.22, API-F2.23, API-F2.24, API-F2.25, API-F2.26, API-F2.27, API-F2.31, API-F2.33, UI-F2.17, UI-F2.20 and UI-F2.22. Each row's Status says so. The module plans' phase headings keep the earlier task numbers, because the checklist links to them.
 - **Sequenced after Release B:** Tasks 5.3 and 5.4 now depend on Task FS-3.11. Task FS-4.2 depends on Tasks FS-4.3 and FS-3.11.
-- **Checklist:** the sections are now MVP, ReleaseA, ReleaseB, Backup and Release1, and the tasks are renumbered. The MVP progress block was regenerated: 93%, about 1096 of 1180 hours.
+- **Checklist:** the sections are now MVP, ReleaseA, ReleaseB, Backup and Release1, and the tasks are renumbered. The MVP progress block was regenerated: 93%, about 1096 of 1183 hours.
 
 No box was ticked. Tasks FS-2.4 and FS-2.8 now have every module row ticked and stay open for the orchestrator or the owner to close.
 
@@ -148,3 +148,7 @@ pass=20 fail=0
 ```
 
 DE-F3.5 carries a Status note and stays open.
+
+### Plan row for the second flaky test
+
+Owner decision, 2026-12-10, verbatim: "add a plan row for the second flaky test". DE-F3.6 "Fix the flaky event resync scenario" is added to the desktop plan under global Task FS-3.1, with a proposed estimate of 3 hours. Task FS-3.1 becomes 34 hours, phase F3 87 hours and the MVP about 1,183 hours. Its place in the MVP and its estimate are the agent's proposals. `bash scripts/verify_docs.sh` passed after the change. The first commit attempt of this row failed in the hook on that same scenario, its second failure in five full runs; the hook runs the full scope for every commit on this branch because the branch removes `.coderabbit.yaml`.
