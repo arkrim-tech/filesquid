@@ -1,0 +1,30 @@
+apps/filesquid/crates/metadata/resources/plan.md
+  s_bf3253341e010c::t_d47bf139271fef 110
+apps/filesquid/crates/metadata/resources/srs.md
+  s_bf3253341e010c::t_d47bf139271fef 26
+resources/architecture/042-aggregate-objects-and-parent-links.md
+  s_bf3253341e010c::t_d47bf139271fef 30-33,62,64-65,115
+apps/filesquid/crates/api/resources/plan.md
+  s_bf3253341e010c::t_d47bf139271fef 639,654-655
+resources/tasks/Task-docs-filesquid-network-Walkthrough.md
+  s_bf3253341e010c::t_d47bf139271fef 60,65,86-87,90
+  s_bf3253341e010c::t_ad382675973177 136,139
+apps/filesquid/crates/api/resources/srs.md
+  s_bf3253341e010c::t_d47bf139271fef 50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0902f2256e77b81c670fbd2d94f520322ecca35c",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
