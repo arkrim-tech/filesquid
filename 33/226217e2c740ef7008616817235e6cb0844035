@@ -1,0 +1,61 @@
+resources/srs.md
+  s_bf3253341e010c::t_b5c1c02e43054d 134-135,1014
+apps/filesquid/crates/metadata/resources/srs.md
+  s_bf3253341e010c::t_f9ea861065fc3f 19,26
+resources/architecture/041-owner-folder-libraries-and-home-collections.md
+  s_bf3253341e010c::t_b5c1c02e43054d 13
+resources/implementation-plan.md
+  s_bf3253341e010c::t_3ae572f6f178a5 412-413,417,422,1302
+resources/architecture/010-ocfl-1-1-dual-profile.md
+  s_bf3253341e010c::t_b5c1c02e43054d 17
+resources/prd.md
+  s_bf3253341e010c::t_b5c1c02e43054d 25,872,905,1177,1311,1411
+apps/filesquid/crates/desktop/resources/plan.md
+  s_bf3253341e010c::t_3ae572f6f178a5 217,227,518
+apps/filesquid/crates/metadata/resources/plan.md
+  s_bf3253341e010c::t_3ae572f6f178a5 110-111,120
+resources/ocfl-principles.md
+  s_bf3253341e010c::t_b5c1c02e43054d 21,31,40,50
+resources/assets/mvp-progress.svg
+  s_bf3253341e010c::t_3ae572f6f178a5 35,43-95
+resources/implementation-plan-checklist.md
+  s_bf3253341e010c::t_3ae572f6f178a5 6,13,21-22,24-26,187
+apps/filesquid/crates/api/resources/plan.md
+  s_bf3253341e010c::t_3ae572f6f178a5 449-450,452,520,637,639,641,646,655
+apps/filesquid/crates/desktop/resources/srs.md
+  s_bf3253341e010c::t_cae2fcee19199b 20-21
+resources/architecture/040-prov-o-history.md
+  s_bf3253341e010c::t_b5c1c02e43054d 13-14
+resources/product-vision.md
+  s_bf3253341e010c::t_b5c1c02e43054d 437
+resources/architecture/README.md
+  s_bf3253341e010c::t_b5c1c02e43054d 49-50
+  s_bf3253341e010c::t_dcc4a340f5797a 48
+resources/architecture/042-aggregate-objects-and-parent-links.md
+  s_bf3253341e010c::t_f9ea861065fc3f 30,50,55-57,61,63-64,101,115-117
+apps/filesquid/ui/resources/plan.md
+  s_bf3253341e010c::t_15322cc0fd100d 257-258
+  s_bf3253341e010c::t_3ae572f6f178a5 244,333,335-337,340
+resources/architecture.md
+  s_bf3253341e010c::t_b5c1c02e43054d 43,738,740,746
+apps/filesquid/crates/api/resources/srs.md
+  s_bf3253341e010c::t_f9ea861065fc3f 13,22,30,36,39,50
+resources/tasks/Task-docs-filesquid-network-Walkthrough.md
+  s_bf3253341e010c::t_15322cc0fd100d 58,65,81-97,100-101,104-108,117,120,127-128,130-135,138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "33226217e2c740ef7008616817235e6cb0844035",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
