@@ -43,7 +43,7 @@ OK: every vision ID is allocated
 ✅ PRD allocation passed.
 OK: every requirement is accounted for in a plan task
 ✅ Plan traceability passed.
-checked 359 Markdown files: 0 broken link(s)
+checked 361 Markdown files: 0 broken link(s)
 ✅ Relative links and anchors passed.
 checked 187 documents: 0 link(s) cross the FileSquid/ImageSquid boundary
 ✅ FileSquid and ImageSquid document boundary passed.

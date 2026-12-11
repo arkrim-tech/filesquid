@@ -1,5 +1,7 @@
 # Walkthrough: aggregate objects and parent links, recorded and added to the MVP plan
 
+Note 2026-12-11: after this walkthrough was written, `main` gained its own row named UI-F2.23 and renumbered the releases. The row called UI-F2.23 below is now UI-F2.24, "Release A" is Release 0.4.0, and the hours moved ([walkthrough](./Task-docs-release-renumbering-Walkthrough.md)). The text below keeps the wording of its day.
+
 Branch: `docs/filesquid-network`. Documentation only; no code, contract or test changed. TDD-ENFORCE: Not applicable - documentation update.
 
 ## Owner decision (2026-12-11, verbatim)

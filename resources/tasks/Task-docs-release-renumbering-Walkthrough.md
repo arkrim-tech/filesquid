@@ -23,7 +23,9 @@ The numbers 0.4.0, 0.5.0 and 0.6.0 were given to the owner as an example. They a
 
 ## What changed
 
-- **Merge.** `origin/main` (`eb851e9`) was merged into the branch by its own merge commit. Both sides' rows, ticks and decisions are kept. `resources/filesquid-orchestrator-status.md` stays deleted, as the branch left it. Phase F2 is 874 hours (786, plus 90 on the branch, minus 2 on `main`), the MVP about 1,269 and phases F0 to F3 about 1,405.
+- **Merges.** `origin/main` was merged into the branch twice, each time by its own merge commit: at `eb851e9`, and at `d3aa253` after pull requests 209, 210 and 211 merged. Both sides' rows, ticks and decisions are kept. `resources/filesquid-orchestrator-status.md` stays deleted, as the branch left it. Phase F2 is 878 hours (786, plus 90 on the branch, plus 2 net on `main`), Task FS-2.10 is 93, the MVP about 1,269, phases F0 to F3 about 1,409 and the total about 3,097.
+- **Task ID collision.** Both sides added a row named UI-F2.23 on 2026-12-11. The row merged on `main` (preview style assertions, Task FS-2.10) keeps the ID. This branch's row (the deletion warning on the built remove control, Task FS-2.12) is now **UI-F2.24** in the UI plan, the implementation plan and the checklist. [Task-docs-filesquid-network-Walkthrough.md](./Task-docs-filesquid-network-Walkthrough.md) was written before the rename and has a note at its top.
+- **Quoted decisions.** Two owner decisions of 2026-12-11 that `main` quotes say "a Release 0.2.0 row" (UI-F2.23 and IS-F0.2). The quotes are unchanged, with a note beside each that this is Release 0.4.0 since the renumbering.
 - **Renumbering.** Every "Release 0.2.0", "Release 0.3.0" and "Release 0.4.0" that came from `main` moved two numbers later. Every one that came from this branch names an archive network release and is unchanged.
 - **Decision recorded** in the release sequence of the [implementation plan](../implementation-plan.md#release-sequence-assumptions-do-not-reorder), in [C-025](../product-vision.md#release-sequence), in a note on [C-070](../product-vision-archivesnetworkxyz.md#owner-decisions) and in `AGENTS.md` section 12.
 - **Order sentences.** The plan's session procedure, phase order, phase F3 and phase F4 introductions, the checklist's section introductions and ADR 029 Decision 7 now put phases AN1 and AN2 between the MVP and phase F4.
@@ -34,22 +36,23 @@ The numbers 0.4.0, 0.5.0 and 0.6.0 were given to the owner as an example. They a
 
 | File | Lines | Treatment |
 |---|---|---|
-| `resources/implementation-plan.md` | 54 | Renumbered; decision recorded; order sentences amended |
+| `resources/implementation-plan.md` | 55 | Renumbered; decision recorded; order sentences amended |
 | `resources/prd.md` | 18 | Renumbered; the archive rows of the release table keep 0.2.0 and 0.3.0 |
 | `resources/implementation-plan-checklist.md` | 17 | Section headings and task labels renumbered; ArchiveNetwork section unchanged |
 | `apps/filesquid/crates/api/resources/plan.md` | 12 | Renumbered |
 | `resources/architecture.md` | 10 | Renumbered |
 | `resources/product-vision-archivesnetworkxyz.md` | 9 | Unchanged (archive releases); note added to C-070 |
-| `apps/filesquid/ui/resources/plan.md` | 6 | Renumbered; two "Release A" mentions written by this branch now say Release 0.4.0 |
+| `apps/filesquid/ui/resources/plan.md` | 8 | Renumbered; two "Release A" mentions written by this branch now say Release 0.4.0 |
 | `resources/product-vision.md`, `resources/srs.md` | 4 each | Renumbered; the numbering sentence names the two archive releases |
 | ADRs 029 and 035 | 4 each | Renumbered; ADR 029 Decision 7 amended |
 | `resources/architecture/README.md` | 3 | Renumbered |
 | ADRs 020 and 030, `apps/filesquid/crates/desktop/resources/plan.md`, `AGENTS.md` | 2 each | Renumbered |
 | ADRs 032, 040 and 043, the `c2pa` and `ocfl` module plans | 1 each | Renumbered, except ADR 043 and ADR 032, which name Release 0.2.0 as the archive node |
 | `apps/filesquid/crates/desktop/tests/e2e/specs/content-handles.e2e.mjs` | 1 | A comment: Release 0.3.0 became Release 0.5.0 |
+| `apps/imagesquid/resources/plan.md` | 5 | Renumbered (the IS-F0.2 row that `main` added) |
 | `.agents/kb/semantic-versioning.md` | 1 | Unchanged: "Release 0.2.0" is an example of the naming form |
 | `.agents/rules/pr-review-loop.md` | 5 | **Not changed.** Only the owner edits its "Current milestone" section, so its second table still shows the earlier numbers until the owner updates it |
-| `Task-docs-semantic-versioning-releases-Walkthrough.md`, `Task-API-F2.27-Walkthrough.md`, `Task-FS-2.4-Walkthrough.md`, `Task-FS-2.5-Walkthrough.md` | 5, 1, 1, 1 | Not changed: walkthroughs keep the wording of their day, in which Release 0.2.0 is the backup release |
+| `Task-docs-semantic-versioning-releases-Walkthrough.md`, `Task-docs-plan-rows-2026-12-11-Walkthrough.md`, `Task-API-F2.27-Walkthrough.md`, `Task-FS-2.4-Walkthrough.md`, `Task-FS-2.5-Walkthrough.md` | 5, 1, 1, 1 | Not changed: walkthroughs keep the wording of their day, in which Release 0.2.0 is the backup release |
 
 No script under `scripts/` prints a release number, so no generator or verifier changed.
 
@@ -57,7 +60,6 @@ No script under `scripts/` prints a release number, so no generator or verifier 
 
 - The owner confirms the numbers 0.4.0, 0.5.0 and 0.6.0 at merge.
 - The "Current milestone" section of `.agents/rules/pr-review-loop.md` is the owner's to update.
-- Pull requests opened on 2026-12-11 against the earlier numbers are relabelled after this one merges (the plan-rows pull request on branch `docs/plan-rows-2026-12-11` adds rows named Release 0.2.0).
 - Hours for phases AN1 and AN2 are not estimated.
 
 ## Verifier output
@@ -71,7 +73,7 @@ OK: every vision ID is allocated
 ✅ PRD allocation passed.
 OK: every requirement is accounted for in a plan task
 ✅ Plan traceability passed.
-checked 359 Markdown files: 0 broken link(s)
+checked 361 Markdown files: 0 broken link(s)
 ✅ Relative links and anchors passed.
 checked 187 documents: 0 link(s) cross the FileSquid/ImageSquid boundary
 ✅ FileSquid and ImageSquid document boundary passed.
