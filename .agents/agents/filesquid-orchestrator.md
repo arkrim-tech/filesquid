@@ -133,9 +133,12 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   commit" entry of its section in pr-reviewers.md holds; a completed check run alone
   never counts. If a required reviewer has not done so 15 minutes after a push, use its
   "Request a review" entry once per head commit; a request the reviewer answers with a
-  stated limit may be repeated after the stated wait, inside the poll cap. A PR that
-  was open before a reviewer became
-  active waits for the owner to start that reviewer's first review.
+  stated limit may be repeated after the stated wait, inside the poll cap. Each reviewer
+  starts its reviews as the "Starts" entry of its section in pr-reviewers.md says, so a
+  pull request does not wait for the owner to start a review; where that entry calls a
+  missing automatic review a fault, report it to the owner. The one case that waits for
+  the owner is a PR that was already open when a reviewer became active, as the
+  2026-11-14 decision in pr-review-loop.md records, with its 2026-12-11 exception.
 - Fix every reviewer comment (inline, and findings in a review body with no thread) and
   every human review comment, or answer it with reasoning and evidence. Post exactly ONE
   reply per thread, then resolve it (the GraphQL resolveReviewThread mutation when
@@ -144,8 +147,9 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   on that thread is a new finding and gets one reply of its own. Answer findings that
   have no thread in one PR comment per review. Fix a finding two reviewers share once and
   reply on both threads. Leave a security finding you disagree with open for the owner.
-  Never use an action a reviewer's "Never use" entry lists. Push one round's fixes for
-  all reviewers together, after the hook passes.
+  Never use an action a reviewer's "Never use" entry lists. Merge the base branch first and put
+  fix commits last, so the pushed head is a non-merge commit that the reviewer reviews.
+  Then push one round's fixes for all reviewers together, after the hook passes.
 - Repeat, for at most 10 review rounds (a batch of follow-up questions answered without a
   push is a round too), until every required reviewer has reviewed
   the head commit as its section of pr-reviewers.md defines, no reviewer has further comments, no reviewer thread is unresolved,
@@ -159,10 +163,14 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   if a reviewer still has an open finding after the tenth round, if the same finding
   returns three times after being fixed, or if a required reviewer has not reviewed the
   head commit 60 minutes after a push (time waiting out a limit the reviewer stated does
-  not count). For a PR that waited for the owner to start a reviewer's first review, the
-  60 minutes run from the moment the owner started it, if that is later than the push.
-  While it is still waiting, report it as waiting.
+  not count). The 60 minutes run from the push: a reviewer that starts as its "Starts"
+  entry in pr-reviewers.md says is not waited for beyond them. Only for a PR that the
+  2026-11-14 decision in pr-review-loop.md makes wait for the owner do they run from the
+  moment the owner started that review, if that is later than the push; while such a PR
+  is still waiting, report it as waiting.
 ```
+
+Owner decision of 2026-12-11: "Reword the two passages in filesquid-orchestrator.md (near lines 138 and 162) that say a pull request waits for me to start the first review, to match pr-reviewers.md." The two passages are the block's sentences on how a review starts and on where the 60 minutes run from. They follow the "Starts" entries of [pr-reviewers.md](../../.agents/rules/pr-reviewers.md).
 
 Read a lane's hand-back from its session record. The hand-back is the message that ends with `Hand-back:`.
 
