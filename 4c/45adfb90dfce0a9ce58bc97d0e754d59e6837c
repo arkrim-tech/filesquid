@@ -1,0 +1,50 @@
+resources/ocfl-principles.md
+  s_bf3253341e010c::t_d02b6d4356eff3 19-21,46
+resources/architecture/035-macos-first-desktop-mvp.md
+  s_bf3253341e010c::t_971754b6bac9e1 33,62
+resources/implementation-plan.md
+  s_bf3253341e010c::t_45aef91d615097 412
+resources/architecture/040-prov-o-history.md
+  s_bf3253341e010c::t_971754b6bac9e1 17
+resources/srs.md
+  s_bf3253341e010c::t_e70b51840839b7 1136,1138
+apps/filesquid/crates/ocfl/resources/plan.md
+  s_bf3253341e010c::t_d02b6d4356eff3 173,175
+  s_bf3253341e010c::t_075eb59fb8af86 164,168
+resources/architecture.md
+  s_bf3253341e010c::t_971754b6bac9e1 21,463,512,832,850
+resources/architecture/README.md
+  s_bf3253341e010c::t_971754b6bac9e1 37
+resources/tasks/Task-docs-plan-mvp-cut-and-release-roadmap-Walkthrough.md
+  s_bf3253341e010c::t_1090bb2e2303a3 158
+  s_bf3253341e010c::t_2996ce2d8321fd 162
+  s_bf3253341e010c::t_d02b6d4356eff3 3,91,96
+  s_bf3253341e010c::t_45aef91d615097 155-157,159-161,163-175
+.agents/kb/okf.md
+  s_bf3253341e010c::t_971754b6bac9e1 26
+apps/filesquid/ui/resources/plan.md
+  s_bf3253341e010c::t_075eb59fb8af86 318,345
+resources/prd.md
+  s_bf3253341e010c::t_075eb59fb8af86 822,870,1082
+  s_bf3253341e010c::t_e70b51840839b7 1238,1244,1246,1542-1545
+resources/filesquid-orchestrator-status.md
+  s_bf3253341e010c::t_d0c3c95f173894 7-12
+resources/architecture/029-filesquid-unified-product-and-distributions.md
+  s_bf3253341e010c::t_971754b6bac9e1 23-24,34,64,67-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4c45adfb90dfce0a9ce58bc97d0e754d59e6837c",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
