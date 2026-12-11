@@ -71,31 +71,32 @@ The desktop test was written after the route and passed on its first run: it dri
 
 ### filesquid-api
 
-`cargo test -p filesquid-api --locked --test integration_create_collection --test unit_contract --test unit_auth`:
+`cargo test -p filesquid-api --locked --test integration_create_collection --test unit_contract --test unit_auth`, after the review fixes:
 
 ```text
      Running tests/integration/create_collection.rs
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
      Running tests/unit/auth.rs
 test result: ok. 35 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.71s
      Running tests/unit/contract.rs
-test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.02s
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.09s
 ```
 
 ```text
      Running tests/integration/create_collection.rs
 
-running 8 tests
+running 9 tests
 test a_host_without_a_library_registry_is_unavailable ... ok
 test a_library_this_host_has_not_opened_is_not_found_and_journaled_once ... ok
-test a_stale_revision_is_a_conflict_that_changes_nothing ... ok
+test a_replay_under_another_title_answers_the_stored_title_not_the_new_one ... ok
+test a_repeated_operation_id_answers_the_first_outcome_with_no_second_collection ... ok
 test the_route_is_a_files_write_command ... ok
 test the_first_use_command_creates_a_collection_and_answers_its_id_and_title ... ok
-test a_repeated_operation_id_answers_the_first_outcome_with_no_second_collection ... ok
+test a_stale_revision_is_a_conflict_that_changes_nothing ... ok
 test the_route_needs_the_owners_credential ... ok
 test another_scope_and_malformed_inputs_are_invalid_requests ... ok
 
-test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 ```
 
 ### filesquid-api BDD (`create_collection_route_API-S-019.feature`)
