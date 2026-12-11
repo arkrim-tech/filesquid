@@ -11,14 +11,34 @@ use filesquid_native::folder_names::{mount_point_of, read_folder_names, volume_n
 use filesquid_native::HostLocations;
 use std::path::{Path, PathBuf};
 
-/// A fresh, empty directory for one test (filesystem I/O).
-fn fresh_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("f231-names-{name}-{}", std::process::id()));
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir).expect("stale test directory");
+/// A fresh, empty scratch directory for one test, removed when the guard is dropped, so a
+/// failed assertion leaves nothing behind (AGENTS.md section 23). It lives under the system
+/// temporary directory, as every native test fixture does; the hook points that at a
+/// per-task scratch folder. Filesystem I/O.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("f231-names-{name}-{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).expect("stale test directory");
+        }
+        std::fs::create_dir_all(&dir).expect("dir");
+        Self(dir)
     }
-    std::fs::create_dir_all(&dir).expect("dir");
-    dir
+
+    /// The directory.
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if let Err(err) = std::fs::remove_dir_all(&self.0) {
+            eprintln!("scratch directory not removed: {err}");
+        }
+    }
 }
 
 #[test]
@@ -51,7 +71,8 @@ fn the_volume_name_is_the_mount_point_name_of_an_external_volume_only() {
 
 #[test]
 fn a_folder_answers_its_own_name_and_the_volume_of_its_mount_point() {
-    let dir = fresh_dir("read");
+    let scratch = Scratch::new("read");
+    let dir = scratch.path().to_path_buf();
     let folder = dir.join("Family archive");
     std::fs::create_dir_all(&folder).expect("folder");
     let names = read_folder_names(&folder);
@@ -73,12 +94,12 @@ fn a_folder_answers_its_own_name_and_the_volume_of_its_mount_point() {
     assert!(!text.contains(&parent), "no parent folder: {text}");
     std::fs::remove_dir_all(&folder).expect("gone");
     assert_eq!(read_folder_names(&folder), FolderNames::default());
-    std::fs::remove_dir_all(&dir).expect("cleanup");
 }
 
 #[test]
 fn the_registry_answers_a_registered_folder_s_names_and_none_once_it_is_gone() {
-    let dir = fresh_dir("registry");
+    let scratch = Scratch::new("registry");
+    let dir = scratch.path().to_path_buf();
     let folder = dir.join("Picked library");
     std::fs::create_dir_all(&folder).expect("folder");
     std::fs::create_dir_all(dir.join("data")).expect("data dir");
@@ -96,14 +117,14 @@ fn the_registry_answers_a_registered_folder_s_names_and_none_once_it_is_gone() {
         FolderNames::default(),
         "a folder that cannot be reached now has no names"
     );
-    std::fs::remove_dir_all(&dir).expect("cleanup");
 }
 
 /// A mount point that cannot be verified within the ancestor cap is no mount point, so an
 /// ordinary folder is never reported as a volume.
 #[test]
 fn a_folder_deeper_than_the_ancestor_cap_answers_no_mount_point_and_no_volume() {
-    let dir = fresh_dir("deep");
+    let scratch = Scratch::new("deep");
+    let dir = scratch.path().to_path_buf();
     let mut folder = dir.clone();
     for _ in 0..300 {
         folder.push("d");
@@ -117,5 +138,4 @@ fn a_folder_deeper_than_the_ancestor_cap_answers_no_mount_point_and_no_volume() 
     let names = read_folder_names(&folder);
     assert_eq!(names.folder_name.as_deref(), Some("d"));
     assert_eq!(names.volume_name, None);
-    std::fs::remove_dir_all(&dir).expect("cleanup");
 }
