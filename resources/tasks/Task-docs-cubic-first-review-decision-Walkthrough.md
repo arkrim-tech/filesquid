@@ -1,6 +1,6 @@
 # Task docs-cubic-first-review-decision: Walkthrough
 
-Branch `docs/record-cubic-first-review-decision`. One rule file changed; no source, contract or test changed.
+Branch `docs/record-cubic-first-review-decision`. Two rule files changed; no source, contract or test changed.
 
 ## What changed
 
@@ -14,7 +14,17 @@ Branch `docs/record-cubic-first-review-decision`. One rule file changed; no sour
 
 Two existing bullets point to the new section: the third bullet of the 2026-11-14 decision, and the 60-minute bullet of the Bound.
 
-"Current milestone", `pr-reviewers.md`, `AGENTS.md` and the role files are unchanged. No reviewer configuration file was added.
+"Current milestone", `AGENTS.md` and the role files are unchanged. No reviewer configuration file was added.
+
+## Clean-head decision
+
+A second owner decision of 2026-12-11 is recorded in [pr-reviewers.md](../../.agents/rules/pr-reviewers.md), at the owner's request. It came from this pull request: the reviewer found nothing in head `4d9e923` and posted no review for it, so the existing entry could not prove the head reviewed.
+
+- The decision, with the orchestrator's question and the owner's answer verbatim, sits with the other dated decisions under "Active reviewers".
+- The "Reviewed the head commit" entry of the Cubic section keeps its rule and gains one alternative: the check run on the head SHA completed with success and its summary states 0 issues found. A completed check run still does not count by itself.
+- Three observations of 2026-12-11 are added and marked as observed: a third summary form, the rewritten body of an earlier review, and the answer to an incremental request when the head has nothing new.
+
+The table, "Starts", "Limits" and the other reviewers' sections are unchanged. [pr-review-loop.md](../../.agents/rules/pr-review-loop.md) needed no change for this: its sentence that a completed check run never counts by itself still holds.
 
 ## Validation
 

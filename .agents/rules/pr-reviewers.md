@@ -27,6 +27,8 @@ Owner decision, 2026-12-11, verbatim: "Cubic should be only active code reviewer
 
 Owner decision, 2026-12-11, verbatim: "change Cubic to Required before merge Yes in a small PR". A pull request is not merged before Cubic has reviewed its head commit and has no open finding. The CodeRabbit and GitHub Copilot sections below are kept for reference and apply only if the owner marks that reviewer active again.
 
+Owner decision, 2026-12-11. The orchestrator asked, verbatim: "how should a clean head be proven? One option is to add a third form to the Cubic section: the "cubic · AI code reviewer" check run on the head SHA completed with success and its summary reads "0 issues found". That summary is tied to the commit, unlike a bare completed check." The owner answered, verbatim: "yes proceed". The "Reviewed the head commit" entry of the Cubic section below holds that form.
+
 Reviewers' product names may appear in this file, in pull request text and in thread replies. The role files' ban on model and tool names covers coding tools and models, not reviewers.
 
 ## What reviewers are asked to look for
@@ -49,14 +51,23 @@ Each reviewer's section answers the same questions, so the loop can refer to the
 
 - **Account:** `cubic-dev-ai[bot]`, a GitHub App.
 - **Starts:** automatically, on every pull request when it is opened and on every push to it ("Review incremental commits" is on; owner). Draft pull requests and pull requests opened by bots are not reviewed. A missing automatic review is a fault to report to the owner.
-- **Reviewed the head commit:** a `cubic-dev-ai[bot]` review whose `commit_id` equals the head SHA, and whose body is a summary. Two forms were observed:
+- **Reviewed the head commit:** a `cubic-dev-ai[bot]` review whose `commit_id` equals the head SHA, and whose body is a summary. Three forms were observed:
   - "N issues found across M files" (2026-12-10, #182);
-  - "All reported issues were addressed across M files (changes from recent commits)" (2026-10-31, #166).
+  - "All reported issues were addressed across M files (changes from recent commits)" (2026-10-31, #166);
+  - "No issues found across M files" (2026-12-11, #199).
 
-  The check run "cubic · AI code reviewer" also completes (observed), but it does not count by itself.
+  Observed 2026-12-11 on #197: once the findings of an earlier review are fixed, Cubic rewrites that review's body to "All reported issues were addressed" and leaves its `commit_id` unchanged. Such a review still names the earlier commit, so it does not prove a review of the head.
+
+  The head commit is also reviewed when Cubic posted no new review for it because it had nothing to report (owner decision, 2026-12-11, above). Both of these must hold for the check run "cubic · AI code reviewer" whose `head_sha` is the head SHA:
+  - it has completed with `conclusion` `success`;
+  - its `output.summary` states that the review completed with 0 issues found. Observed 2026-12-11 on #197, head `4d9e923`: "AI review completed with 1 review. 0 issues found across 1 file (changes from recent commits)."
+
+  Read it with `gh api repos/<owner>/<repo>/commits/<sha>/check-runs`, fields `head_sha`, `conclusion` and `output.summary`. A completed check run does not count by itself: the summary text is what counts. A check run whose summary reports issues, or that has no such summary, does not count.
 - **Request a review:** comment one of these on the pull request, as Cubic's [interactive comments](https://docs.cubic.dev/ai-review/interactive-comments.md) page documents. Cubic answers "I have started the AI code review" (observed).
   - `@cubic-dev-ai incremental review` (changes since the last review);
   - `@cubic-dev-ai review this PR` (full review).
+
+  Observed 2026-12-11 on #197: when the head has nothing new, Cubic answers `@cubic-dev-ai incremental review` with "There are no new changes to review since the last completed review". Do not request again for that head.
 - **Findings:** inline review threads with priority labels P1 to P3, repeated in a "Prompt for AI agents (unresolved issues)" block in the review body (observed).
 - **Never use:** `@cubic-dev-ai fix this issue in this branch` and "open a fix PR". Fixes are the lane's job, under TDD.
 - **Limits:**
