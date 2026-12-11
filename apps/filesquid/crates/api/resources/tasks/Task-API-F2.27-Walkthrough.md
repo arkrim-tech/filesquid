@@ -1,6 +1,6 @@
 # Task API-F2.27 Walkthrough: Self-scoped journal route
 
-Task row: [API-F2.27](../plan.md). Global task: Task FS-2.10 (Release A) since 2026-12-10, Task FS-2.4 before ([implementation plan](../../../../../../resources/implementation-plan.md)). Decisions: owner decision 2026-10-31, verbatim: "accept recommendations" (recommendation 3: the self-scoped journal route moves to Task FS-2.4); [ADR 033](../../../../../../resources/architecture/033-activity-journal-and-live-health-monitoring.md).
+Task row: [API-F2.27](../plan.md). Global task: Task FS-2.10 (Release 0.2.0) since 2026-12-10, Task FS-2.4 before ([implementation plan](../../../../../../resources/implementation-plan.md)). Decisions: owner decision 2026-10-31, verbatim: "accept recommendations" (recommendation 3: the self-scoped journal route moves to Task FS-2.4); [ADR 033](../../../../../../resources/architecture/033-activity-journal-and-live-health-monitoring.md).
 
 ## Summary of changes
 
