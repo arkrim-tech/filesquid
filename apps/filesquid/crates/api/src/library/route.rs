@@ -5,7 +5,8 @@
 //!   "input": {"library_id", "title"}}` with the scope `library:<library_id>` and the
 //!   library's current revision, exactly the command the default UI's first use sends
 //!   (`ClientLibrarySource.createCollection`). The answer is a `committed` `CommandOutcome`
-//!   whose `result` is [`CreatedCollection`] `{collection_id, title}`.
+//!   whose `result` is [`CreatedCollection`] `{collection_id, title}`, the title as the
+//!   catalog stored it, so a repeated operation ID answers its first collection and title.
 //!
 //! The command runs through [`LibraryService::execute`] as
 //! [`LibraryCommand::CreateCollection`], so the service checks the title and the revision,
@@ -21,7 +22,7 @@ use crate::auth::{journal_entry, Action, Principal};
 use crate::envelope::{self, Command};
 use crate::error::{ApiError, ErrorCode};
 use crate::journal::{JournalEntry, Level, Outcome};
-use crate::library::{CommandRequest, CommandResult, LibraryCommand, LibraryService};
+use crate::library::{CommandRequest, LibraryCommand, LibraryError, LibraryService};
 use crate::navigation::NodeRef;
 use crate::operation::OperationId;
 use crate::routes::Route;
@@ -31,7 +32,7 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Extension, Json};
-use filesquid_core::LibraryId;
+use filesquid_core::{CollectionId, LibraryId};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -68,7 +69,7 @@ pub struct CreateCollectionInput {
 pub struct CreatedCollection {
     /// The new collection's identifier (UUID v4).
     pub collection_id: String,
-    /// Its title, as the command named it.
+    /// Its title, as the catalog stored it.
     pub title: String,
 }
 
@@ -105,19 +106,63 @@ async fn create_collection(
         Ok(service) => service,
         Err(refusal) => return refuse(&state, actor, Some(&operation_id), refusal).await,
     };
-    let title = body.input.title.clone();
-    let request = command_request(body);
-    let run = move || service.execute(actor, request);
+    let run = move || create_in_catalog(&service, actor, body);
     match tokio::task::spawn_blocking(run).await {
-        Ok(Ok(result)) => committed(&operation_id, &result, title),
-        Ok(Err(err)) => envelope::refusal(Some(&operation_id), ApiError::from(err)),
+        Ok(Ok(created)) => committed(&operation_id, created),
+        Ok(Err(Failure::NotOpened)) => {
+            refuse(&state, actor, Some(&operation_id), library_not_found()).await
+        }
+        Ok(Err(Failure::Lookup(err))) => {
+            let refusal = Refusal::of(err.into());
+            refuse(&state, actor, Some(&operation_id), refusal).await
+        }
+        Ok(Err(Failure::Command(err))) => {
+            envelope::refusal(Some(&operation_id), ApiError::from(err))
+        }
         Err(_) => ApiError::internal(CREATE_COLLECTION_OPERATION, "the command task failed")
             .into_response(),
     }
 }
 
-/// The installed library service, once the envelope's scope names the input's library, the
-/// caller may read that library and this host has opened it. Catalog I/O.
+/// Why [`create_in_catalog`] created nothing.
+enum Failure {
+    /// This host has not opened the library; the route journals it.
+    NotOpened,
+    /// A catalog lookup failed; the route journals it.
+    Lookup(LibraryError),
+    /// The library service refused or failed the command and journaled it.
+    Command(LibraryError),
+}
+
+/// Create the collection `body` names, once this host is known to have opened its library,
+/// and answer it with the title the catalog stored. Catalog I/O, run on a blocking thread.
+fn create_in_catalog(
+    service: &LibraryService,
+    actor: &str,
+    body: Command<CreateCollectionInput>,
+) -> Result<CreatedCollection, Failure> {
+    let opened = service.has_library(&body.input.library_id);
+    if !opened.map_err(Failure::Lookup)? {
+        return Err(Failure::NotOpened);
+    }
+    let result = service
+        .execute(actor, command_request(body))
+        .map_err(Failure::Command)?;
+    let collection_id = result
+        .created_id
+        .ok_or(Failure::Lookup(LibraryError::Internal))?;
+    let id = CollectionId::new(collection_id.clone())
+        .map_err(|_| Failure::Lookup(LibraryError::Internal))?;
+    let title = service.collection_title(&id).map_err(Failure::Lookup)?;
+    let title = title.ok_or(Failure::Lookup(LibraryError::Internal))?;
+    Ok(CreatedCollection {
+        collection_id,
+        title,
+    })
+}
+
+/// The installed library service, once the envelope's scope names the input's library and
+/// the caller may read that library. Pure apart from the navigation's access check.
 fn check(
     state: &ApiState,
     principal: &Principal,
@@ -129,10 +174,7 @@ fn check(
     let service = state
         .library_service()
         .ok_or_else(|| Refusal::of(unavailable()))?;
-    let opened = service
-        .has_library(library)
-        .map_err(|e| Refusal::of(e.into()))?;
-    if !opened || !may_read(state, principal, library) {
+    if !may_read(state, principal, library) {
         return Err(library_not_found());
     }
     Ok(service)
@@ -159,16 +201,8 @@ fn may_read(state: &ApiState, principal: &Principal, library: &LibraryId) -> boo
         .is_none_or(|nav| nav.may_read(principal, &NodeRef::Library(library.clone())))
 }
 
-/// The `committed` answer with the new collection's ID and `title`.
-fn committed(operation_id: &OperationId, result: &CommandResult, title: String) -> Response {
-    let Some(collection_id) = result.created_id.clone() else {
-        let message = "the command created no collection";
-        return ApiError::internal(CREATE_COLLECTION_OPERATION, message).into_response();
-    };
-    let created = CreatedCollection {
-        collection_id,
-        title,
-    };
+/// The `committed` answer with the new collection.
+fn committed(operation_id: &OperationId, created: CreatedCollection) -> Response {
     match envelope::committed(operation_id, created) {
         Some(answer) => Json(answer).into_response(),
         None => ApiError::internal(

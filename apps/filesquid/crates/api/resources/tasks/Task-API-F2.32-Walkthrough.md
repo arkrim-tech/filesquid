@@ -12,7 +12,8 @@ Task row: [API-F2.32](../plan.md). Global task: Task FS-2.5 ([implementation pla
   - a host without a library registry, such as `filesquid-server`: `503 unavailable`.
 
   A stale revision is `409` with a `conflict` outcome, and an invalid title is `invalid_request`; the service journals both.
-- **`LibraryService::has_library`.** A catalog lookup that journals nothing. The route uses it so an unknown library is journaled once, as `library_not_found`, not again as a failed query.
+- **`LibraryService::has_library` and `LibraryService::collection_title`.** Catalog lookups that journal nothing. The route uses the first so an unknown library is journaled once, as `library_not_found`, not again as a failed query. It uses the second to answer the title the catalog stored, so a repeat of an operation ID under another title answers the first collection with its own title, not the repeat's (review finding).
+- **Off the async executor.** The library lookup, the command and the title read run together on one blocking thread, like the other catalog-backed routes (review finding).
 - **Contract 0.42.0.** The path `createCollection`, with `CreateCollectionCommand`, `CreateCollectionRequest`, `CreatedCollection` and `CreatedCollectionOutcome`. Its 404 is `LibraryNotFound`, its 409 `LibraryCommandConflict` and its 503 `LibraryUnavailable`. 0.42.0 is one minor version above the highest on `main` (0.37.0) or in an open pull request (0.41.0, #189) on 2026-12-11. `ui/src/api/schema.d.ts` and `contract-version.ts` are regenerated with `npm run contract:types`.
 - **Desktop.** No host code changed. The desktop app installs the library service at start (`install_recently_deleted`), and the route reaches it through `ApiState`. `integration_library_routes` now covers it.
 
@@ -31,7 +32,7 @@ Task row: [API-F2.32](../plan.md). Global task: Task FS-2.5 ([implementation pla
 | Unknown library: `404 not_found` (`library_not_found`) | `a_library_this_host_has_not_opened_is_not_found_and_journaled_once`; the desktop test; scenario outline row |
 | Another scope, malformed input: `invalid_request` | `another_scope_and_malformed_inputs_are_invalid_requests` (blank, spaces only, 1,025 bytes, another scope, an unknown member, no title, not a command); scenario outline rows |
 | Stale revision: `409 conflict`, nothing changed | `a_stale_revision_is_a_conflict_that_changes_nothing`; scenario "A stale revision changes nothing" |
-| Repeated operation ID: first outcome | `a_repeated_operation_id_answers_the_first_outcome_with_no_second_collection`; scenario "A repeated operation ID answers the first outcome" |
+| Repeated operation ID: first outcome | `a_repeated_operation_id_answers_the_first_outcome_with_no_second_collection`, `a_replay_under_another_title_answers_the_stored_title_not_the_new_one`; scenario "A repeated operation ID answers the first outcome" |
 | No library registry: `503 unavailable` | `a_host_without_a_library_registry_is_unavailable`; scenario "A host without a library registry is unavailable" |
 
 ## API-S-002: Command envelopes

@@ -431,8 +431,6 @@ fn sample_body(method: &Method, path: &str) -> Body {
 /// The library of the contract's Recently deleted library service.
 const TRASH_LIBRARY: &str = "5e0c1b2a-3948-4f57-8a6b-7c8d9e0f1a2b";
 
-/// Install a library service over an in-memory catalog holding [`TRASH_LIBRARY`] at
-/// revision 1, with in-memory Recently deleted settings.
 /// The library the create-collection sample creates its collection in, apart from
 /// [`TRASH_LIBRARY`] so that sample does not move the revision the Recently deleted sample
 /// expects.
@@ -464,6 +462,8 @@ fn seed_library(catalog: &filesquid_api::library::MemoryCatalog, id: &str, name:
         .expect("seed");
 }
 
+/// Install a library service over an in-memory catalog holding [`TRASH_LIBRARY`] at
+/// revision 1, with in-memory Recently deleted settings.
 fn install_recently_deleted(state: &ApiState, monitor: &Monitor) {
     use filesquid_api::library::{
         CatalogChange, CatalogCommit, LibraryCatalog, LibraryRecord, LibraryService, MemoryCatalog,

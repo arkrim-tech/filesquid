@@ -1292,7 +1292,7 @@ export interface paths {
         put?: never;
         /**
          * Create a collection in a library
-         * @description API-S-019 Create-collection route. Creates an empty collection at the top level of a library this host has opened and answers its ID and title. Takes a CommandEnvelope beside its input (API-S-002): scope library:<library_id>, expected_revision the library's current revision; a stale revision is a conflict outcome with no change. The title follows the rules of API-S-019: 1 to 1,024 bytes, not blank (invalid_request); another scope, an unknown member or a body that is not this command is invalid_request. The collection is committed as one change of the library, on the desktop one snapshot version with its PROV-O activity (API-S-028), journaled as library.collection.create with opaque IDs only, never the title, and announced by navigation.change. Answers a committed CommandOutcome with the collection as result; the command stores a receipt, so a repeated operation_id answers its first outcome with no second collection. A library this host has not opened, or one the caller may not read, is 404 not_found (journaled library_not_found). A host without a library registry, filesquid-server among them, answers 503 unavailable. It is the command the default UI's first use sends (UI-S-034).
+         * @description API-S-019 Create-collection route. Creates an empty collection at the top level of a library this host has opened and answers its ID and title. Takes a CommandEnvelope beside its input (API-S-002): scope library:<library_id>, expected_revision the library's current revision; a stale revision is a conflict outcome with no change. The title follows the rules of API-S-019: 1 to 1,024 bytes, not blank (invalid_request); another scope, an unknown member or a body that is not this command is invalid_request. The collection is committed as one change of the library, on the desktop one snapshot version with its PROV-O activity (API-S-028), journaled as library.collection.create with opaque IDs only, never the title, and announced by navigation.change. Answers a committed CommandOutcome with the collection as result; the command stores a receipt, so a repeated operation_id answers its first outcome, the first collection with its stored title, with no second collection. A library this host has not opened, or one the caller may not read, is 404 not_found (journaled library_not_found). A host without a library registry, filesquid-server among them, answers 503 unavailable. It is the command the default UI's first use sends (UI-S-034).
          */
         post: operations["createCollection"];
         delete?: never;
@@ -3507,7 +3507,7 @@ export interface components {
              * @description The new collection's identifier (UUID v4).
              */
             collection_id: string;
-            /** @description Its title, as the command named it. */
+            /** @description Its title, as the catalog stored it: a repeated operation_id answers the first collection's title, whatever title the repeat carried. */
             title: string;
         };
         /** @description The answer of a create-collection command (Task API-F2.32): the `CommandOutcome` fields for the envelope's operation_id (kind `committed`) and `result`, the new collection. The command stores a receipt, so a repeated operation_id answers this again with no second collection. */

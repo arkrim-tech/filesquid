@@ -177,3 +177,23 @@ async fn the_route_needs_the_owners_credential() {
         .count();
     assert_eq!(denied, 1);
 }
+
+#[tokio::test]
+async fn a_replay_under_another_title_answers_the_stored_title_not_the_new_one() {
+    let host = CollectionHost::start();
+    let revision = host.revision();
+    let (_, first) = host
+        .post(&host.body("Drawings", "op-replayed", &revision))
+        .await;
+    assert_eq!(first["result"]["title"], "Drawings");
+    let commits = host.committed().len();
+    let (status, replay) = host
+        .post(&host.body("Paintings", "op-replayed", &revision))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(
+        replay, first,
+        "the first outcome, with the title that was stored"
+    );
+    assert_eq!(host.committed().len(), commits, "no second collection");
+}
