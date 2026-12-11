@@ -44,7 +44,8 @@ Files in `.agents/kb` are intended to be explicitly referenced by users or autom
 
 ## What Goes Here
 
-- **Stack References & Best Practices:** e.g., [`beam-elixir-stack.md`](./beam-elixir-stack.md), [`tauri-2.md`](./tauri-2.md).
+- **Stack References & Best Practices:** e.g., [`tauri-2.md`](./tauri-2.md).
+- **Reference Specifications:** e.g., [`json-schema.md`](./json-schema.md), [`json-ld.md`](./json-ld.md).
 - **Project Standards:** e.g., [`conventional-commits.md`](./conventional-commits.md).
 - **Glossary/Concepts:** Definitions of domain-specific terms.
 
