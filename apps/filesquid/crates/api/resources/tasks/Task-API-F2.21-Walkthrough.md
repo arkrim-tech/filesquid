@@ -50,7 +50,19 @@ The sub-code is part of the typed error and of the 409 command answers. Tests: `
 
 ## Test-first record
 
-The new tests were run before the code existed: `unit_errors` and `integration_navigation` did not compile (`SubCode`, `with_rule` and `destination` were missing), and all 14 tests of `integration_row_facts` failed. The `history_bytes` test was written with its implementation.
+The new tests were run before the code existed: `unit_errors` and `integration_navigation` did not compile (`SubCode`, `with_rule` and `destination` were missing), and all 14 tests of `integration_row_facts` failed. The `history_bytes` tests were written with their implementation in one commit (f835974), so their failing baseline was recorded afterwards (review round of 2026-12-11): with the history-bytes code of that commit reverted in `files/versions.rs`, `files/view.rs` and `files/drive_facts.rs` and the tests kept, `cargo test -p filesquid-api --locked --test integration_versions history` gave:
+
+```text
+test a_file_history_carries_size_digest_label_and_version_facts ... ok
+test history_size_counts_each_kept_content_of_a_file_once ... ok
+test history_bytes_count_only_content_no_head_version_holds_each_once ... FAILED
+test library_history_size_counts_every_kept_content_once ... FAILED
+  left: Null
+  right: 0
+test result: FAILED. 2 passed; 2 failed; 0 ignored; 0 measured; 16 filtered out
+```
+
+With the code restored both pass (see Test output).
 
 ## Coverage
 
