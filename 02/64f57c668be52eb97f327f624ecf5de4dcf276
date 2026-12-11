@@ -1,0 +1,34 @@
+.agents/kb/rust.md
+  s_0603ec8704f91b::t_13d90d1ca33235 181-183
+  s_0603ec8704f91b::t_1d141d8a82dd7b 1-14,16-88,90-110,112-180,184-190,192-200,202-229,231-282,284-287
+  s_0603ec8704f91b::t_9f382bbc3e7ea6 89,191,201
+  s_0603ec8704f91b::t_b10990c8ceffd9 15,111,230,283
+.agents/kb/index.md
+  s_0603ec8704f91b::t_03088010970ff4 26
+resources/tasks/Task-docs-plan-mvp-cut-and-release-roadmap-Walkthrough.md
+  s_97dea1e45d8647::t_c32309851b4421 87,168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0264f57c668be52eb97f327f624ecf5de4dcf276",
+  "prompts": {},
+  "sessions": {
+    "s_0603ec8704f91b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "076b98b2-9582-4e0c-8c94-b4f05cf46bf7",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    },
+    "s_97dea1e45d8647": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2ee8ea09-b121-49f8-99cd-a06d9f725b4f",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
