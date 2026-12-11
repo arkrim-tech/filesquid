@@ -2,6 +2,16 @@
 
 Task row: [API-F2.35](../plan.md) (Restore the wasm32 build of filesquid-api). Requirement: [API-S-010](../srs.md). Raised 2026-12-11 under [sync-logic.md](../../../../../../.agents/rules/sync-logic.md) for the owner's decision. No code beyond the two dependency fixes below is written until it is settled.
 
+## Owner resolution (2026-12-11)
+
+**Option 1.** Owner decision, verbatim: "Implement your recommendations for each", answering the orchestrator's recommendation, verbatim: "narrow the row to the two dependency fixes already on the branch, and move the Send work and the hook check to API-F5.1, the browser host. The wasm32 build then stays broken through the MVP and is listed as an open gap at the gate."
+
+- [API-F2.35](../plan.md) is narrowed to the two dependency fixes below and done ([walkthrough](./Task-API-F2.35-Walkthrough.md)).
+- The `Send` work and the hook's wasm32 check of `filesquid-api` are part of [API-F5.1](../plan.md#phase-f5-browser-host-global-task-fs-51), the browser host (Task FS-5.1).
+- [API-S-010](../srs.md) keeps its requirement and records the build failure as a known gap.
+
+This conflict is settled. The sections below are kept as the record of what was decided.
+
 ## Conflict Description
 
 `cargo check -p filesquid-api --target wasm32-unknown-unknown --locked` failed on `origin/main` at `ef1e9a8` with 49 errors. All of them were in `mio`, which Tokio's networking pulls in through axum's default `tokio` and `http1` features. Once those two features and getrandom's browser backend are fixed (see "What this branch already fixes"), the crate's own code fails with 625 errors of one kind:
