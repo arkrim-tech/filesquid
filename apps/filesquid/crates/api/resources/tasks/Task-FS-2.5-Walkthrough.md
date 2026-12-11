@@ -34,12 +34,17 @@ The task closes on these 16 rows (owner decision 2026-12-10, the MVP cut). API-F
 ## Open gaps
 
 - **Playwright did not run.** `npm run test:e2e` in `apps/filesquid/ui` could not start a browser on this machine (output below), so the Playwright specs of this task's surfaces (`tests/e2e/preview/drive-view.spec.ts`, `search.spec.ts`, `versions-panel.spec.ts`, `preview-top-bar.spec.ts`, `mockup-fidelity.spec.ts` and the server-backed `tests/e2e/` suite) were not run for this close-out. They still have to pass on a machine with the matching browser build.
-- **No coverage report.** The repository sets no numeric coverage threshold and no coverage tool is approved or installed, so none was run.
+- **No coverage report.** See "Coverage" below.
 - **wasm32 build of `filesquid-api`.** API-F2.35 was narrowed on 2026-12-11 to its two dependency fixes. The crate does not build for `wasm32-unknown-unknown` yet ([API-S-010](../srs.md) "Known gap"); the `Send` work is API-F5.1 in Task FS-5.1. This machine has no `wasm32-unknown-unknown` target installed, so the build was not attempted here; the [API-F2.35 walkthrough](./Task-API-F2.35-Walkthrough.md) holds the last recorded attempt.
 
 ## SRS mapping
 
-The tables name the tests on `main` that cover each requirement. All the Cargo and Vitest tests named here ran and passed in the runs below; the Playwright specs did not run (see "Open gaps").
+The tables name the tests on `main` that cover each requirement. Every Cargo and Vitest test that executed in the runs below passed. Not everything named here executed:
+
+- The cucumber harnesses skip the scenarios whose steps are not bound yet; the run's summaries below count them. Of the features named here, one is skipped whole: all 32 scenarios of `file_search_query_language_F-063.feature` (outline rows counted) stop at their background step, which needs `filesquid-server` users that the harness does not provide yet ([API-F2.3 walkthrough](./Task-API-F2.3-Walkthrough.md), "Remaining"). Search is tested through `search_operation_API-S-012.feature` and `tests/integration/search.rs`.
+- Vitest skipped 1 of its 2,977 tests: a case of `tests/unit/test-scripts.test.ts` that skips itself on Windows or when run as root, as this run was.
+- The feature files under `apps/filesquid/ui/tests/features/` are the acceptance scenarios; no runner executes them. The Vitest and Playwright tests beside them in each row are what runs.
+- The Playwright specs did not run (see "Open gaps").
 
 ## SRS-F-062: Drive-style views, sorting, selection and layout preferences
 
@@ -55,7 +60,7 @@ The tables name the tests on `main` that cover each requirement. All the Cargo a
 
 | Requirement of the task | Tests on `main` |
 |---|---|
-| Search operation and operator grammar, filtered by permission before ranking ([API-S-012](../srs.md), API-F2.3) | [`file_search_query_language_F-063.feature`](../../tests/features/file_search_query_language_F-063.feature), [`search_operation_API-S-012.feature`](../../tests/features/search_operation_API-S-012.feature); `tests/integration/search.rs` |
+| Search operation and operator grammar, filtered by permission before ranking ([API-S-012](../srs.md), API-F2.3) | [`search_operation_API-S-012.feature`](../../tests/features/search_operation_API-S-012.feature); `tests/integration/search.rs`; [`file_search_query_language_F-063.feature`](../../tests/features/file_search_query_language_F-063.feature) (skipped whole, see above) |
 | Global search bar, results and filter chips ([UI-S-007](../../../../ui/resources/srs.md), [UI-S-030](../../../../ui/resources/srs.md), UI-F2.9) | [`global_search_bar_and_filter_chips_UI-S-030.feature`](../../../../ui/tests/features/global_search_bar_and_filter_chips_UI-S-030.feature); Vitest `tests/ui/search-bar.test.ts`, `search-results.test.ts`, `search-route.test.ts`, `tests/unit/search-model.test.ts`, `search-source.test.ts`; Playwright `tests/e2e/preview/search.spec.ts` (not run) |
 
 ## SRS-F-065: File version history and retention
@@ -390,6 +395,10 @@ Running 31 tests using 1 worker
     ║                                                            ║
     ║ <3 Playwright Team                                         ║
 ```
+
+## Coverage
+
+No coverage report was produced. The suites ran, so [`REVIEW.md`](../../../../../../REVIEW.md) asks for one, and this close-out does not meet that. The repository sets no numeric coverage threshold, no Architecture Decision Record approves a coverage tool, and none is installed in the Cargo workspace or in `@filesquid/ui` (its `package.json` has no coverage provider), so there was nothing to run without adding a dependency, which this documentation task may not do. No exemption has been approved; the gap is recorded in the task's Status line for the owner. The "SRS mapping" tables above stand in for it: they name the tests that cover each requirement.
 
 ## Mocked Environment Variables
 
