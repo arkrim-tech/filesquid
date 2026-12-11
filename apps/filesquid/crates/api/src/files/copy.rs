@@ -158,8 +158,9 @@ where
     /// a storage failure otherwise. Nothing is published on any error, and the source never
     /// changes. What the attempt staged is cleared on a best-effort basis: after a failure, and
     /// through a drop guard when the copy is dropped before it settles. A failure to clear is
-    /// logged, and a copy dropped while the OCFL stage streams its source may leave that
-    /// stage's unfinished multipart upload behind.
+    /// logged. A copy dropped while the OCFL stage streams its source leaves that stage, which
+    /// runs as its own task on native targets, to finish its multipart upload; the clearing
+    /// waits for it. On `wasm32` the stage runs inline and may leave its upload open.
     ///
     /// `expected` is the source file object's head the caller read; any other, before the
     /// stage or at the commit, is a `conflict`, and nothing is copied.
@@ -200,8 +201,8 @@ where
             expected,
             started: self.created(),
         };
-        let guard = StageGuard::lock(&library, &request.library_id, &root, &object_id).await;
-        let copied = self.stage_and_commit(&library, &model, &attempt).await;
+        let mut guard = StageGuard::lock(&library, &request.library_id, &root, &object_id).await;
+        let copied = self.stage_and_commit(&mut guard, &model, &attempt).await;
         match &copied {
             Ok(_) => library.remember(&object_id, &root),
             Err(_) => clear_staged(&model).await,
@@ -218,15 +219,16 @@ where
     /// As [`FileService::copy`]; the caller clears the staging area.
     async fn stage_and_commit(
         &self,
-        library: &Library<B, R, S>,
+        guard: &mut StageGuard<B, R, S>,
         model: &ChangeModel<'_, B, R, S>,
         attempt: &Attempt<'_>,
     ) -> Result<Committed<CopyView>, FileError> {
+        let library = guard.library()?;
         let backend = library.files.backend.as_ref();
         let source = attempt.source;
         let path = crate::canonical::original::original_path_of(attempt.file_id, &source.record)
             .map_err(copy_error)?;
-        let staged = stage_source(model, &path, (backend, &source.key), &source.cited).await?;
+        let staged = guard.stage(path, &source.key, &source.cited).await?;
         let _writing = library.writes.lock().await;
         if let CopyTarget::Committed(view) = copy_target(backend, attempt.request).await? {
             clear_staged(model).await;
@@ -431,8 +433,9 @@ where
 /// runtime, since clearing a staging area is asynchronous. The copy disarms it once the
 /// attempt settled (committed, or failed and cleared).
 ///
-/// A multipart upload the OCFL module's stage had open when the copy was dropped is the
-/// module's own and is not cleared here.
+/// On native targets the stage runs as its own task ([`StageGuard::stage`]); a guard dropped
+/// while that task runs hands it to the cleanup, which waits for it to end, so the OCFL
+/// stage completes or aborts its multipart upload before the area is cleared.
 ///
 /// The guard also holds the object's stage lock ([`lock_stage`]) from before the stage until
 /// the attempt settled or, for a dropped copy, until its cleanup finished. A retry of the same
@@ -449,7 +452,17 @@ where
     root: String,
     object_id: String,
     held: Option<StageLock>,
+    /// The stage running as its own task, until the copy has its result.
+    streaming: Option<Streaming>,
 }
+
+/// The task that runs one copy's stage (native targets only).
+#[cfg(not(target_arch = "wasm32"))]
+type Streaming = tokio::task::JoinHandle<Result<StagedContent, FileError>>;
+
+/// On `wasm32` the stage runs inline in the copy, so no task is ever held.
+#[cfg(target_arch = "wasm32")]
+type Streaming = std::convert::Infallible;
 
 impl<B, R, S> StageGuard<B, R, S>
 where
@@ -472,7 +485,66 @@ where
             root: root.to_string(),
             object_id: object_id.to_string(),
             held: Some(held),
+            streaming: None,
         }
+    }
+
+    /// The library of the guarded copy.
+    ///
+    /// # Errors
+    /// `internal` once the guard was disarmed.
+    fn library(&self) -> Result<Arc<Library<B, R, S>>, FileError> {
+        self.library
+            .clone()
+            .ok_or_else(|| FileError::internal("a copy's stage guard was used after it settled"))
+    }
+
+    /// Stage the source content at `key` as the logical file `path` of the guarded object
+    /// ([`stage_source`]). On native targets the stage runs as its own task, which the guard
+    /// keeps until it ends: a copy dropped meanwhile leaves the task to finish its multipart
+    /// upload, and the cleanup waits for it before clearing, so no upload is left open. Storage
+    /// I/O; spawns a task.
+    ///
+    /// # Errors
+    /// As [`stage_source`]; `internal` when the stage's task failed.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn stage(
+        &mut self,
+        path: String,
+        key: &StorageKey,
+        cited: &(String, u64),
+    ) -> Result<StagedContent, FileError> {
+        let library = self.library()?;
+        let (root, object_id) = (self.root.clone(), self.object_id.clone());
+        let (key, cited) = (key.clone(), cited.clone());
+        let task = tokio::spawn(async move {
+            let staging = library.staging(&object_id)?;
+            let model = change_model(&library, &root, &object_id, staging);
+            let source = (library.files.backend.as_ref(), &key);
+            stage_source(&model, &path, source, &cited).await
+        });
+        let streaming = self.streaming.insert(task);
+        let staged = streaming.await;
+        self.streaming = None;
+        staged.map_err(|err| FileError::internal(format!("a copy's stage task failed: {err}")))?
+    }
+
+    /// On `wasm32`, stage inline ([`stage_source`]): the stage's futures need not be `Send`
+    /// there (API-S-010), so a copy dropped mid-stream may leave its upload open. Storage I/O.
+    ///
+    /// # Errors
+    /// As [`stage_source`].
+    #[cfg(target_arch = "wasm32")]
+    async fn stage(
+        &mut self,
+        path: String,
+        key: &StorageKey,
+        cited: &(String, u64),
+    ) -> Result<StagedContent, FileError> {
+        let library = self.library()?;
+        let staging = library.staging(&self.object_id)?;
+        let model = change_model(&library, &self.root, &self.object_id, staging);
+        stage_source(&model, &path, (library.files.backend.as_ref(), key), cited).await
     }
 
     /// The attempt settled; nothing is left for the guard to clear, and the stage lock is
@@ -500,19 +572,22 @@ where
             std::mem::take(&mut self.root),
             std::mem::take(&mut self.object_id),
         );
-        spawn_clear(library, (root, object_id), self.held.take());
+        let held = (self.held.take(), self.streaming.take());
+        spawn_clear(library, (root, object_id), held);
     }
 }
 
 /// Hand the clearing of the staging area of `object_id` at `root` of `library`, which a
 /// dropped copy left, to a task on the current Tokio runtime; without a runtime the failure is
-/// logged and the stage stays, as [`StageGuard`]'s drop documents. The task holds the
-/// object's stage lock `held` until the clearing finished. Spawns a task.
+/// logged and the stage stays, as [`StageGuard`]'s drop documents. The task first waits
+/// for the copy's stage task `streaming`, if one still runs, so its upload ends before the
+/// area is cleared, and holds the object's stage lock until the clearing finished. Spawns a
+/// task.
 #[cfg(not(target_arch = "wasm32"))]
 fn spawn_clear<B, R, S>(
     library: Arc<Library<B, R, S>>,
     (root, object_id): (String, String),
-    held: Option<StageLock>,
+    (held, streaming): (Option<StageLock>, Option<Streaming>),
 ) where
     B: StorageBackend + 'static,
     R: VersionReservations + 'static,
@@ -523,9 +598,25 @@ fn spawn_clear<B, R, S>(
         return;
     };
     runtime.spawn(async move {
+        wait_for_stage(streaming).await;
         clear_abandoned(&library, &root, &object_id).await;
         drop(held);
     });
+}
+
+/// Wait until a dropped copy's stage task `streaming`, if any, has ended, so its multipart
+/// upload is completed or aborted by the OCFL stage itself; its outcome is logged, since the
+/// copy that wanted it is gone. Waits on a task.
+#[cfg(not(target_arch = "wasm32"))]
+async fn wait_for_stage(streaming: Option<Streaming>) {
+    let Some(task) = streaming else {
+        return;
+    };
+    match task.await {
+        Ok(Ok(_)) => {}
+        Ok(Err(err)) => tracing::debug!(error = ?err, "a dropped copy's stage failed"),
+        Err(err) => tracing::warn!(error = %err, "a dropped copy's stage task failed"),
+    }
 }
 
 /// On `wasm32` the storage backends need not be `Send` (API-S-010), so a dropped copy's
@@ -535,7 +626,7 @@ fn spawn_clear<B, R, S>(
 fn spawn_clear<B, R, S>(
     _library: Arc<Library<B, R, S>>,
     _place: (String, String),
-    _held: Option<StageLock>,
+    _held: (Option<StageLock>, Option<Streaming>),
 ) {
     tracing::warn!("a dropped copy's staging area is not cleared on this target");
 }

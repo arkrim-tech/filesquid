@@ -433,3 +433,49 @@ fn the_engine_bounds_are_the_bounds_the_copy_promises() {
         "64 MiB parts"
     );
 }
+
+/// A source whose copy writes one full 64 MiB part before its last ranged read: 72 MiB.
+const PAST_ONE_PART: u64 = 72 * MIB;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_copy_dropped_while_it_streams_leaves_no_upload_behind() {
+    let rig = Arc::new(FilesRig::new().await);
+    let source = import_source(&rig, "film.mov", PAST_ONE_PART, Fill::Pattern).await;
+    let objects = object_count(&rig);
+    let (root, before) = (rig.root.clone(), rig.root.chunk_reads());
+    let (streaming, streaming_seen) = mpsc::channel::<()>();
+    let (dropped, dropped_seen) = mpsc::channel::<()>();
+    let hand_over = Mutex::new((streaming, dropped_seen));
+    let fired = AtomicBool::new(false);
+    // The hash pass reads 9 chunks; the copy pass writes its first part after its 8th.
+    rig.root.on_read(Box::new(move || {
+        if root.chunk_reads() >= before + 18 && !fired.swap(true, Ordering::SeqCst) {
+            let (streaming, dropped_seen) = &*hand_over.lock().expect("hand-over");
+            streaming.send(()).expect("the test waits for the stream");
+            dropped_seen
+                .recv_timeout(HAND_OVER)
+                .expect("the test drops the copy");
+        }
+    }));
+    let copying = {
+        let (rig, file_id) = (rig.clone(), source.file_id.clone());
+        tokio::spawn(async move { copy(&rig, &file_id).await })
+    };
+    let waiting = tokio::task::spawn_blocking(move || streaming_seen.recv_timeout(HAND_OVER));
+    waiting
+        .await
+        .expect("joined")
+        .expect("the copy wrote its first part");
+    assert!(
+        !staged_files(&rig).is_empty(),
+        "the copy had an upload open"
+    );
+    copying.abort();
+    dropped.send(()).expect("the copy waits to be dropped");
+    assert!(copying.await.expect_err("dropped").is_cancelled());
+    assert_eq!(
+        wait_until_unstaged(&rig).await,
+        Vec::<std::path::PathBuf>::new()
+    );
+    assert_eq!(object_count(&rig), objects, "no object was committed");
+}
