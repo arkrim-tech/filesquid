@@ -1,0 +1,110 @@
+resources/filesquid-orchestrator-status.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 9-10
+.agents/kb/semantic-versioning.md
+  s_7fb1102314322b::t_cdb1878818eb31 1-3,5-13,15-22,24-28,30-32,53-59,61-66,81,83,98-104,117-118
+  s_7fb1102314322b::t_f83e35ef7f8dac 4,14,23,29,33-52,60,67-80,82,84-97,105-116
+apps/imagesquid/resources/prd.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 23,612,738,798
+  s_7fb1102314322b::t_2bde61bc516610 27
+.agents/kb/index.md
+  s_7fb1102314322b::t_f6fe36f839044a 18
+resources/implementation-plan.md
+  s_7fb1102314322b::t_2bde61bc516610 44-52
+  s_7fb1102314322b::t_a139c8debe2331 53,55,59-60,88,475,569,616,661,1302
+  s_7fb1102314322b::t_2e2d72d72b8db5 56-57,131,331,348,367,375,383,392,401,418,427-428,446,457,466,478,487,496,505,514,523,526,532,535,541,549-551,558-559,567,590,599,619,625,644,660,662,686,694,713,741,743,746,755,764,773,791,810,871,1007,1010,1046,1133,1136,1286,1288,1300-1301
+resources/architecture/029-filesquid-unified-product-and-distributions.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 15,17,19,23,34,67-68,102
+resources/architecture/component-diagram.html
+  s_7fb1102314322b::t_2e2d72d72b8db5 98,105,255-256
+resources/architecture/032-hosting-and-privacy-model.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 34-35
+apps/filesquid/crates/api/resources/plan.md
+  s_7fb1102314322b::t_a139c8debe2331 39-40
+  s_7fb1102314322b::t_2e2d72d72b8db5 57-58,426,440,449,458,467,485,506,520,531,608,617
+apps/filesquid/crates/server/resources/plan.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 55
+resources/architecture/038-import-file-record.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 13,62,73,82
+resources/architecture/040-prov-o-history.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 17,22,30,36,67,82,91,93,99
+resources/implementation-plan-checklist.md
+  s_7fb1102314322b::t_a139c8debe2331 188,190,214,238,247,265,302,304,312
+  s_7fb1102314322b::t_2e2d72d72b8db5 35,194,208,236,240,249,267,307,315,317
+resources/product-vision.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 22,169,203,275,278,679
+  s_7fb1102314322b::t_2bde61bc516610 678
+resources/prd.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 11,13,818,822,870,897,913,1118,1209,1238,1244,1246,1270,1442,1528,1550,1562-1563,1566,1618
+  s_7fb1102314322b::t_2bde61bc516610 1075-1076,1536,1541-1545,1547
+  s_7fb1102314322b::t_a139c8debe2331 1082
+apps/filesquid/crates/ocfl/resources/plan.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 163
+resources/architecture/020-distribution-web-and-tauri.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 17,28
+  s_7fb1102314322b::t_a139c8debe2331 19
+resources/architecture/030-filesquid-api-and-transports.md
+  s_7fb1102314322b::t_a139c8debe2331 13,193
+resources/architecture.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 9,21,461-463,510,512,518,832,850
+  s_7fb1102314322b::t_2bde61bc516610 428,531
+resources/architecture/037-c2pa-in-release-2.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 7,13,17,24-25,30-31,33-34,40,48-49,54,56,61-64,71-72
+  s_7fb1102314322b::t_2bde61bc516610 73
+apps/filesquid/ui/resources/plan.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 115,244,293,318,345
+apps/filesquid/crates/desktop/resources/srs.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 15
+apps/filesquid/crates/desktop/tests/e2e/specs/content-handles.e2e.mjs
+  s_7fb1102314322b::t_a139c8debe2331 182-183
+apps/filesquid/crates/c2pa/resources/plan.md
+  s_7fb1102314322b::t_a139c8debe2331 5
+resources/tasks/Task-docs-semantic-versioning-releases-Walkthrough.md
+  s_7fb1102314322b::t_964c44fb729548 109,111
+  s_7fb1102314322b::t_8a56d26c098d74 32
+  s_7fb1102314322b::t_e484a554b5ce03 1-31,33-108,110
+resources/capability-register.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 166,389
+resources/ui-mockups/v1/README.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 3
+resources/architecture/README.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 28,37,43,45
+resources/srs.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 1067,1136,1138,1546
+  s_7fb1102314322b::t_2bde61bc516610 826
+apps/imagesquid/resources/product-vision.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 137
+apps/filesquid/crates/desktop/resources/plan.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 159,393,446,473
+apps/filesquid/crates/core/resources/plan.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 148
+apps/imagesquid/resources/plan.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 15,287
+resources/ui-mockups/v2/README.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 124
+AGENTS.md
+  s_7fb1102314322b::t_3b07527a91e12c 89
+  s_7fb1102314322b::t_2bde61bc516610 111
+.agents/rules/pr-review-loop.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 28,37-38,43
+  s_7fb1102314322b::t_a139c8debe2331 36
+apps/filesquid/crates/metadata/resources/plan.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 61
+resources/architecture/035-macos-first-desktop-mvp.md
+  s_7fb1102314322b::t_2e2d72d72b8db5 13,15,17,33,42,52,59,62,67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f164c454f9893fb6773669da6eb666c8e729d48d",
+  "prompts": {},
+  "sessions": {
+    "s_7fb1102314322b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b0b630d8-e6a4-442b-9263-a9afcbefd283",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
