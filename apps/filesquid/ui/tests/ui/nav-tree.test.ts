@@ -516,6 +516,26 @@ describe("<fs-nav-tree> sections and pins", () => {
   });
 });
 
+describe("<fs-nav-tree> several libraries opened at once", () => {
+  // A reviewer on PR #185: `*` over collapsed libraries changes the kept choices once.
+  it("* expands every collapsed library in one change of the kept choices", async () => {
+    const { root, store } = await mount(new MemoryNavigationSource(twoLibraries), {
+      collapsed: ["l1", "l2"],
+    });
+    const changes = vi.fn();
+    store.addEventListener("change", changes);
+    item(root, "collection", "Family").focus();
+    press(root, "*");
+    await settle();
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(store.preferences.collapsed).toEqual([]);
+    expect(item(root, "collection", "Family").getAttribute("aria-expanded")).toBe("true");
+    expect(item(root, "collection", "Archive").getAttribute("aria-expanded")).toBe("true");
+    expect(item(root, "collection", "Old").getAttribute("aria-level")).toBe("2");
+    expect(root.activeElement).toBe(item(root, "collection", "Family"));
+  });
+});
+
 describe("<fs-nav-tree> load states", () => {
   it("shows loading until the first answer, then the sections, without moving focus", async () => {
     let release: () => void = () => undefined;

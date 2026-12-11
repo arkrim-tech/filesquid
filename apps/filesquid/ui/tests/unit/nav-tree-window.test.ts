@@ -72,8 +72,7 @@ describe("treeWindow", () => {
       bottom: 10,
       overscan: 5,
     });
-    expect(noHeight.end - noHeight.start).toBeLessThanOrEqual(50);
-    expect(Number.isFinite(noHeight.end)).toBe(true);
+    expect(noHeight).toEqual({ start: 0, end: 15, lead: 0 });
   });
 
   it("keeps every section together within the rows in view plus two overscans of 5", () => {

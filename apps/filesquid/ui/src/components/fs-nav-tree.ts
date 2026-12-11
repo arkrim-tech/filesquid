@@ -724,7 +724,7 @@ export class FsNavTree extends HTMLElement {
   }
 
   /**
-   * Open several parents at once (the `*` key): the kept choices change for repositories and
+   * Open several parents at once (the `*` key): the kept choices change once for repositories and
    * libraries, at most {@link MAX_SESSION_OPEN} deeper nodes open for this session, the tree is
    * drawn once, and the children of the unread ones are read together. The nodes that answered
    * are drawn at the next animation frame, at most once a frame, so a slow read does not hold
@@ -732,12 +732,13 @@ export class FsNavTree extends HTMLElement {
    */
   private async openAll(nodes: readonly NavigationNode[]): Promise<void> {
     const opening = nodes.filter((node) => !OPEN_BY_DEFAULT.has(node.kind));
-    const kept = opening.slice(0, MAX_SESSION_OPEN);
-    for (const node of nodes) {
-      if (OPEN_BY_DEFAULT.has(node.kind)) this.store?.setCollapsed(node.node, false);
-    }
-    for (const node of kept) this.markOpened(node);
-    const unread = kept.filter((node) => !this.loaded.has(node.node) && !this.busy.has(node.node));
+    const session = opening.slice(0, MAX_SESSION_OPEN);
+    const kept = nodes.filter((node) => OPEN_BY_DEFAULT.has(node.kind));
+    this.store?.expandAll(kept.map((node) => node.node));
+    for (const node of session) this.markOpened(node);
+    const unread = session.filter(
+      (node) => !this.loaded.has(node.node) && !this.busy.has(node.node),
+    );
     for (const node of unread) this.busy.add(node.node);
     this.render();
     if (unread.length === 0) return;

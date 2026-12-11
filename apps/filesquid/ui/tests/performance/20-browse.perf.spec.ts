@@ -115,12 +115,12 @@ test.describe("warm browse, Large catalog", () => {
       result("large", "back", run.back.ready),
     ];
     await publish(info, records);
-    // Gated strictly since the navigation tree draws only its window (Task UI-F3.4): no record
-    // of this class is a known gap.
-    assertBudgets(records);
     expect(run.folders).toBeGreaterThanOrEqual(BUDGETS.samples.warm);
     expect(session.errors).toEqual([]);
     expect(session.host.unserved).toEqual([]);
+    // Gated strictly since the navigation tree draws only its window (Task UI-F3.4): no record
+    // of this class is a known gap. Last, so a missed budget does not hide the checks above.
+    assertBudgets(records);
   });
 
   test("narrowing with the sidebar filter", async ({ page }, info) => {

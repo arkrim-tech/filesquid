@@ -112,11 +112,12 @@ test("background work: opening folders under the same stream", async ({ page }, 
       ),
     ];
     await publish(info, records);
-    // Gated strictly, as the idle open-folder class is: each navigation event reads the tree
-    // again, and the tree draws only its window (Task UI-F3.4), so no record is a known gap.
-    assertBudgets(records);
     expect(session.errors).toEqual([]);
     expect(session.host.unserved).toEqual([]);
+    // Gated strictly, as the idle open-folder class is: each navigation event reads the tree
+    // again, and the tree draws only its window (Task UI-F3.4), so no record is a known gap.
+    // Last, so a missed budget does not hide the checks above.
+    assertBudgets(records);
   } finally {
     clearInterval(timer);
   }

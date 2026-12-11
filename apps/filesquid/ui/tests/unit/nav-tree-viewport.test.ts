@@ -94,7 +94,8 @@ describe("domViewport", () => {
 
   it("assumes 20 rows when nothing is measured, so the window stays small", () => {
     const { scroller, host, first } = mount();
-    vi.stubGlobal("innerHeight", 600);
+    // A window of 900 px, so the 600 px below can only be the 20 rows of 30 px.
+    vi.stubGlobal("innerHeight", 900);
     box(scroller, 0, 0);
     box(first, 0, 0);
     expect(domViewport(host).bands([first])).toEqual([{ top: 0, bottom: 600 }]);

@@ -75,11 +75,16 @@ export class BigNavigationSource implements NavigationSource {
    * @param cursor - The previous page's cursor.
    * @param limit - Page size; the source's default when omitted.
    * @returns The page.
-   * @throws ApiError 404 `not_found` for a node the tree does not hold.
+   * @throws ApiError 404 `not_found` for a node the tree does not hold, and 400
+   *   `invalid_request` for a limit that is not an integer from 1 to 1,000 or a cursor that is
+   *   not the start of a later page of the level.
    */
   list(parent: string | null, cursor?: string | null, limit?: number): Promise<NavigationPage> {
     this.calls.push({ parent, cursor: cursor ?? null });
     try {
+      if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_LIMIT)) {
+        throw invalidRequest();
+      }
       return Promise.resolve(this.page(parent, cursor ?? null, limit));
     } catch (error) {
       return Promise.reject(error instanceof Error ? error : new Error(String(error)));
@@ -140,20 +145,23 @@ export class BigNavigationSource implements NavigationSource {
   private page(parent: string | null, cursor: string | null, limit?: number): NavigationPage {
     const repository = this.repository();
     const library = this.library();
-    if (parent === null) return slice([repository], [], null, limit);
-    if (parent === BIG_REPOSITORY) return slice([library], [repository], null, limit);
+    if (parent === null || parent === BIG_REPOSITORY) {
+      if (cursor !== null) throw invalidRequest();
+      return parent === null
+        ? slice([repository], [], null, limit)
+        : slice([library], [repository], null, limit);
+    }
     const size = limit ?? this.options.pageSize ?? 200;
-    const start = Number(cursor ?? 0);
     if (parent === BIG_LIBRARY) {
-      return this.span(this.options.total, start, size, [repository, library], (i) =>
+      const total = this.options.total;
+      return this.span(total, startOf(cursor, total), size, [repository, library], (i) =>
         this.collection(i),
       );
     }
     const index = this.indexOf(parent);
     const above = [repository, library, this.collection(index)];
-    return this.span(this.options.folders?.(index) ?? 0, start, size, above, (i) =>
-      this.folder(index, i),
-    );
+    const count = this.options.folders?.(index) ?? 0;
+    return this.span(count, startOf(cursor, count), size, above, (i) => this.folder(index, i));
   }
 
   /** The 0-based index of a collection handle. */
@@ -178,6 +186,30 @@ export class BigNavigationSource implements NavigationSource {
     const nodes = Array.from({ length: Math.max(0, end - start) }, (_, i) => at(start + i));
     return { nodes, ancestors, next_cursor: end < count ? String(end) : null };
   }
+}
+
+/** Largest page the API answers. */
+const MAX_LIMIT = 1000;
+
+/** The API's refusal of a limit or a cursor. */
+function invalidRequest(): ApiError {
+  return new ApiError(400, "/api/v1/navigation", { code: "invalid_request" });
+}
+
+/**
+ * The offset a cursor stands for. The source's cursors are offsets written as plain digits, so
+ * a cursor is good when it is such a number, above 0 and below the level's size.
+ *
+ * @param cursor - The cursor, or null for the first page.
+ * @param count - The nodes in the level.
+ * @returns The offset.
+ * @throws ApiError 400 `invalid_request` for any other cursor.
+ */
+function startOf(cursor: string | null, count: number): number {
+  if (cursor === null) return 0;
+  const start = /^[1-9]\d*$/.test(cursor) ? Number(cursor) : Number.NaN;
+  if (!(start < count)) throw invalidRequest();
+  return start;
 }
 
 /** A whole small level as one page. */

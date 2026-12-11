@@ -72,8 +72,13 @@ async function serveBigNavigation(page: Page, total: number): Promise<BigNavigat
       );
       await route.fulfill({ json: body });
     } catch (error) {
-      const status = error instanceof ApiError ? error.status : 500;
-      await route.fulfill({ status, json: { code: "not_found", message: "no", retryable: false } });
+      // Only an answer of the API is served; anything else is a fault of this harness.
+      if (!(error instanceof ApiError)) throw error;
+      const code = error.status === 404 ? "not_found" : "invalid_request";
+      await route.fulfill({
+        status: error.status,
+        json: { code, message: "no", retryable: false },
+      });
     }
   });
   return source;
@@ -178,7 +183,8 @@ test("a capped level says so on screen under its last node, from the label table
   // The line sits under the last node shown, inside the scrolling area.
   const lastBox = await last.boundingBox();
   const lineBox = await line.boundingBox();
-  expect(lineBox?.y ?? 0).toBeGreaterThanOrEqual((lastBox?.y ?? 0) + (lastBox?.height ?? 0) - 1);
+  if (!lastBox || !lineBox) throw new Error("the last node or the limit line is not drawn");
+  expect(lineBox.y).toBeGreaterThanOrEqual(lastBox.y + lastBox.height - 1);
   expect(errors).toEqual([]);
 });
 

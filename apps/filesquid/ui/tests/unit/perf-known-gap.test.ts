@@ -18,6 +18,46 @@ function record(id: string, failures: string[]): Measurement {
 
 const gap: KnownGap = { ids: ["open-result", "open-feedback"], reason: "a gap for this test" };
 
+/** Most characters one call is read for; a longer call counts as having a second argument. */
+const MAX_CALL_CHARS = 10_000;
+
+/**
+ * How many arguments one call has: the commas outside every bracket of its argument list, plus
+ * one. Good enough for the specs, whose `assertBudgets` calls hold no string with a bracket or
+ * a comma.
+ *
+ * @param source The source text.
+ * @param open The index just after the call's opening parenthesis.
+ * @returns The number of arguments, or `Infinity` when the call does not close in time.
+ */
+function argumentCount(source: string, open: number): number {
+  let depth = 0;
+  let commas = 0;
+  let filled = false;
+  for (let at = open; at < Math.min(source.length, open + MAX_CALL_CHARS); at += 1) {
+    const char = source[at] as string;
+    if (char === ")" && depth === 0) return filled ? commas + 1 : 0;
+    if ("([{".includes(char)) depth += 1;
+    else if (")]}".includes(char)) depth -= 1;
+    else if (char === "," && depth === 0) commas += 1;
+    if (char.trim() !== "") filled = true;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
+/**
+ * The argument counts of every call of a function in a source text.
+ *
+ * @param source The source text.
+ * @param name The function's name.
+ * @returns One count per call, in source order.
+ */
+function callArities(source: string, name: string): number[] {
+  return [...source.matchAll(new RegExp(`\\b${name}\\(`, "g"))].map((match) =>
+    argumentCount(source, match.index + match[0].length),
+  );
+}
+
 describe("partitionFailures", () => {
   it("tolerates a limit a gap record misses and keeps every other failure strict", () => {
     const { strict, tolerated } = partitionFailures(
@@ -53,9 +93,20 @@ describe("partitionFailures", () => {
       const source = readFileSync(new URL(name, dir), "utf8");
       expect(source, name).not.toMatch(/treeGap|KnownGap/);
       // `assertBudgets` takes the records alone: a second argument would be a gap.
-      expect(source, name).not.toMatch(/assertBudgets\(\s*[\w.[\]]+\s*,/);
+      for (const arity of callArities(source, "assertBudgets")) expect(arity, name).toBe(1);
     }
     expect(readFileSync(new URL("known-gap.ts", dir), "utf8")).not.toMatch(/treeGap/);
+  });
+
+  // A reviewer on PR #185: the guard counts arguments, whatever the first one looks like.
+  it("the guard sees a second argument behind any first argument", () => {
+    const count = (call: string) => callArities(call, "assertBudgets");
+    expect(count("assertBudgets(records);")).toEqual([1]);
+    expect(count("assertBudgets(\n  records,\n);")).toEqual([2]);
+    expect(count("assertBudgets(records.filter(Boolean), { ids: [a, b], reason });")).toEqual([2]);
+    expect(count("assertBudgets(pick(records, [1, 2]));")).toEqual([1]);
+    expect(count("assertBudgets(records); assertBudgets(more, gap);")).toEqual([1, 2]);
+    expect(count("assertBudgets(records")).toEqual([Number.POSITIVE_INFINITY]);
   });
 
   it("is all strict without a gap", () => {

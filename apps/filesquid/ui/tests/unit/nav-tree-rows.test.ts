@@ -19,7 +19,7 @@ import {
   type SectionItem,
   type SectionView,
 } from "../../src/components/nav-tree-view";
-import type { NavigationKind, NavigationNode } from "../../src/navigation/model";
+import { MAX_DEPTH, type NavigationKind, type NavigationNode } from "../../src/navigation/model";
 import labels from "../../src/theme/labels.en.json";
 
 /** A node named by its handle. */
@@ -91,6 +91,25 @@ describe("sectionRows", () => {
       "a2 L2 2/2 ^0",
       "b L1 2/2 ^-1",
     ]);
+  });
+
+  it("stops at MAX_DEPTH levels: the deepest node cannot open, whatever is under it", () => {
+    const names = Array.from({ length: MAX_DEPTH + 1 }, (_, i) => `n${i + 1}`);
+    const children: Record<string, NavigationNode[]> = {};
+    names.forEach((name, i) => {
+      const under = names[i + 1];
+      if (under) children[name] = [node(under, true, "folder")];
+    });
+    const rows = sectionRows(
+      view([{ node: node("n1", true) }]),
+      context({ open: names, children }),
+    ) as NodeRow[];
+    expect(rows).toHaveLength(MAX_DEPTH);
+    expect(rows.at(-1)?.level).toBe(MAX_DEPTH);
+    expect(rows.at(-1)?.node.node).toBe(`n${MAX_DEPTH}`);
+    expect(rows.at(-2)?.expanded).toBe(true);
+    expect(rows.at(-1)?.expanded).toBeUndefined();
+    expect(rows.at(-1)?.busy).toBe(false);
   });
 
   it("says whether a parent is open, and nothing for a node without children", () => {
