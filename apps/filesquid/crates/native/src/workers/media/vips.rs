@@ -21,7 +21,7 @@ use super::MAX_EDGE;
 use libloading::{Library, Symbol};
 use serde_json::{json, Value};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Largest request the worker reads, in bytes.
 pub const MAX_REQUEST_BYTES: u64 = 64 * 1024;
@@ -41,6 +41,55 @@ const GOBJECT_NAMES: [&str; 3] = [
     "libgobject-2.0.0.dylib",
     "libgobject-2.0-0.dll",
 ];
+
+/// The libvips 8 an app bundle carries, relative to the folder of its executable
+/// (`<name>.app/Contents/MacOS`): `Contents/Frameworks` (Task DE-F3.1).
+const BUNDLED_LIBRARY: &str = "../Frameworks/libvips.42.dylib";
+
+/// GObject as an app bundle carries it, relative to the folder of its executable.
+const BUNDLED_GOBJECT: &str = "../Frameworks/libgobject-2.0.0.dylib";
+
+/// The folder a bundled worker gives libvips as `VIPSHOME`, relative to the folder of its
+/// executable. libvips loads its loader modules from `$VIPSHOME/lib/vips-modules-<version>`;
+/// the bundle carries none there, so no module from another installation is loaded.
+const BUNDLED_VIPS_HOME: &str = "../Resources/vips";
+
+/// The folder of `exe` when `exe` is the executable of a macOS app bundle, that is when it
+/// sits in `<name>.app/Contents/MacOS`. Pure.
+fn bundle_executable_folder(exe: &Path) -> Option<&Path> {
+    let folder = exe.parent()?;
+    let contents = folder.parent()?;
+    let app = contents.parent()?;
+    let is_app = app.extension().is_some_and(|e| e == "app");
+    let named = |path: &Path, name: &str| path.file_name().is_some_and(|n| n == name);
+    (is_app && named(contents, "Contents") && named(folder, "MacOS")).then_some(folder)
+}
+
+/// The libvips libraries a worker started as `exe` tries, in order. Inside a macOS app
+/// bundle that is only the copy the bundle carries, so the app never loads another
+/// installation's libvips; elsewhere it is the libvips 8 names of each platform. Pure.
+pub fn library_candidates(exe: &Path) -> Vec<PathBuf> {
+    match bundle_executable_folder(exe) {
+        Some(folder) => vec![folder.join(BUNDLED_LIBRARY)],
+        None => LIBRARY_NAMES.iter().map(PathBuf::from).collect(),
+    }
+}
+
+/// The GObject libraries a worker started as `exe` tries, in order, chosen as
+/// [`library_candidates`] chooses libvips. Pure.
+pub fn gobject_candidates(exe: &Path) -> Vec<PathBuf> {
+    match bundle_executable_folder(exe) {
+        Some(folder) => vec![folder.join(BUNDLED_GOBJECT)],
+        None => GOBJECT_NAMES.iter().map(PathBuf::from).collect(),
+    }
+}
+
+/// The `VIPSHOME` a worker started as `exe` needs: inside a macOS app bundle the bundle's
+/// `Contents/Resources/vips` folder, so libvips looks for loader modules only there (the
+/// bundle carries none); elsewhere none. Pure.
+pub fn bundled_vips_home(exe: &Path) -> Option<PathBuf> {
+    bundle_executable_folder(exe).map(|folder| folder.join(BUNDLED_VIPS_HOME))
+}
 
 /// The ImageMagick operations libvips may carry, blocked with all their subclasses.
 const MAGICK_OPERATIONS: [&str; 2] = ["VipsForeignLoadMagick", "VipsForeignSaveMagick"];
@@ -147,14 +196,15 @@ impl Vips {
     /// `libvips_unavailable` when none loads, it cannot be initialised, or it cannot block
     /// operations (libvips older than 8.13).
     fn load() -> Result<Self, &'static str> {
-        let lib = LIBRARY_NAMES
+        let exe = std::env::current_exe().map_err(|_| "libvips_unavailable")?;
+        let lib = library_candidates(&exe)
             .iter()
             // SAFETY: loading libvips runs its library constructors, which only register
             // GLib types; nothing else in this process uses GLib.
             .find_map(|name| unsafe { Library::new(name) }.ok())
             .ok_or("libvips_unavailable")?;
         // SAFETY: as above; GObject is already loaded as a dependency of libvips.
-        let gobject = GOBJECT_NAMES
+        let gobject = gobject_candidates(&exe)
             .iter()
             .find_map(|name| unsafe { Library::new(name) }.ok());
         let vips = Self { lib, gobject };
