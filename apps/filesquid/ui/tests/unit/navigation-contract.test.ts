@@ -13,9 +13,27 @@ import {
   parseNavigationPage,
 } from "../../src/navigation/contract";
 
-const repository = { node: "r", kind: "repository", name: null, has_children: true };
-const library = { node: "l1", kind: "library", name: "Family", has_children: true };
-const folder = { node: "f1", kind: "folder", name: "2025", has_children: false };
+const repository = {
+  node: "r",
+  kind: "repository",
+  name: null,
+  has_children: true,
+  collection_id: null,
+};
+const library = {
+  node: "l1",
+  kind: "library",
+  name: "Family",
+  has_children: true,
+  collection_id: null,
+};
+const folder = {
+  node: "f1",
+  kind: "folder",
+  name: "2025",
+  has_children: false,
+  collection_id: "c1",
+};
 
 /** A page with overrides. */
 const page = (over: Record<string, unknown> = {}) => ({
@@ -43,10 +61,25 @@ describe("parseNavigationPage", () => {
   });
 
   it("accepts the repository's children: a library and the unnamed Recently deleted node", () => {
-    const trash = { node: "d1", kind: "recently_deleted", name: null, has_children: false };
+    const trash = {
+      node: "d1",
+      kind: "recently_deleted",
+      name: null,
+      has_children: false,
+      collection_id: null,
+    };
     expect(
       parseNavigationPage({ nodes: [library, trash], ancestors: [repository], next_cursor: null }),
     ).toEqual({ nodes: [library, trash], ancestors: [repository], next_cursor: null });
+  });
+
+  it("keeps a destination's collection ID and reads an absent one as null (API-S-021)", () => {
+    const collection = { ...folder, node: "c1", kind: "collection", name: "Photos" };
+    const parsed = parseNavigationPage(page({ nodes: [collection, folder] }));
+    expect(parsed?.nodes.map((n) => n.collection_id)).toEqual(["c1", "c1"]);
+    const older: Record<string, unknown> = { ...folder };
+    delete older.collection_id;
+    expect(parseNavigationPage(page({ nodes: [older] }))?.nodes[0]?.collection_id).toBeNull();
   });
 
   it("keeps only the contract fields of a node, so nothing else reaches the DOM", () => {
@@ -69,6 +102,9 @@ describe("parseNavigationPage", () => {
     ["a numeric name", { ...folder, name: 3 }],
     ["has_children that is not a boolean", { ...folder, has_children: "yes" }],
     ["a node that is not an object", "f1"],
+    ["a collection ID on a library", { ...library, collection_id: "c1" }],
+    ["a collection ID that is not a string", { ...folder, collection_id: 7 }],
+    ["a null collection ID on a folder", { ...folder, collection_id: null }],
   ])("refuses a page with %s", (_case, node) => {
     expect(parseNavigationPage(page({ nodes: [node] }))).toBeUndefined();
   });
