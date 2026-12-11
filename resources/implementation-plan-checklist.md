@@ -7,10 +7,10 @@
 
 **In progress**
 
-- [Task FS-2.4](./implementation-plan.md#task-fs-2.4) Activity journal, process registry and Monitor dashboard (its first two rows finished early, ahead of its listed dependencies; reopened 2026-10-31 for the two rows moved from Task FS-1.4): 3 of 3 module rows ticked
+- [Task FS-2.4](./implementation-plan.md#task-fs-2.4) Activity journal, process registry and Monitor dashboard (its first two rows finished early, ahead of its listed dependencies; reopened 2026-10-31 for the two rows moved from Task FS-1.4) ([PR #203](https://github.com/arkrim-tech/filesquid/pull/203)): 3 of 3 module rows ticked
 - [Task FS-2.5](./implementation-plan.md#task-fs-2.5) Drive-parity views, search and version restore: 15 of 16 module rows ticked
-    - [API-F2.35](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Restore the wasm32 build of filesquid-api
-- [Task FS-2.8](./implementation-plan.md#task-fs-2.8) PROV-O history: 9 of 9 module rows ticked
+    - [API-F2.35](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Restore the wasm32 build of filesquid-api ([PR #204](https://github.com/arkrim-tech/filesquid/pull/204))
+- [Task FS-2.8](./implementation-plan.md#task-fs-2.8) PROV-O history ([PR #203](https://github.com/arkrim-tech/filesquid/pull/203)): 9 of 9 module rows ticked
 - [Task FS-3.1](./implementation-plan.md#task-fs-3.1) macOS desktop installer (early access): 2 of 3 module rows ticked
     - [DE-F3.1](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) macOS early-access DMG and the FileSquid overlay ([PR #182](https://github.com/arkrim-tech/filesquid/pull/182))
 
@@ -18,9 +18,9 @@
 
 - No new module task is ready.
 
-Generated 2026-12-11T05:57:05Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
-<!-- generated-at: 2026-12-11T05:57:05Z -->
-<!-- in-progress-prs: DE-F3.1=#182 -->
+Generated 2026-12-11T06:29:57Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
+<!-- generated-at: 2026-12-11T06:29:57Z -->
+<!-- in-progress-prs: API-F2.35=#204,DE-F3.1=#182,FS-2.4=#203,FS-2.8=#203 -->
 <!-- mvp-progress:end -->
 
 This is a short, ordered view of [implementation-plan.md](./implementation-plan.md). Each numbered item is a global task in the order the dev team expects to finish it, and the nested items are the module tasks it dispatches, taken from each module's `resources/plan.md`. Task codes link to the full task description. A box is ticked when the matching box is ticked in the source plan.
@@ -29,7 +29,7 @@ Order follows the **Dependencies** fields and the [release sequence](./implement
 
 ## MVP
 
-FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by gate Task FS-3.9 (22 of 27 done). PROV-O history (Task FS-2.8) and the durable journal with the Logs view and file panel tabs (Task FS-2.9) are in the MVP and do not depend on the `c2pa` module ([ADR 040](./architecture/040-prov-o-history.md)). C2PA is not in the MVP ([ADR 037](./architecture/037-c2pa-in-release-2.md)). The owner cut the MVP to what was built (owner decision 2026-12-10): Task FS-3.4 and the module rows now under Task FS-2.10 moved to Release A, and API-F2.32 is narrowed to the create-collection route. The MVP DMG bundles libvips, and API-F2.35 and DE-F3.5 were added to keep `main` and the hook healthy.
+FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by gate Task FS-3.9 (22 of 27 done). PROV-O history (Task FS-2.8) and the durable journal with the Logs view and file panel tabs (Task FS-2.9) are in the MVP and do not depend on the `c2pa` module ([ADR 040](./architecture/040-prov-o-history.md)). C2PA is not in the MVP ([ADR 037](./architecture/037-c2pa-in-release-2.md)). The owner cut the MVP to what was built (owner decision 2026-12-10): Task FS-3.4 and the module rows now under Task FS-2.10 moved to Release 0.2.0, and API-F2.32 is narrowed to the create-collection route. The MVP DMG bundles libvips, and API-F2.35 and DE-F3.5 were added to keep `main` and the hook healthy.
 
 1. [x] [Task FS-0.0](./implementation-plan.md#task-fs-0.0) FileSquid product switch
     - [x] [API-F0.1](../apps/filesquid/crates/api/resources/plan.md#phase-f0-crate-health-route-and-transport-spike-global-task-fs-00) Health router, contract seed and transport spike S1
@@ -182,13 +182,13 @@ FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by ga
     - [x] [DE-F3.6](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Fix the flaky event resync scenario
 27. [ ] [Task FS-3.9](./implementation-plan.md#task-fs-3.9) FileSquid MVP gate (macOS desktop)
 
-## ReleaseA
+## Release 0.2.0
 
-Release A follows the MVP (owner decision 2026-12-10): the rows deferred from the MVP, then the first backup release, closed by gate Task FS-4.3 (0 of 8 done). Three devices on one Drive's whitelist back up, sync with Automerge and restore. Each recovery point is kept in three separate stores of one deployment that stand in for three geographies. There are no accounts and no billing, and the builds are macOS only.
+Release 0.2.0 follows the MVP (owner decision 2026-12-10): the rows deferred from the MVP, then the first encrypted backup, closed by gate Task FS-4.3 (0 of 8 done). Three devices on one Drive's whitelist back up, sync with Automerge and restore. Each recovery point is kept in three separate stores of one deployment that stand in for three geographies. There are no accounts and no billing, and the builds are macOS only.
 
 ### Rows deferred from the MVP
 
-28. [ ] [Task FS-2.10](./implementation-plan.md#task-fs-2.10) Drive rows deferred from the MVP (Release A)
+28. [ ] [Task FS-2.10](./implementation-plan.md#task-fs-2.10) Drive rows deferred from the MVP (Release 0.2.0)
     - [ ] [API-F2.22](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Library history object and streamed ZIP download
     - [ ] [API-F2.23](../apps/filesquid/crates/api/resources/plan.md#phase-f2-prov-o-history-global-task-fs-28) A copy records its source in the provenance history
     - [ ] [API-F2.24](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Command envelopes on the metadata write routes
@@ -202,13 +202,13 @@ Release A follows the MVP (owner decision 2026-12-10): the rows deferred from th
     - [ ] [UI-F2.20](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Consume the row facts
     - [ ] [UI-F2.22](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Show the new API facts in the built surfaces
     - [ ] [IO-1.8](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f2-streamed-single-file-stage-global-task-12) Clear the unfinished upload of a cancelled streamed copy
-29. [ ] [Task FS-2.11](./implementation-plan.md#task-fs-2.11) Coverage reports in the hook (Release A)
+29. [ ] [Task FS-2.11](./implementation-plan.md#task-fs-2.11) Coverage reports in the hook (Release 0.2.0)
 30. [ ] [Task FS-3.4](./implementation-plan.md#task-fs-3.4) MVP performance gate (macOS desktop)
     - [x] [UI-F3.1](../apps/filesquid/ui/resources/plan.md#phase-f3-mvp-performance-global-task-fs-34) Production-build browsing performance
     - [ ] [UI-F3.4](../apps/filesquid/ui/resources/plan.md#phase-f3-mvp-performance-global-task-fs-34) Virtualised navigation tree
     - [ ] [DE-F3.2](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Packaged desktop file-browsing performance
 
-### First backup release (phase F4, first part)
+### First encrypted backup (phase F4, first part)
 
 31. [ ] [Task FS-4.1](./implementation-plan.md#task-fs-4.1) Ciphertext-only hosted service at `*.filesquid.tech`
     - [ ] [SV-F4.1](../apps/filesquid/crates/server/resources/plan.md#phase-f4-ciphertext-only-hosted-service-binary-global-task-fs-41) Hosted-service binary and dependency-graph gate
@@ -230,20 +230,20 @@ Release A follows the MVP (owner decision 2026-12-10): the rows deferred from th
     - [ ] [BE-5.1](../apps/filesquid/crates/server/resources/plan.md#phase-f4-accounts-sync-relay-snapshots-global-tasks-5255) Encrypted change relay and snapshot receipts
     - [ ] [UI-5.2](../apps/filesquid/ui/resources/plan.md#phase-f4-protection-ui-global-tasks-5153) Sync and backup status UI
     - [ ] [IO-5.1](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f4-s3-compatible-ciphertext-backend-global-task-52) S3-compatible backend with CAS on inventory heads
-35. [ ] [Task FS-4.3](./implementation-plan.md#task-fs-4.3) Release A gate: first backup release (three devices back up, sync and restore)
+35. [ ] [Task FS-4.3](./implementation-plan.md#task-fs-4.3) Release 0.2.0 gate: first backup (three devices back up, sync and restore)
 
-## ReleaseB
+## Release 0.3.0
 
-Release B follows Release A and MUST NOT start while Task FS-4.3 is open (owner decision 2026-12-10, replacing that of 2026-10-29): the Ubuntu (GNOME) and Windows Tauri desktop releases, with libvips bundled in their installers as in the MVP DMG (0 of 1 done). It does not wait on Task FS-4.2. All builds stay unsigned, with no updater.
+Release 0.3.0 follows Release 0.2.0 and MUST NOT start while Task FS-4.3 is open (owner decision 2026-12-10, replacing that of 2026-10-29): the Ubuntu (GNOME) and Windows Tauri desktop releases, with libvips bundled in their installers as in the MVP DMG (0 of 1 done). It does not wait on Task FS-4.2. All builds stay unsigned, with no updater.
 
 36. [ ] [Task FS-3.11](./implementation-plan.md#task-fs-3.11) Ubuntu (GNOME) and Windows Tauri desktop releases
     - [ ] [DE-F3.3](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Ubuntu (GNOME) and Windows installers, FileSquid overlay
     - [ ] [UI-F3.3](../apps/filesquid/ui/resources/plan.md#phase-f3r-linux-media-playback-global-task-fs-311-after-the-mvp) MediaSource video player for WebKitGTK
     - [ ] [DE-F3.4](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Per-attempt staging area for imports
 
-## Backup
+## Release 0.4.0
 
-The full backup release follows Release B (owner decision 2026-12-10) and is closed by gate Task FS-4.2 (0 of 5 done): the browser commit protocol, accounts and billing, hosted preservation with recovery points in at least three geographies, and the readiness close. Encrypted backup and sync is the primary product. The Drive UI is a feature that enables that backup, and OCFL stays behind the Drive. The rest of phase F3R waits until Task FS-4.2 is checked.
+Release 0.4.0 follows Release 0.3.0 (owner decision 2026-12-10) and is closed by gate Task FS-4.2 (0 of 5 done): the browser commit protocol, accounts and billing, hosted preservation with recovery points in at least three geographies, and the readiness close. Encrypted backup and sync is the primary product. The Drive UI is a feature that enables that backup, and OCFL stays behind the Drive. The rest of phase F3R waits until Task FS-4.2 is checked.
 
 ### Encrypted backup and sync (phase F4, the rest)
 
@@ -259,9 +259,9 @@ The full backup release follows Release B (owner decision 2026-12-10) and is clo
     - [ ] [BE-5.5](../apps/filesquid/crates/server/resources/plan.md#phase-f4-accounts-sync-relay-snapshots-global-tasks-5255) Hosted-protection readiness operational evidence
 41. [ ] [Task FS-4.2](./implementation-plan.md#task-fs-4.2) Encrypted backup and sync release gate
 
-## Release1
+## Release 1.0.0
 
-The rest of FileSquid release 1 follows Task FS-4.2 and waits while that gate is open: server host, accounts and sharing, signing, the published `ocfl` and `metadata` crates and the `@filesquid/ui` package (phase F3R), closed by gate Task FS-3.5 and followed by the ImageSquid extraction in Task FS-3.8 (0 of 13 done). Ubuntu (GNOME) and Windows Tauri desktop releases are Release B above and do not wait here. C2PA signing, edits, scans and crate publishing moved to phase C.
+The rest of FileSquid Release 1.0.0 follows Task FS-4.2 and waits while that gate is open: server host, accounts and sharing, signing, the published `ocfl` and `metadata` crates and the `@filesquid/ui` package (phase F3R), closed by gate Task FS-3.5 and followed by the ImageSquid extraction in Task FS-3.8 (0 of 13 done). Ubuntu (GNOME) and Windows Tauri desktop releases are Release 0.3.0 above and do not wait here. C2PA signing, edits, scans and crate publishing moved to phase C.
 
 42. [ ] [Task FS-3.10](./implementation-plan.md#task-fs-3.10) Server host: HTTP binding, storage root, accounts and groups
     - [ ] [SV-F1.1](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-multi-user-host-global-tasks-fs-310-and-fs-27-not-in-the-macos-desktop-mvp) HTTP and event-channel transport
@@ -296,22 +296,22 @@ The rest of FileSquid release 1 follows Task FS-4.2 and waits while that gate is
     - [ ] [MD-F3.1](../apps/filesquid/crates/metadata/resources/plan.md#phase-f3r-publish-the-crate-global-task-fs-33-after-the-mvp) Version and publish `filesquid-metadata`
     - [ ] [PV-F3.1](../apps/filesquid/crates/prov/resources/plan.md#phase-f3r-publish-the-crate-and-its-commands-global-task-fs-33-after-the-mvp) Version and publish `filesquid-prov`; `fsquid prov` commands
 50. [ ] [Task FS-3.2](./implementation-plan.md#task-fs-3.2) Multi-user server container and documentation site
-    - [ ] [SV-F3.1](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-release-1-container-and-performance-global-tasks-fs-32-fs-313) Container image and Compose service
+    - [ ] [SV-F3.1](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-release-100-container-and-performance-global-tasks-fs-32-fs-313) Container image and Compose service
 51. [ ] [Task FS-3.13](./implementation-plan.md#task-fs-3.13) Multi-user server load test
-    - [ ] [SV-F3.2](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-release-1-container-and-performance-global-tasks-fs-32-fs-313) Multi-user load test
+    - [ ] [SV-F3.2](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-release-100-container-and-performance-global-tasks-fs-32-fs-313) Multi-user load test
 52. [ ] [Task FS-3.6](./implementation-plan.md#task-fs-3.6) Optional OTLP export and reference observability profile
     - [ ] [SV-F3.3](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-optional-otlp-export-global-task-fs-36-not-in-the-macos-desktop-mvp) Store-and-forward OTLP export and reference observability profile
-53. [ ] [Task FS-3.5](./implementation-plan.md#task-fs-3.5) FileSquid release 1 gate
+53. [ ] [Task FS-3.5](./implementation-plan.md#task-fs-3.5) FileSquid Release 1.0.0 gate
 54. [ ] [Task FS-3.8](./implementation-plan.md#task-fs-3.8) Extract ImageSquid to its own repository
 
 ## Later
 
-Content Credentials, the encrypted browser host, ImageSquid, Arkrim and later work, in this checklist's dispatch order (0 of 47 done). Encrypted backup and sync is in the Backup section, immediately after the MVP. Phase A and phase L wait on the owner's order decision in Task 9.0.
+Content Credentials, the encrypted browser host, ImageSquid, Arkrim and later work, in this checklist's dispatch order (0 of 47 done). Encrypted backup and sync is in the Release 0.2.0 and Release 0.4.0 sections, after the MVP. Phase A and phase L wait on the owner's order decision in Task 9.0.
 
 
-### Content Credentials, release 2 (phase C)
+### Content Credentials, Release 1.1.0 (phase C)
 
-C2PA moved out of the MVP and release 1 ([ADR 037](./architecture/037-c2pa-in-release-2.md)). CP-0.1, CP-0.2 and CP-0.3 were finished before or alongside the move.
+C2PA moved out of the MVP and Release 1.0.0 ([ADR 037](./architecture/037-c2pa-in-release-2.md)). CP-0.1, CP-0.2 and CP-0.3 were finished before or alongside the move.
 
 55. [ ] [Task 0.17](./implementation-plan.md#task-0.17) filesquid-c2pa read and validate
     - [x] [CP-0.1](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-read-and-validate-global-task-017) Scaffold, isolation, crypto backend and oracle harness
