@@ -14,6 +14,8 @@ Accepted: 2026-10-19. Owner decision of 2026-10-19 (option B): full W3C PROV-O h
 
 Amended 2026-11-02 (owner decision, verbatim: "ADR 033 and ADR 040 - draft them for my approval to include in the same small docs PR"; the history-object work it settles was accepted on 2026-10-31, verbatim: "accept recommendations"): Decision 5 now names the history object's identifier and its path in the library's storage root, and says when it is created.
 
+Amended 2026-12-10 (owner decision, the MVP cut): the per-library history object of Decision 5, the ZIP download it records and a copy's cross-object `prov:wasDerivedFrom` are delivered after the MVP, in the first backup release (global Task FS-2.10: API-F2.22 and API-F2.23). The MVP writes every per-object record of Decision 5 and claims neither of the two. The decisions themselves are unchanged.
+
 ## Context / Requirement Reference
 
 - Requirements: [PRD F-067](../prd.md#f-067-prov-o-history-of-every-version-and-change) (new), [PRD F-042](../prd.md#f-042-ocfl-preservation-and-portable-recovery), [PRD F-061](../prd.md#f-061-activity-journal-and-live-health-monitoring), [PRD F-065](../prd.md#f-065-file-version-history-and-retention), [PRD F-046](../prd.md#f-046-media-metadata-inspection-correction-and-privacy-exports), [PRD F-043](../prd.md#f-043-c2pa-records-and-action-disclosure), vision [U-78](../product-vision.md#c2pa-module), [U-89](../product-vision.md#prov-module), [FE-082](../product-vision.md#prov-o-history), [T-037](../product-vision.md#canonical-ocfl-state-and-evidence), [T-058](../product-vision.md#canonical-ocfl-state-and-evidence), [C-056](../product-vision.md#release-sequence), [T-052](../product-vision.md#api-and-hosts).

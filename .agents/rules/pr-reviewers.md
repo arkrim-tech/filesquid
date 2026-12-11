@@ -15,8 +15,9 @@ Only the owner edits this file. An agent that observes a reviewer behaving diffe
 
 | Reviewer | Active | Required before merge | Configuration |
 |---|---|---|---|
-| CodeRabbit | Since 2026-11-14. Its free trial ends 2026-11-28. | Yes | `.coderabbit.yaml` at the repository root, read from the pull request's branch. A branch without that file is reviewed with CodeRabbit's defaults. |
-| GitHub Copilot code review | Since 2026-11-22 | Yes | The repository ruleset "CoPilot Code Review" |
+| Cubic | Yes. Since 2026-12-10. | No | Set to auto-review PRs. Can use a [cubic.yaml](https://docs.cubic.dev/configure/cubic-yaml.md) file. |
+| CodeRabbit | No. Since 2026-12-09. | No | When active, needs a `.coderabbit.yaml` at the repository root, read from the pull request's branch. A branch without that file is reviewed with CodeRabbit's defaults. |
+| GitHub Copilot code review | No. Since 2026-12-09. | No | The repository ruleset "CoPilot Code Review" |
 
 A reviewer marked "Required before merge" blocks the merge until it has reviewed the head commit and has no open finding. A reviewer marked "No" is advisory: answer its findings, but do not wait for it.
 
@@ -39,6 +40,33 @@ Each reviewer's section answers the same questions, so the loop can refer to the
 - **Findings:** where its findings appear.
 - **Never use:** actions agents MUST NOT take with it.
 - **Limits:** what can delay or stop a review, and what to do.
+
+## Cubic
+
+- **Account**: cubic-dev-ai[bot], a GitHub App.
+
+**Starts:** automatically, on every pull request when it is opened and on every push to it ("Review incremental commits" is on; owner). Draft pull requests and pull requests opened by bots are not reviewed. A missing automatic review is a fault to report to the owner.
+
+- **Reviewed the head commit**: a cubic-dev-ai[bot] review whose commit_id equals the head SHA, and whose body is a summary. Two forms were observed:
+- "N issues found across M files" (2026-12-10, #182);
+- "All reported issues were addressed across M files (changes from recent commits)" (2026-10-31, #166).
+
+The check run "cubic · AI code reviewer" also completes (observed), but it does not count by itself.
+
+- **Request a review**:
+
+- @cubic-dev-ai incremental review (changes since the last review);
+- @cubic-dev-ai review this PR (full review), as interactive comments documents. It answers - "I have started the AI code review" (observed).
+
+- **Findings**: inline review threads with priority labels P1 to P3, repeated in a "Prompt for AI agents (unresolved issues)" block in the review body (observed).
+
+- **Never use**: @cubic-dev-ai fix this issue in this branch and "open a fix PR". Fixes are the lane's job, under TDD.
+
+- **Limits**:
+
+Reviews pause at the plan's monthly or flex budget. A review body can carry "Heads up: you've reached your flex budget" (observed).
+At most 200 files and 50,000 changed lines per review.
+
 
 ## CodeRabbit
 

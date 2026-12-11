@@ -26,7 +26,7 @@ domain: Knowledge Representation, Agents, Provenance, Attestation
 
 **Purpose:** Synthesized reference for AI agents implementing or consuming **OKF v0.2** knowledge corpora. Covers bundle layout, concept frontmatter, provenance/trust/lifecycle, actors, indexes, logs, and Attested Computations. This file is itself a conformant OKF concept (`type` required; optional families present).[^okf-spec-github]
 
-**Version check (2026-11-30):** Upstream [OKF SPEC.md](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) and the local snapshot [`resources/references/okf-full-spec-v2.md`](../../resources/references/okf-full-spec-v2.md) are the same document, both headed **Version 0.2**. No newer OKF revision is declared in either source. v0.2 supersedes v0.1.[^okf-full-spec-v2]
+**Version check (2026-11-30):** Upstream [OKF SPEC.md](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) and the local snapshot `resources/references/okf-full-spec-v2.md` were the same document, both headed **Version 0.2**. No newer OKF revision was declared in either source. The local snapshot is not kept in this repository; read the upstream file. v0.2 supersedes v0.1.[^okf-full-spec-v2]
 
 **TL;DR:** OKF is a **directory of UTF-8 markdown files with YAML frontmatter**. No schema registry, no central authority, no required SDK. A **Knowledge Bundle** distributes **Concepts** (one `.md` file each). Only always-required frontmatter key is `type`. v0.2 makes five consumer questions first-class: what it was created from (**provenance**), how much to trust it (**trust**), whether it is still true (**freshness**), whether it is current (**lifecycle**), and whether a number was produced the sanctioned way (**attestation**). Every timestamp-valued key is an ISO 8601 datetime with an explicit UTC offset.
 
@@ -635,7 +635,6 @@ bundles/finance/
 | Resource | Role |
 |----------|------|
 | [OKF SPEC.md](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) | Upstream normative source (Version 0.2) |
-| [`resources/references/okf-full-spec-v2.md`](../../resources/references/okf-full-spec-v2.md) | Local full text, including Appendix A |
 | [.agents/kb/agent-skills-1.0.md](./agent-skills-1.0.md) | Agent Skills packaging (may back `executor.resource`) |
 
 ---
@@ -661,4 +660,4 @@ bundles/finance/
 | v0.1 `timestamp`? | Prefer `generated.at`; MAY fall back only if `generated` is absent |
 
 [^okf-spec-github]: OKF SPEC.md on GoogleCloudPlatform/knowledge-catalog (Version 0.2)
-[^okf-full-spec-v2]: Local snapshot `resources/references/okf-full-spec-v2.md`, same Version 0.2 text
+[^okf-full-spec-v2]: Local snapshot `resources/references/okf-full-spec-v2.md`, same Version 0.2 text (not kept in this repository)

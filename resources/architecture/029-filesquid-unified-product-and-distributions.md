@@ -18,6 +18,8 @@ Amended: 2026-10-19 by [ADR 040](./040-prov-o-history.md): the `prov` module joi
 
 Amended: 2026-10-29 (owner decision): encrypted backup and sync is the primary product immediately after the MVP. Ubuntu (GNOME) and Windows Tauri desktop releases start at the same time and do not wait on that backup release. The rest of the first consumer release follows it.
 
+Amended: 2026-12-10 (owner decision): the 2026-10-29 sequence is replaced. Backup is delivered in two releases. The first backup release lets three devices back up, sync and restore, and also delivers the scope the MVP deferred. Ubuntu (GNOME) and Windows Tauri desktop releases follow it and do not start before it closes. Accounts and billing, hosted preservation in three geographies, signing and the rest of the first consumer release follow those desktop releases ([C-025](../product-vision.md#release-sequence)).
+
 Amended: 2026-10-30 (owner decision): backup is the product in front of the Drive. The Drive UI is a feature that enables that backup. OCFL, the encrypted OCFL profile and PROV-O stay behind the Drive (Decision 7).
 
 ## Context / Requirement Reference
