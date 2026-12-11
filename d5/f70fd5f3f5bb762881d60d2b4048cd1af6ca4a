@@ -1,0 +1,55 @@
+apps/filesquid/crates/metadata/resources/srs.md
+  s_bf3253341e010c::t_d02e075b441f5a 26
+resources/assets/mvp-progress.svg
+  s_bf3253341e010c::t_d02e075b441f5a 1,35,40,43-97
+resources/ocfl-principles.md
+  s_bf3253341e010c::t_d02e075b441f5a 39-41
+resources/architecture/012-s3-compatible-ciphertext-storage.md
+  s_bf3253341e010c::t_d729f7660b31ea 75
+resources/prd.md
+  s_bf3253341e010c::t_d729f7660b31ea 25,1573
+apps/filesquid/crates/desktop/resources/plan.md
+  s_bf3253341e010c::t_d02e075b441f5a 220
+apps/filesquid/crates/metadata/resources/plan.md
+  s_bf3253341e010c::t_d02e075b441f5a 111
+resources/architecture/042-aggregate-objects-and-parent-links.md
+  s_bf3253341e010c::t_d02e075b441f5a 21-29,51,56-59,61-62,64,68,101,110,112-113
+apps/filesquid/crates/api/resources/plan.md
+  s_bf3253341e010c::t_d02e075b441f5a 635,637-638,640,646,653-654,659,663
+resources/implementation-plan-checklist.md
+  s_bf3253341e010c::t_d02e075b441f5a 4,6,24-25,187
+resources/tasks/Task-build-pin-rust-toolchain-Walkthrough.md
+  s_bf3253341e010c::t_d729f7660b31ea 18
+resources/tasks/Task-docs-adr-005-rusqlite-Walkthrough.md
+  s_bf3253341e010c::t_d729f7660b31ea 18
+resources/tasks/Task-docs-filesquid-network-Walkthrough.md
+  s_bf3253341e010c::t_54f1ea341cdc19 47,49,51-56,58,60-65,69,77,79-81,90
+apps/filesquid/crates/api/resources/srs.md
+  s_bf3253341e010c::t_d02e075b441f5a 50
+resources/implementation-plan.md
+  s_bf3253341e010c::t_d02e075b441f5a 412-413,1285,1302
+apps/filesquid/ui/resources/plan.md
+  s_bf3253341e010c::t_d02e075b441f5a 333,335-336,340
+resources/srs.md
+  s_bf3253341e010c::t_d02e075b441f5a 135
+resources/product-vision.md
+  s_bf3253341e010c::t_d729f7660b31ea 601
+resources/architecture.md
+  s_bf3253341e010c::t_d729f7660b31ea 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d5f70fd5f3f5bb762881d60d2b4048cd1af6ca4a",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
