@@ -500,10 +500,11 @@ where
     }
 
     /// Stage the source content at `key` as the logical file `path` of the guarded object
-    /// ([`stage_source`]). On native targets the stage runs as its own task, which the guard
+    /// ([`stage_source`]). On a Tokio runtime the stage runs as its own task, which the guard
     /// keeps until it ends: a copy dropped meanwhile leaves the task to finish its multipart
-    /// upload, and the cleanup waits for it before clearing, so no upload is left open. Storage
-    /// I/O; spawns a task.
+    /// upload, and the cleanup waits for it before clearing, so no upload is left open. A host
+    /// that drives the copy on another executor has no runtime to spawn on, so the stage runs
+    /// inline there ([`stage_inline`]). Storage I/O; spawns a task.
     ///
     /// # Errors
     /// As [`stage_source`]; `internal` when the stage's task failed.
@@ -515,9 +516,12 @@ where
         cited: &(String, u64),
     ) -> Result<StagedContent, FileError> {
         let library = self.library()?;
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else {
+            return stage_inline(&library, (&self.root, &self.object_id), (path, key), cited).await;
+        };
         let (root, object_id) = (self.root.clone(), self.object_id.clone());
         let (key, cited) = (key.clone(), cited.clone());
-        let task = tokio::spawn(async move {
+        let task = runtime.spawn(async move {
             let staging = library.staging(&object_id)?;
             let model = change_model(&library, &root, &object_id, staging);
             let source = (library.files.backend.as_ref(), &key);
@@ -542,9 +546,7 @@ where
         cited: &(String, u64),
     ) -> Result<StagedContent, FileError> {
         let library = self.library()?;
-        let staging = library.staging(&self.object_id)?;
-        let model = change_model(&library, &self.root, &self.object_id, staging);
-        stage_source(&model, &path, (library.files.backend.as_ref(), key), cited).await
+        stage_inline(&library, (&self.root, &self.object_id), (path, key), cited).await
     }
 
     /// The attempt settled; nothing is left for the guard to clear, and the stage lock is
@@ -629,6 +631,29 @@ fn spawn_clear<B, R, S>(
     _held: (Option<StageLock>, Option<Streaming>),
 ) {
     tracing::warn!("a dropped copy's staging area is not cleared on this target");
+}
+
+/// Stage the source content at `key` as the logical file `path` of the object `object_id` at
+/// `root` of `library`, on the caller's own task ([`stage_source`]): where no Tokio runtime
+/// can take the stage, or on `wasm32`. A copy dropped while this streams may leave the OCFL
+/// stage's multipart upload open. Storage I/O.
+///
+/// # Errors
+/// As [`stage_source`].
+async fn stage_inline<B, R, S>(
+    library: &Library<B, R, S>,
+    (root, object_id): (&str, &str),
+    (path, key): (String, &StorageKey),
+    cited: &(String, u64),
+) -> Result<StagedContent, FileError>
+where
+    B: StorageBackend,
+    R: VersionReservations,
+    S: StorageBackend,
+{
+    let staging = library.staging(object_id)?;
+    let model = change_model(library, root, object_id, staging);
+    stage_source(&model, &path, (library.files.backend.as_ref(), key), cited).await
 }
 
 /// One held stage lock of [`lock_stage`].

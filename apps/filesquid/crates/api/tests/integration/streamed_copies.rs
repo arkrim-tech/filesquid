@@ -479,3 +479,49 @@ async fn a_copy_dropped_while_it_streams_leaves_no_upload_behind() {
     );
     assert_eq!(object_count(&rig), objects, "no object was committed");
 }
+
+/// A waker that unparks the thread that polls, for [`block_on`].
+struct Unpark(std::thread::Thread);
+
+impl std::task::Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+/// The most times [`block_on`] polls one future (AGENTS.md §22).
+const MAX_POLLS: usize = 1_000_000;
+
+/// Run `future` to its end on this thread with no Tokio runtime, as a host with another
+/// executor would.
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    let waker = std::task::Waker::from(Arc::new(Unpark(std::thread::current())));
+    let mut cx = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    for _ in 0..MAX_POLLS {
+        if let std::task::Poll::Ready(out) = future.as_mut().poll(&mut cx) {
+            return out;
+        }
+        std::thread::park_timeout(Duration::from_millis(10));
+    }
+    panic!("the future did not end within {MAX_POLLS} polls");
+}
+
+#[test]
+fn a_copy_runs_on_a_host_without_a_tokio_runtime() {
+    let runtime = tokio::runtime::Runtime::new().expect("runtime");
+    let (rig, source) = runtime.block_on(async {
+        let rig = FilesRig::new().await;
+        let source = import_source(&rig, "notes.txt", MIB, Fill::Pattern).await;
+        (rig, source)
+    });
+    let request = reserved_copy(&source.file_id, "7a1b2c3d-4e5f-4a6b-8c7d-0000000000ff");
+    let copied = std::thread::scope(|scope| {
+        let worker = scope.spawn(|| block_on(rig.service.copy(request, "owner", "v1")));
+        worker.join().expect("the copy did not panic")
+    });
+    let copied = copied.expect("the copy commits");
+    let stored = runtime.block_on(stored(&rig, &copied.view.file_id));
+    assert_eq!(stored.sha256, source.sha256);
+    drop(rig);
+}
