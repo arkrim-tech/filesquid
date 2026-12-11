@@ -9,6 +9,9 @@
  * - Resource pressure: with the CPU slowed 4x (DevTools `Emulation.setCPUThrottlingRate`), the
  *   same classes run N = 100 and are reported, not asserted: the budgets are for the declared
  *   reference machine, and a slower machine's numbers must stay visible, not vanish.
+ *
+ * Order in every test: console errors and unserved requests are checked before the budgets, so
+ * a missed budget does not hide them.
  */
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { BACKGROUND_EVENTS_PER_SECOND, BUDGETS, PRESSURE_CPU_RATE } from "./budgets";
@@ -75,13 +78,13 @@ test("background work: select and open-folder keep their budgets while events st
       ),
     ];
     await publish(info, records);
-    assertBudgets(records);
     expect(sent).toBeGreaterThan(BACKGROUND_EVENTS_PER_SECOND);
+    expect(session.errors).toEqual([]);
+    expect(session.host.unserved).toEqual([]);
+    assertBudgets(records);
   } finally {
     clearInterval(timer);
   }
-  expect(session.errors).toEqual([]);
-  expect(session.host.unserved).toEqual([]);
 });
 
 test("background work: opening folders under the same stream", async ({ page }, info) => {
@@ -116,7 +119,6 @@ test("background work: opening folders under the same stream", async ({ page }, 
     expect(session.host.unserved).toEqual([]);
     // Gated strictly, as the idle open-folder class is: each navigation event reads the tree
     // again, and the tree draws only its window (Task UI-F3.4), so no record is a known gap.
-    // Last, so a missed budget does not hide the checks above.
     assertBudgets(records);
   } finally {
     clearInterval(timer);

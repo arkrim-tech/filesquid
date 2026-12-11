@@ -9,6 +9,9 @@
  * rows painted after opening a folder, going back, sorting or switching the layout) p95 <=
  * 100 ms (FS-3.4). Opening a folder is a cache miss every time: the UI keeps no view cache and
  * each folder has its own content on the host. The result of a sample is never a placeholder.
+ *
+ * Order in every test: console errors and unserved requests are checked before the budgets, so
+ * a missed budget does not hide them.
  */
 import { expect, test } from "@playwright/test";
 import { BUDGETS } from "./budgets";
@@ -77,9 +80,9 @@ test.describe("warm browse, Large catalog", () => {
       ...single("large", await keyboardClass(session)),
     ];
     await publish(info, records);
-    assertBudgets(records);
     expect(session.errors).toEqual([]);
     expect(session.host.unserved).toEqual([]);
+    assertBudgets(records);
   });
 
   test("sorting and switching the layout", async ({ page }, info) => {
@@ -96,9 +99,9 @@ test.describe("warm browse, Large catalog", () => {
       result("large", "layout", layout.ready),
     ];
     await publish(info, records);
-    assertBudgets(records);
     expect(session.errors).toEqual([]);
     expect(session.host.unserved).toEqual([]);
+    assertBudgets(records);
   });
 
   test("opening folders and going back (cache miss every time)", async ({ page }, info) => {
@@ -119,7 +122,7 @@ test.describe("warm browse, Large catalog", () => {
     expect(session.errors).toEqual([]);
     expect(session.host.unserved).toEqual([]);
     // Gated strictly since the navigation tree draws only its window (Task UI-F3.4): no record
-    // of this class is a known gap. Last, so a missed budget does not hide the checks above.
+    // of this class is a known gap.
     assertBudgets(records);
   });
 
@@ -133,9 +136,9 @@ test.describe("warm browse, Large catalog", () => {
     const run = await filterClass(session, terms);
     const records = [feedback("large", "filter", run.ack), result("large", "filter", run.ready)];
     await publish(info, records);
-    assertBudgets(records);
     expect(session.errors).toEqual([]);
     expect(session.host.unserved).toEqual([]);
+    assertBudgets(records);
   });
 });
 
