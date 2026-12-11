@@ -1,0 +1,42 @@
+apps/filesquid/crates/api/resources/srs.md
+  s_bf3253341e010c::t_77612e90aca7a9 50
+resources/architecture/041-owner-folder-libraries-and-home-collections.md
+  s_bf3253341e010c::t_77612e90aca7a9 13
+apps/filesquid/ui/resources/plan.md
+  s_bf3253341e010c::t_77612e90aca7a9 257
+resources/architecture/042-aggregate-objects-and-parent-links.md
+  s_bf3253341e010c::t_77612e90aca7a9 34,66,68,115
+resources/architecture/040-prov-o-history.md
+  s_bf3253341e010c::t_77612e90aca7a9 19
+  s_bf3253341e010c::t_16cdc7eda855c5 20
+resources/implementation-plan.md
+  s_bf3253341e010c::t_77612e90aca7a9 1303
+apps/filesquid/crates/desktop/resources/srs.md
+  s_bf3253341e010c::t_77612e90aca7a9 21
+resources/tasks/Task-docs-filesquid-network-Walkthrough.md
+  s_bf3253341e010c::t_eee976409c7ff5 145
+  s_bf3253341e010c::t_77612e90aca7a9 65,98-104
+  s_bf3253341e010c::t_fef66dc2e2dfb1 105
+resources/architecture/README.md
+  s_bf3253341e010c::t_eee976409c7ff5 29
+resources/architecture.md
+  s_bf3253341e010c::t_77612e90aca7a9 58,193,349,698,711,726,738,750,780,1096
+resources/architecture/021-uuid-v4-identifiers.md
+  s_bf3253341e010c::t_77612e90aca7a9 15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d11162bd0968eaa9f585a34462f6cf0732043ee4",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
