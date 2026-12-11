@@ -358,6 +358,17 @@ impl LibraryService {
     }
 
     /// The record and revision of `library_id`.
+    /// Whether the catalog holds `library_id`, that is, whether this host has opened it. A
+    /// lookup only: it journals nothing, so a route that refuses an unknown library journals
+    /// that refusal itself, once. Catalog I/O.
+    ///
+    /// # Errors
+    ///
+    /// Returns the catalog's error when it cannot be read.
+    pub fn has_library(&self, library_id: &LibraryId) -> Result<bool, LibraryError> {
+        Ok(self.catalog.library(library_id)?.is_some())
+    }
+
     fn open_library(&self, library_id: &LibraryId) -> Result<QueryAnswer, LibraryError> {
         let state = self
             .catalog
