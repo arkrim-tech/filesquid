@@ -1,0 +1,23 @@
+apps/filesquid/crates/api/resources/srs.md
+  s_bf3253341e010c::t_5157c5d588a5e9 50
+resources/architecture/042-aggregate-objects-and-parent-links.md
+  s_bf3253341e010c::t_14dac023178417 34-35,57,68,117
+resources/tasks/Task-docs-filesquid-network-Walkthrough.md
+  s_bf3253341e010c::t_a1bab177a2c20a 102,109,153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "720593cd60b2548dbfd660a4a0d33f5e24c08cec",
+  "prompts": {},
+  "sessions": {
+    "s_bf3253341e010c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0d239fe4-cbcd-4b9b-b236-3d8d61769c51",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
