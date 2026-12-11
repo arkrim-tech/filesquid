@@ -23,11 +23,11 @@ domain: Architecture, Standards
 
 # ISO/IEC/IEEE 42010: Systems and software engineering — Architecture description
 
-**Purpose:** This document defines the exact structure and required information for all Architecture Decision Records (ADRs) generated in this project. It ensures compliance with international standards for architecture descriptions.
+**Purpose:** This document defines the exact structure and required information for all Architecture Decision Records (ADRs) generated in this project. It ensures compliance with international standards for architecture descriptions.[^iso-42010]
 
 ## Required Information Items for ADRs
 
-Any AI Agent creating an Architecture Decision Record (ADR) in the `/docs/architecture/` directory MUST include the following 9 specific information items in the Markdown file. 
+Any AI Agent creating an Architecture Decision Record (ADR) in the `resources/architecture/ADRs/` directory MUST include the following 9 specific information items in the Markdown file. 
 
 The format MUST begin with a top-level header `# Architecture Decision Record - [Project Name]`, followed by the filename, and then the following 9 sections as Markdown headers (e.g., `## Context`, `## Decision`):
 
@@ -61,3 +61,5 @@ What happens because of this decision? What becomes easier? What becomes harder?
 
 ### 9. Related Decisions / Notes
 References to other related ADRs, outstanding issues, implementation notes, or PRs. If none exist, state "None at this time."
+
+[^iso-42010]: ISO/IEC/IEEE 42010

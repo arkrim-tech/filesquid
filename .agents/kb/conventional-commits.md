@@ -25,7 +25,7 @@ domain: Version Control, Standards
 
 # Conventional Commits 1.0.0
 
-**Purpose:** This document defines the exact formatting required for all Git commit messages in this project. It ensures a standardized, parsable, and clean history. All AI agents MUST format their commits according to this specification.
+**Purpose:** This document defines the exact formatting required for all Git commit messages in this project. It ensures a standardized, parsable, and clean history. All AI agents MUST format their commits according to this specification.[^cc-spec]
 
 ## Core Structure
 
@@ -47,7 +47,7 @@ Agents MUST use one of the following types for every commit:
 | :--- | :--- |
 | **`feat:`** | A new feature or requirement implementation (correlates with a MINOR release in semantic versioning). |
 | **`fix:`** | A bug fix (correlates with a PATCH release in semantic versioning). |
-| **`docs:`** | Documentation only changes (e.g., updating `README.md`, `AGENTS.md`, or the `/docs/kb/`). |
+| **`docs:`** | Documentation only changes (e.g., updating `README.md`, `AGENTS.md`, or the `.agents/kb/`). |
 | **`style:`** | Changes that do not affect the meaning of the code (white-space, formatting, missing semi-colons, etc). |
 | **`refactor:`** | A code change that neither fixes a bug nor adds a feature (e.g., renaming variables, extracting functions). |
 | **`perf:`** | A code change that improves performance. |
@@ -69,6 +69,8 @@ If a commit introduces a breaking API change (correlates with a MAJOR release), 
 ## Example Commits
 
 *   `docs: update ISO 42010 compliance rule in AGENTS.md`
-*   `feat: implement Gemini 3.1 Pro integration for intel fetching`
-*   `test: add Gherkin scenario for live ticker monitoring`
+*   `feat(auth): add password reset endpoint`
+*   `test: add Gherkin scenario for user login`
 *   `fix!: drop support for older SQLite schemas`
+
+[^cc-spec]: Conventional Commits 1.0.0
