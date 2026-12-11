@@ -76,10 +76,11 @@ pub struct ImportServices {
     pub recover: bool,
 }
 
-/// The import worker: its queue and its thread.
+/// The import worker: its queue, its thread, and whether its launch recovery has finished.
 pub struct ImportWorker {
     sender: SyncSender<Queued>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    recovered: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for ImportWorker {
@@ -106,14 +107,26 @@ impl ImportWorker {
             .build()
             .map_err(|err| format!("the import worker's runtime could not be built: {err}"))?;
         let (sender, receiver) = sync_channel(MAX_QUEUED_IMPORTS);
+        let recovered = Arc::new(AtomicBool::new(!services.recover));
+        let finished = recovered.clone();
         let thread = std::thread::Builder::new()
             .name("filesquid-import".into())
-            .spawn(move || worker_loop(&services, &runtime, &receiver))
+            .spawn(move || worker_loop(&services, &runtime, &receiver, &finished))
             .map_err(|err| format!("the import worker could not be started: {err}"))?;
         Ok(Self {
             sender,
             thread: Mutex::new(Some(thread)),
+            recovered,
         })
+    }
+
+    /// Whether this launch's recovery of unfinished jobs has finished: every unfinished job
+    /// was tried once (a job paused, or waiting for the retry of a failed file, is tried and
+    /// left as it is), or the recovery stopped looking after `MAX_RECOVERY_FAILURES` (5) failed
+    /// reads. Always true for a worker that does not recover. It lets a caller wait on the
+    /// recovery's end rather than for a fixed time (Task DE-F3.5).
+    pub fn recovery_finished(&self) -> bool {
+        self.recovered.load(Ordering::SeqCst)
     }
 
     /// Queue the import job `job_id`, whose source identity is `source`.
@@ -187,11 +200,12 @@ impl Recovery {
 }
 
 /// Run queued jobs, and unfinished ones whenever none is queued, until the stop flag is set
-/// or the queue closes.
+/// or the queue closes; set `recovered` once the recovery has finished.
 fn worker_loop(
     services: &ImportServices,
     runtime: &tokio::runtime::Runtime,
     receiver: &Receiver<Queued>,
+    recovered: &AtomicBool,
 ) {
     let mut recovery = Recovery {
         done: !services.recover,
@@ -205,6 +219,9 @@ fn worker_loop(
             }
             Err(RecvTimeoutError::Timeout) => recover_page(services, runtime, &mut recovery),
             Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if recovery.done {
+            recovered.store(true, Ordering::SeqCst);
         }
     }
 }
