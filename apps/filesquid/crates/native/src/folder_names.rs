@@ -23,7 +23,7 @@ use filesquid_api::local_library::FolderNames;
 use std::path::{Path, PathBuf};
 
 /// Most ancestors walked to find a folder's mount point (AGENTS.md section 22); a deeper
-/// folder answers the mount found so far.
+/// folder answers no mount point, since its mount point cannot be verified.
 const MAX_ANCESTORS: usize = 256;
 
 /// Parents whose children are external or removable volumes, named after the volume. `/mnt`

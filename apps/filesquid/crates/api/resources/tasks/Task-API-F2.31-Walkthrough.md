@@ -280,7 +280,7 @@ doc-tests: test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtere
 
 ## Review rounds
 
-The rounds are numbered across the whole pull request, as in the summary and the SRS tables above. Review round 1 (CodeRabbit and Copilot, 2026-11) made the mount point verified before it is answered, within the ancestor cap.
+The rounds are numbered across the whole pull request, as in the summary and the SRS tables above. Review round 1 (CodeRabbit and Copilot, 2026-11) changed `mount_point_of` to answer a mount point only once it is verified: the next ancestor is on another device, or it is the root. An ancestor whose metadata cannot be read, or a folder deeper than the 256-ancestor cap, answers no mount point, so an ordinary folder is never taken for a volume.
 
 Review round 2 (head `7466fb6`) merged `main`, re-bumped the contract to 0.45.0 above the open contract pull requests, and answered the five earlier CodeRabbit and Copilot threads. Two of those led to fixes: the plan row now names the ports that carry the names, and the folder-name test fixtures are removed by a drop guard.
 
@@ -288,7 +288,8 @@ In the same round, Cubic's first review (of `7466fb6`) found seven issues, all f
 
 - **`/mnt` is no volume parent.** It holds administrator mounts, so `/mnt/archive` now answers no volume name (`the_volume_name_is_the_mount_point_name_of_an_external_volume_only`, failing first).
 - **A btrfs subvolume is no mount.** On Linux a device boundary counts as a mount point only when `/proc/self/mountinfo` lists it (`only_a_point_the_mount_table_lists_is_a_mount_point`, which did not compile before `is_listed_mount_point` existed). An unreadable table answers no volume name.
-- **Process-wide log capture.** The thread-local log recorders of `unit_location_choice` and the API-S-034 steps could not see blocking threads. They are replaced by one process-wide capture per test binary (`tests/support/global_logs.rs`), whose liveness probe is logged from a `spawn_blocking` thread.
+- **Process-wide log capture in the route test.** The thread-local log recorder of `unit_location_choice` could not see blocking threads. It is replaced by one process-wide capture per test binary (`tests/support/global_logs.rs`), whose liveness probe is logged from a `spawn_blocking` thread.
+- **Process-wide log capture in the scenarios.** The API-S-034 steps ran the privacy scenario on their own runtime with a thread-local recorder, which missed the chooser and the name reads on `spawn_blocking` threads. They now read the same process-wide capture, with the probe logged from a `spawn_blocking` thread.
 - **Events and logs in the facts test.** `integration_library_facts` also checks events and log lines for both names, not only the journal.
 - **`volume_name` must be present.** The desktop route tests fail when `volume_name` is missing instead of reading it as `null`.
 - **Native excerpt.** The native test excerpt above is from a fresh run.
