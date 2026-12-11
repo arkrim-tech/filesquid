@@ -22,13 +22,22 @@ import {
 import { MAX_DEPTH, type NavigationKind, type NavigationNode } from "../../src/navigation/model";
 import labels from "../../src/theme/labels.en.json";
 
+/** The collection every folder of these fixtures is in. */
+const FOLDER_COLLECTION = "c1";
+
+/** The collection ID a node of `kind` carries (API-S-021): its own, its collection's, or none. */
+function collectionIdOf(id: string, kind: NavigationKind): string | null {
+  if (kind === "collection") return id;
+  return kind === "folder" ? FOLDER_COLLECTION : null;
+}
+
 /** A node named by its handle. */
 function node(
   id: string,
   has_children = false,
   kind: NavigationKind = "collection",
 ): NavigationNode {
-  return { node: id, kind, name: id, has_children };
+  return { node: id, kind, name: id, has_children, collection_id: collectionIdOf(id, kind) };
 }
 
 /** A section of the given top-level items. */

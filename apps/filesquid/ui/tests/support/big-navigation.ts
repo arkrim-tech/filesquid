@@ -113,12 +113,24 @@ export class BigNavigationSource implements NavigationSource {
 
   /** The repository node. */
   private repository(): NavigationNode {
-    return { node: BIG_REPOSITORY, kind: "repository", name: null, has_children: true };
+    return {
+      node: BIG_REPOSITORY,
+      kind: "repository",
+      name: null,
+      has_children: true,
+      collection_id: null,
+    };
   }
 
   /** The library node. */
   private library(): NavigationNode {
-    return { node: BIG_LIBRARY, kind: "library", name: "Family", has_children: true };
+    return {
+      node: BIG_LIBRARY,
+      kind: "library",
+      name: "Family",
+      has_children: true,
+      collection_id: null,
+    };
   }
 
   /** The collection at an index. */
@@ -128,6 +140,7 @@ export class BigNavigationSource implements NavigationSource {
       kind: "collection",
       name: (this.options.name ?? bigName)(index),
       has_children: (this.options.folders?.(index) ?? 0) > 0,
+      collection_id: bigHandle(index),
     };
   }
 
@@ -138,6 +151,7 @@ export class BigNavigationSource implements NavigationSource {
       kind: "folder",
       name: `Inner ${at + 1}`,
       has_children: false,
+      collection_id: bigHandle(index),
     };
   }
 
