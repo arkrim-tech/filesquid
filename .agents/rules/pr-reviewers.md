@@ -21,13 +21,15 @@ Only the owner edits this file. An agent that observes a reviewer behaving diffe
 
 A reviewer marked "Required before merge" blocks the merge until it has reviewed the head commit and has no open finding. A reviewer marked "No" is advisory: answer its findings, but do not wait for it.
 
-Owner decision, 2026-11-22, verbatim: "I changed my mind and want to run both CodeRabbit and Co-Pilot reviews on the same PRs side-by-side until the free trial ends upon which I will decide on the one I think works best on the Filesquid repo." Until the owner replaces the table, both reviewers are active on every pull request.
+Owner decision, 2026-11-22, verbatim: "I changed my mind and want to run both CodeRabbit and Co-Pilot reviews on the same PRs side-by-side until the free trial ends upon which I will decide on the one I think works best on the Filesquid repo." The owner has since replaced the table, so that decision no longer applies.
+
+Owner decision, 2026-12-11, verbatim: "Cubic should be only active code reviewer. CodeRabbit and Copilot should be disabled." Cubic is the only active reviewer on every pull request. The CodeRabbit and GitHub Copilot sections below are kept for reference and apply only if the owner marks that reviewer active again.
 
 Reviewers' product names may appear in this file, in pull request text and in thread replies. The role files' ban on model and tool names covers coding tools and models, not reviewers.
 
 ## What reviewers are asked to look for
 
-[`REVIEW.md`](../../REVIEW.md) at the repository root holds the review guidance, written for any reviewer. Both active reviewers read it from the pull request's branch without further configuration, together with `AGENTS.md`: CodeRabbit's published configuration schema lists `**/REVIEW.md` and `**/AGENTS.md` among the default patterns of `knowledge_base.code_guidelines.filePatterns`, and GitHub documents both file names for Copilot code review. A reviewer's own configuration holds only that reviewer's switches, never review guidance.
+[`REVIEW.md`](../../REVIEW.md) at the repository root holds the review guidance, written for any reviewer. Whether Cubic, the active reviewer, reads it without configuration has not been checked against Cubic's documentation. CodeRabbit and GitHub Copilot code review, when active, read it from the pull request's branch without further configuration, together with `AGENTS.md`: CodeRabbit's published configuration schema lists `**/REVIEW.md` and `**/AGENTS.md` among the default patterns of `knowledge_base.code_guidelines.filePatterns`, and GitHub documents both file names for Copilot code review. A reviewer's own configuration holds only that reviewer's switches, never review guidance.
 
 ## Sections every reviewer has
 
@@ -43,30 +45,21 @@ Each reviewer's section answers the same questions, so the loop can refer to the
 
 ## Cubic
 
-- **Account**: cubic-dev-ai[bot], a GitHub App.
+- **Account:** `cubic-dev-ai[bot]`, a GitHub App.
+- **Starts:** automatically, on every pull request when it is opened and on every push to it ("Review incremental commits" is on; owner). Draft pull requests and pull requests opened by bots are not reviewed. A missing automatic review is a fault to report to the owner.
+- **Reviewed the head commit:** a `cubic-dev-ai[bot]` review whose `commit_id` equals the head SHA, and whose body is a summary. Two forms were observed:
+  - "N issues found across M files" (2026-12-10, #182);
+  - "All reported issues were addressed across M files (changes from recent commits)" (2026-10-31, #166).
 
-**Starts:** automatically, on every pull request when it is opened and on every push to it ("Review incremental commits" is on; owner). Draft pull requests and pull requests opened by bots are not reviewed. A missing automatic review is a fault to report to the owner.
-
-- **Reviewed the head commit**: a cubic-dev-ai[bot] review whose commit_id equals the head SHA, and whose body is a summary. Two forms were observed:
-- "N issues found across M files" (2026-12-10, #182);
-- "All reported issues were addressed across M files (changes from recent commits)" (2026-10-31, #166).
-
-The check run "cubic · AI code reviewer" also completes (observed), but it does not count by itself.
-
-- **Request a review**:
-
-- @cubic-dev-ai incremental review (changes since the last review);
-- @cubic-dev-ai review this PR (full review), as interactive comments documents. It answers - "I have started the AI code review" (observed).
-
-- **Findings**: inline review threads with priority labels P1 to P3, repeated in a "Prompt for AI agents (unresolved issues)" block in the review body (observed).
-
-- **Never use**: @cubic-dev-ai fix this issue in this branch and "open a fix PR". Fixes are the lane's job, under TDD.
-
-- **Limits**:
-
-Reviews pause at the plan's monthly or flex budget. A review body can carry "Heads up: you've reached your flex budget" (observed).
-At most 200 files and 50,000 changed lines per review.
-
+  The check run "cubic · AI code reviewer" also completes (observed), but it does not count by itself.
+- **Request a review:** comment one of these on the pull request, as Cubic's [interactive comments](https://docs.cubic.dev/ai-review/interactive-comments.md) page documents. Cubic answers "I have started the AI code review" (observed).
+  - `@cubic-dev-ai incremental review` (changes since the last review);
+  - `@cubic-dev-ai review this PR` (full review).
+- **Findings:** inline review threads with priority labels P1 to P3, repeated in a "Prompt for AI agents (unresolved issues)" block in the review body (observed).
+- **Never use:** `@cubic-dev-ai fix this issue in this branch` and "open a fix PR". Fixes are the lane's job, under TDD.
+- **Limits:**
+  - Reviews pause at the plan's monthly or flex budget. A review body can carry "Heads up: you've reached your flex budget" (observed).
+  - At most 200 files and 50,000 changed lines per review.
 
 ## CodeRabbit
 

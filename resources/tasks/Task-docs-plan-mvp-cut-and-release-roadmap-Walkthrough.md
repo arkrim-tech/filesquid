@@ -155,7 +155,7 @@ Owner decision, 2026-12-10, verbatim: "add a plan row for the second flaky test"
 
 ## Review round 1 (Cubic, 2026-12-11)
 
-Cubic reviewed commit `3b2bee8d` and raised 31 findings. 28 are fixed in this round and 3 are answered on their threads without a change.
+Cubic reviewed commit `3b2bee8d` and raised 31 findings. 30 are fixed and 1 is answered on its thread without a change.
 
 Fixed:
 
@@ -168,8 +168,16 @@ Fixed:
 - **[filesquid-orchestrator-status.md](../filesquid-orchestrator-status.md).** The hand-over is a snapshot written before the roadmap. A dated note at its top says what the roadmap superseded: which new rows are MVP work, which open pull requests the owner merges, and the push rule on an open pull request. The sections below it are unchanged.
 - **This walkthrough.** The summary names the integration-test adjustment, and the map has 22 pairs.
 
+- **[pr-reviewers.md](../../.agents/rules/pr-reviewers.md)** (2 findings), edited at the owner's request. Owner decision, 2026-12-11, verbatim: "Fix pr-reviewers.md - Cubic should be only active code reviewer. CodeRabbit and Copilot should be disabled. Fix the Cubic section to comply with the expected format." The paragraph of 2026-11-22 no longer calls two reviewers active, the new decision is recorded, and the Cubic section uses the field layout of the other sections. The table and its "Required before merge" column are unchanged.
+
 Answered without a change:
 
-- **[pr-reviewers.md](../../.agents/rules/pr-reviewers.md)** (2 findings: the paragraph of 2026-11-22 that still calls two reviewers active, and the layout of the Cubic section). Only the owner edits that file. Both are reported to the owner.
 - **AGENTS.md section 12** (1 finding: the release priority conflicts with decoupled execution). That rule binds the PRD and the SRS. The bullet in section 12 is the owner's gate for agents and names the plan's tasks; it stays.
 
+### Knowledge base changes by the owner
+
+Owner requests, 2026-12-11, verbatim: "fix the broken links then commit and push again" and "also add json-schema.md to the kb index and README". The owner deleted `.agents/kb/beam-elixir-stack.md` and added [json-schema.md](../../.agents/kb/json-schema.md). The deletion stays ([no-silent-restore.md](../../.agents/rules/no-silent-restore.md)): the two links to the deleted file are removed from the knowledge base's [index](../../.agents/kb/index.md) and [README](../../.agents/kb/README.md), and both now list the JSON Schema reference.
+
+## Review round 2 (Cubic, 2026-12-11)
+
+Cubic reviewed commit `4c45adfb` and raised 1 finding, which is fixed: section 3.5 of [architecture.md](../architecture.md) and its diagram said without condition that recovery points are kept in at least three geographies. Both now give the first backup release's three stores of one deployment, which do not meet F-031's three-geography requirement, and the three geographies from the full backup release.
