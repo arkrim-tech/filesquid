@@ -1,0 +1,10 @@
+# Cubic reviewer configuration (owner decision, 2026-12-11).
+# Schema: https://docs.cubic.dev/configure/cubic-yaml.md
+# The one rule below hands REVIEW.md to the reviewer as its guidance text.
+# Every setting not listed here keeps its current behaviour.
+version: 1
+reviews:
+  custom_rules:
+    - name: Repository review guidance
+      file_paths:
+        - REVIEW.md
