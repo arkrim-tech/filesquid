@@ -20,6 +20,8 @@ Amended: 2026-10-18 by [ADR 037](./037-c2pa-in-release-2.md), which removes C2PA
 
 Amended: 2026-10-19 (owner decision): the app no longer shows an "early access" label; its About view states that the macOS build is not signed or notarised by Apple yet. The unsigned early-access DMG stays the MVP release vehicle and its download page keeps the label (Decision 3).
 
+Amended: 2026-12-11 by [ADR 043](./043-archive-node-and-network-deployments.md) (owner decision C-070). macOS stays the first desktop. A headless Linux `fsquid`, with no desktop shell, now ships for the archive node before any Linux desktop release. The Ubuntu (GNOME) and Windows desktop releases follow the network releases and the first backup release.
+
 ## Context / Requirement Reference
 
 - Requirements: [C-056](../product-vision.md#release-sequence) (FileSquid MVP scope), [C-025](../product-vision.md#release-sequence) (release sequence), [FE-017](../product-vision.md#cross-platform-access), [FE-075](../product-vision.md#platform-api-and-hosts), [U-34](../product-vision.md#one-api-hosts-and-distributions), [T-011](../product-vision.md#technical-requirements); [PRD F-057](../prd.md#f-057-desktop-and-server-hosts) and the [release order and dependency gates](../prd.md#release-order-and-dependency-gates).

@@ -191,13 +191,42 @@ FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by ga
     - [ ] [DE-F3.6](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Fix the flaky event resync scenario
 28. [ ] [Task FS-3.9](./implementation-plan.md#task-fs-3.9) FileSquid MVP gate (macOS desktop)
 
+## ArchiveNetwork
+
+Exploratory, on branch `docs/filesquid-network` (owner decisions 2026-12-11): the two archive network releases come directly after the MVP and before Release A (0 of 19 done). Hours are not estimated, and the module rows are written by Task AN-1.0.
+
+### Archive node, Release 0.2.0 (phase AN1)
+
+29. [ ] [Task AN-1.0](./implementation-plan.md#task-an-1.0) Archive layer crate, its SRS and plan, and feature files
+30. [ ] [Task AN-1.1](./implementation-plan.md#task-an-1.1) Engine additions: verified copy-in, read-only open and OCFL error codes
+31. [ ] [Task AN-1.2](./implementation-plan.md#task-an-1.2) Suite `fsq-arch-2026a` through OpenSSL and signed receipts
+32. [ ] [Task AN-1.3](./implementation-plan.md#task-an-1.3) Register, service accounts, declared services, `doctor` and the event log
+33. [ ] [Task AN-1.4](./implementation-plan.md#task-an-1.4) Deposit intake, session evidence, receipt and the reference script
+34. [ ] [Task AN-1.5](./implementation-plan.md#task-an-1.5) Open and restricted collections
+35. [ ] [Task AN-1.6](./implementation-plan.md#task-an-1.6) Restore by file, deposit and collection as of a date
+36. [ ] [Task AN-1.7](./implementation-plan.md#task-an-1.7) Node deployment kit for a single node
+37. [ ] [Task AN-1.8](./implementation-plan.md#task-an-1.8) Specification of the `sync` module
+38. [ ] [Task AN-1.9](./implementation-plan.md#task-an-1.9) Release 0.2.0 gate: one archive node
+
+### Archive network, Release 0.3.0 (phase AN2)
+
+39. [ ] [Task AN-2.1](./implementation-plan.md#task-an-2.1) Signed holdings lists and proof of date
+40. [ ] [Task AN-2.2](./implementation-plan.md#task-an-2.2) Pull-only replication and catch-up
+41. [ ] [Task AN-2.3](./implementation-plan.md#task-an-2.3) Audit, quarantine, repair and the audit report
+42. [ ] [Task AN-2.4](./implementation-plan.md#task-an-2.4) Node rebuild, the offline copy, exit and change of operator
+43. [ ] [Task AN-2.5](./implementation-plan.md#task-an-2.5) Removal under two signatures and the recovery rehearsal
+44. [ ] [Task AN-2.6](./implementation-plan.md#task-an-2.6) VPS-profile nodes, deployment settings and the kit's three recommended settings
+45. [ ] [Task AN-2.7](./implementation-plan.md#task-an-2.7) The `fsquid deposit` client
+46. [ ] [Task AN-2.8](./implementation-plan.md#task-an-2.8) File syncing: `fsquid sync`
+47. [ ] [Task AN-2.9](./implementation-plan.md#task-an-2.9) Release 0.3.0 gate: the archive network
+
 ## ReleaseA
 
 Release A follows the MVP (owner decision 2026-12-10): the rows deferred from the MVP, then the first backup release, closed by gate Task FS-4.3 (0 of 8 done). Three devices on one Drive's whitelist back up, sync with Automerge and restore. Each recovery point is kept in three separate stores of one deployment that stand in for three geographies. There are no accounts and no billing, and the builds are macOS only.
 
 ### Rows deferred from the MVP
 
-29. [ ] [Task FS-2.10](./implementation-plan.md#task-fs-2.10) Drive rows deferred from the MVP (Release A)
+48. [ ] [Task FS-2.10](./implementation-plan.md#task-fs-2.10) Drive rows deferred from the MVP (Release A)
     - [ ] [API-F2.22](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Library history object and streamed ZIP download
     - [ ] [API-F2.23](../apps/filesquid/crates/api/resources/plan.md#phase-f2-prov-o-history-global-task-fs-28) A copy records its source in the provenance history
     - [ ] [API-F2.24](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Command envelopes on the metadata write routes
@@ -211,41 +240,41 @@ Release A follows the MVP (owner decision 2026-12-10): the rows deferred from th
     - [ ] [UI-F2.20](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Consume the row facts
     - [ ] [UI-F2.22](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Show the new API facts in the built surfaces
     - [ ] [IO-1.8](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f2-streamed-single-file-stage-global-task-12) Clear the unfinished upload of a cancelled streamed copy
-30. [ ] [Task FS-2.11](./implementation-plan.md#task-fs-2.11) Coverage reports in the hook (Release A)
-31. [ ] [Task FS-3.4](./implementation-plan.md#task-fs-3.4) MVP performance gate (macOS desktop)
+49. [ ] [Task FS-2.11](./implementation-plan.md#task-fs-2.11) Coverage reports in the hook (Release A)
+50. [ ] [Task FS-3.4](./implementation-plan.md#task-fs-3.4) MVP performance gate (macOS desktop)
     - [x] [UI-F3.1](../apps/filesquid/ui/resources/plan.md#phase-f3-mvp-performance-global-task-fs-34) Production-build browsing performance
     - [ ] [UI-F3.4](../apps/filesquid/ui/resources/plan.md#phase-f3-mvp-performance-global-task-fs-34) Virtualised navigation tree
     - [ ] [DE-F3.2](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Packaged desktop file-browsing performance
 
 ### First backup release (phase F4, first part)
 
-32. [ ] [Task FS-4.1](./implementation-plan.md#task-fs-4.1) Ciphertext-only hosted service at `*.filesquid.tech`
+51. [ ] [Task FS-4.1](./implementation-plan.md#task-fs-4.1) Ciphertext-only hosted service at `*.filesquid.tech`
     - [ ] [SV-F4.1](../apps/filesquid/crates/server/resources/plan.md#phase-f4-ciphertext-only-hosted-service-binary-global-task-fs-41) Hosted-service binary and dependency-graph gate
     - [ ] [SV-F4.2](../apps/filesquid/crates/server/resources/plan.md#phase-f4-ciphertext-only-hosted-service-binary-global-task-fs-41) `*.filesquid.tech` deployment
     - [ ] [API-F4.1](../apps/filesquid/crates/api/resources/plan.md#phase-f4-backup-and-sync-control-global-task-fs-41) Backup and sync control routes
-33. [ ] [Task 0.6](./implementation-plan.md#task-0.6) Hosted mailbox isolation and operational schema
+52. [ ] [Task 0.6](./implementation-plan.md#task-0.6) Hosted mailbox isolation and operational schema
     - [ ] [BE-0.1](../apps/filesquid/crates/server/resources/plan.md#phase-f4-hosted-service-isolation-and-operational-foundation-global-task-06-be-06-in-global-task-fs-310) Isolation gate
     - [ ] [BE-0.2](../apps/filesquid/crates/server/resources/plan.md#phase-f4-hosted-service-isolation-and-operational-foundation-global-task-06-be-06-in-global-task-fs-310) Stdout JSON logs and Prometheus /metrics
     - [ ] [BE-0.3](../apps/filesquid/crates/server/resources/plan.md#phase-f4-hosted-service-isolation-and-operational-foundation-global-task-06-be-06-in-global-task-fs-310) PostgreSQL operational schema
     - [ ] [BE-0.4](../apps/filesquid/crates/server/resources/plan.md#phase-f4-hosted-service-isolation-and-operational-foundation-global-task-06-be-06-in-global-task-fs-310) Hosted-safe core path dependency
     - [ ] [BE-0.5](../apps/filesquid/crates/server/resources/plan.md#phase-f4-hosted-service-isolation-and-operational-foundation-global-task-06-be-06-in-global-task-fs-310) Versioned HTTPS command/query surface
-34. [ ] [Task 5.1](./implementation-plan.md#task-5.1) Client encryption, key custody, and independent crypto vectors
+53. [ ] [Task 5.1](./implementation-plan.md#task-5.1) Client encryption, key custody, and independent crypto vectors
     - [ ] [CO-5.1](../apps/filesquid/crates/core/resources/plan.md#phase-f4-protection-contracts-global-tasks-51-52) Key hierarchy and access-record types
     - [ ] [DE-5.1](../apps/filesquid/crates/desktop/resources/plan.md#phase-f4-keys-sync-hosted-ocfl-global-tasks-51-52-54-de-53-in-global-task-56-phase-i5) Key custody
     - [ ] [UI-5.1](../apps/filesquid/ui/resources/plan.md#phase-f4-protection-ui-global-tasks-5153) Unlock, key recovery, and lock/logout
-35. [ ] [Task 5.2](./implementation-plan.md#task-5.2) Personal sync, encrypted backup, and verified restore
+54. [ ] [Task 5.2](./implementation-plan.md#task-5.2) Personal sync, encrypted backup, and verified restore
     - [ ] [CO-5.2](../apps/filesquid/crates/core/resources/plan.md#phase-f4-protection-contracts-global-tasks-51-52) Sync operation, conflict, and tombstone types
     - [ ] [DE-5.2](../apps/filesquid/crates/desktop/resources/plan.md#phase-f4-keys-sync-hosted-ocfl-global-tasks-51-52-54-de-53-in-global-task-56-phase-i5) Sync and backup clients
     - [ ] [BE-5.1](../apps/filesquid/crates/server/resources/plan.md#phase-f4-accounts-sync-relay-snapshots-global-tasks-5255) Encrypted change relay and snapshot receipts
     - [ ] [UI-5.2](../apps/filesquid/ui/resources/plan.md#phase-f4-protection-ui-global-tasks-5153) Sync and backup status UI
     - [ ] [IO-5.1](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f4-s3-compatible-ciphertext-backend-global-task-52) S3-compatible backend with CAS on inventory heads
-36. [ ] [Task FS-4.3](./implementation-plan.md#task-fs-4.3) Release A gate: first backup release (three devices back up, sync and restore)
+55. [ ] [Task FS-4.3](./implementation-plan.md#task-fs-4.3) Release A gate: first backup release (three devices back up, sync and restore)
 
 ## ReleaseB
 
 Release B follows Release A and MUST NOT start while Task FS-4.3 is open (owner decision 2026-12-10, replacing that of 2026-10-29): the Ubuntu (GNOME) and Windows Tauri desktop releases, with libvips bundled in their installers as in the MVP DMG (0 of 1 done). It does not wait on Task FS-4.2. All builds stay unsigned, with no updater.
 
-37. [ ] [Task FS-3.11](./implementation-plan.md#task-fs-3.11) Ubuntu (GNOME) and Windows Tauri desktop releases
+56. [ ] [Task FS-3.11](./implementation-plan.md#task-fs-3.11) Ubuntu (GNOME) and Windows Tauri desktop releases
     - [ ] [DE-F3.3](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Ubuntu (GNOME) and Windows installers, FileSquid overlay
     - [ ] [UI-F3.3](../apps/filesquid/ui/resources/plan.md#phase-f3r-linux-media-playback-global-task-fs-311-after-the-mvp) MediaSource video player for WebKitGTK
     - [ ] [DE-F3.4](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Per-attempt staging area for imports
@@ -256,62 +285,62 @@ The full backup release follows Release B (owner decision 2026-12-10) and is clo
 
 ### Encrypted backup and sync (phase F4, the rest)
 
-38. [ ] [Task 0.11](./implementation-plan.md#task-0.11) Browser-to-canonical commit protocol
+57. [ ] [Task 0.11](./implementation-plan.md#task-0.11) Browser-to-canonical commit protocol
     - [ ] [CL-0.4](../apps/filesquid/crates/api/resources/plan.md#phase-f1-application-layer-global-task-010-cl-04-in-global-task-011-phase-f4-cl-05-in-global-task-012-phase-i1) Browser-to-canonical commit types
-39. [ ] [Task 5.3](./implementation-plan.md#task-5.3) Accounts, entitlements, and scoped job billing (F-032)
+58. [ ] [Task 5.3](./implementation-plan.md#task-5.3) Accounts, entitlements, and scoped job billing (F-032)
     - [ ] [BE-5.2](../apps/filesquid/crates/server/resources/plan.md#phase-f4-accounts-sync-relay-snapshots-global-tasks-5255) Accounts, entitlements, membership, and cancellation
     - [ ] [UI-5.3](../apps/filesquid/ui/resources/plan.md#phase-f4-protection-ui-global-tasks-5153) Accounts, entitlements, and job billing
-40. [ ] [Task 5.4](./implementation-plan.md#task-5.4) Hosted ciphertext OCFL preservation
+59. [ ] [Task 5.4](./implementation-plan.md#task-5.4) Hosted ciphertext OCFL preservation
     - [ ] [DE-5.4](../apps/filesquid/crates/desktop/resources/plan.md#phase-f4-keys-sync-hosted-ocfl-global-tasks-51-52-54-de-53-in-global-task-56-phase-i5) Hosted OCFL via filesquid-ocfl S3 backend
     - [ ] [BE-5.3](../apps/filesquid/crates/server/resources/plan.md#phase-f4-accounts-sync-relay-snapshots-global-tasks-5255) Hosted object-store receipts (no OCFL writer)
-41. [ ] [Task 5.5](./implementation-plan.md#task-5.5) Hosted-protection readiness close (C-2)
+60. [ ] [Task 5.5](./implementation-plan.md#task-5.5) Hosted-protection readiness close (C-2)
     - [ ] [BE-5.5](../apps/filesquid/crates/server/resources/plan.md#phase-f4-accounts-sync-relay-snapshots-global-tasks-5255) Hosted-protection readiness operational evidence
-42. [ ] [Task FS-4.2](./implementation-plan.md#task-fs-4.2) Encrypted backup and sync release gate
+61. [ ] [Task FS-4.2](./implementation-plan.md#task-fs-4.2) Encrypted backup and sync release gate
 
 ## Release1
 
 The rest of FileSquid release 1 follows Task FS-4.2 and waits while that gate is open: server host, accounts and sharing, signing, the published `ocfl` and `metadata` crates and the `@filesquid/ui` package (phase F3R), closed by gate Task FS-3.5 and followed by the ImageSquid extraction in Task FS-3.8 (0 of 13 done). Ubuntu (GNOME) and Windows Tauri desktop releases are Release B above and do not wait here. C2PA signing, edits, scans and crate publishing moved to phase C.
 
-43. [ ] [Task FS-3.10](./implementation-plan.md#task-fs-3.10) Server host: HTTP binding, storage root, accounts and groups
+62. [ ] [Task FS-3.10](./implementation-plan.md#task-fs-3.10) Server host: HTTP binding, storage root, accounts and groups
     - [ ] [SV-F1.1](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-multi-user-host-global-tasks-fs-310-and-fs-27-not-in-the-macos-desktop-mvp) HTTP and event-channel transport
     - [ ] [SV-F1.3](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-multi-user-host-global-tasks-fs-310-and-fs-27-not-in-the-macos-desktop-mvp) Storage root configuration
     - [ ] [API-F1.9](../apps/filesquid/crates/api/resources/plan.md#phase-f1-the-api-global-tasks-fs-11fs-14-after-the-mvp-api-f18-in-fs-15-api-f19-in-fs-310-and-api-f15-in-fs-c1) Server accounts, groups and collection permissions in the authorisation layer
     - [ ] [SV-F1.2](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-multi-user-host-global-tasks-fs-310-and-fs-27-not-in-the-macos-desktop-mvp) Accounts, groups, sessions and collection permissions
     - [ ] [BE-0.6](../apps/filesquid/crates/server/resources/plan.md#phase-f4-hosted-service-isolation-and-operational-foundation-global-task-06-be-06-in-global-task-fs-310) Allure reporting and static SPA serving
-44. [ ] [Task FS-1.5](./implementation-plan.md#task-fs-1.5) Distribution manifest and module switches
+63. [ ] [Task FS-1.5](./implementation-plan.md#task-fs-1.5) Distribution manifest and module switches
     - [ ] [API-F1.8](../apps/filesquid/crates/api/resources/plan.md#phase-f1-the-api-global-tasks-fs-11fs-14-after-the-mvp-api-f18-in-fs-15-api-f19-in-fs-310-and-api-f15-in-fs-c1) Distribution manifest and module switches
-45. [ ] [Task FS-3.7](./implementation-plan.md#task-fs-3.7) Publish `@filesquid/ui` and a versioned API contract
+64. [ ] [Task FS-3.7](./implementation-plan.md#task-fs-3.7) Publish `@filesquid/ui` and a versioned API contract
     - [ ] [API-F3.1](../apps/filesquid/crates/api/resources/plan.md#phase-f3r-versioned-api-contract-global-task-fs-37-after-the-mvp) Version and publish the API contract
     - [ ] [UI-F3.2](../apps/filesquid/ui/resources/plan.md#phase-f3r-package-publishing-global-task-fs-37-after-the-mvp) Publish `@filesquid/ui` as a versioned package
-46. [ ] [Task FS-2.3](./implementation-plan.md#task-fs-2.3) Users, groups and sharing UI on filesquid-server
+65. [ ] [Task FS-2.3](./implementation-plan.md#task-fs-2.3) Users, groups and sharing UI on filesquid-server
     - [ ] [UI-F2.6](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Users, groups and sharing UI
-47. [ ] [Task FS-2.6](./implementation-plan.md#task-fs-2.6) Virtual exhibits through the API and the default UI
+66. [ ] [Task FS-2.6](./implementation-plan.md#task-fs-2.6) Virtual exhibits through the API and the default UI
     - [ ] [API-F2.6](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Virtual exhibit operations
     - [ ] [UI-F2.13](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Virtual exhibit view
-48. [ ] [Task 8.5](./implementation-plan.md#task-8.5) Native installer signing, updater, and update recovery
+67. [ ] [Task 8.5](./implementation-plan.md#task-8.5) Native installer signing, updater, and update recovery
     - [ ] [DE-8.5](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) Installer signing, updater, and update recovery
     - [ ] [DE-8.6](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) Native-window capability regression suite
-49. [ ] [Task FS-2.7](./implementation-plan.md#task-fs-2.7) Activity stream, comments and sharing
+68. [ ] [Task FS-2.7](./implementation-plan.md#task-fs-2.7) Activity stream, comments and sharing
     - [ ] [API-F2.4](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) User activity stream, per-file activity and comments
     - [ ] [SV-F1.4](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-multi-user-host-global-tasks-fs-310-and-fs-27-not-in-the-macos-desktop-mvp) Shares, roles, links, ownership transfer and administrator switches
     - [ ] [UI-F2.10](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) `<fs-activity-panel>` and the activity view
     - [ ] [UI-F2.12](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) `<fs-sharing-panel>` and the shares view
     - [ ] [API-F2.28](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Server search operators, multi-user search and the home, personal and shares views
     - [ ] [API-F2.29](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Full-text search of PDF and plain text
-50. [ ] [Task FS-3.3](./implementation-plan.md#task-fs-3.3) Publish module crates and CLIs
+69. [ ] [Task FS-3.3](./implementation-plan.md#task-fs-3.3) Publish module crates and CLIs
     - [ ] [IO-D.1](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f3r-publish-the-crate-and-cli-global-task-fs-33-after-the-mvp-task-104-superseded) Version the public engine API
     - [ ] [IO-D.3](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f3r-publish-the-crate-and-cli-global-task-fs-33-after-the-mvp-task-104-superseded) Publish the library crate
     - [ ] [IO-D.4](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f3r-publish-the-crate-and-cli-global-task-fs-33-after-the-mvp-task-104-superseded) CLI and GitHub Release binaries
     - [ ] [MD-F3.1](../apps/filesquid/crates/metadata/resources/plan.md#phase-f3r-publish-the-crate-global-task-fs-33-after-the-mvp) Version and publish `filesquid-metadata`
     - [ ] [PV-F3.1](../apps/filesquid/crates/prov/resources/plan.md#phase-f3r-publish-the-crate-and-its-commands-global-task-fs-33-after-the-mvp) Version and publish `filesquid-prov`; `fsquid prov` commands
-51. [ ] [Task FS-3.2](./implementation-plan.md#task-fs-3.2) Multi-user server container and documentation site
+70. [ ] [Task FS-3.2](./implementation-plan.md#task-fs-3.2) Multi-user server container and documentation site
     - [ ] [SV-F3.1](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-release-1-container-and-performance-global-tasks-fs-32-fs-313) Container image and Compose service
-52. [ ] [Task FS-3.13](./implementation-plan.md#task-fs-3.13) Multi-user server load test
+71. [ ] [Task FS-3.13](./implementation-plan.md#task-fs-3.13) Multi-user server load test
     - [ ] [SV-F3.2](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-release-1-container-and-performance-global-tasks-fs-32-fs-313) Multi-user load test
-53. [ ] [Task FS-3.6](./implementation-plan.md#task-fs-3.6) Optional OTLP export and reference observability profile
+72. [ ] [Task FS-3.6](./implementation-plan.md#task-fs-3.6) Optional OTLP export and reference observability profile
     - [ ] [SV-F3.3](../apps/filesquid/crates/server/resources/plan.md#phase-f3r-optional-otlp-export-global-task-fs-36-not-in-the-macos-desktop-mvp) Store-and-forward OTLP export and reference observability profile
-54. [ ] [Task FS-3.5](./implementation-plan.md#task-fs-3.5) FileSquid release 1 gate
-55. [ ] [Task FS-3.8](./implementation-plan.md#task-fs-3.8) Extract ImageSquid to its own repository
+73. [ ] [Task FS-3.5](./implementation-plan.md#task-fs-3.5) FileSquid release 1 gate
+74. [ ] [Task FS-3.8](./implementation-plan.md#task-fs-3.8) Extract ImageSquid to its own repository
 
 ## Later
 
@@ -322,51 +351,51 @@ Content Credentials, the encrypted browser host, ImageSquid, Arkrim and later wo
 
 C2PA moved out of the MVP and release 1 ([ADR 037](./architecture/037-c2pa-in-release-2.md)). CP-0.1, CP-0.2 and CP-0.3 were finished before or alongside the move.
 
-56. [ ] [Task 0.17](./implementation-plan.md#task-0.17) filesquid-c2pa read and validate
+75. [ ] [Task 0.17](./implementation-plan.md#task-0.17) filesquid-c2pa read and validate
     - [x] [CP-0.1](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-read-and-validate-global-task-017) Scaffold, isolation, crypto backend and oracle harness
     - [x] [CP-0.2](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-read-and-validate-global-task-017) JUMBF and CBOR manifest store parsing
     - [x] [CP-0.3](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-read-and-validate-global-task-017) Hard bindings and JPEG/PNG handlers
     - [ ] [CP-0.4](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-read-and-validate-global-task-017) Signatures, certificate chains, timestamps and revocation
     - [ ] [CP-0.5](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-read-and-validate-global-task-017) Validation report and `fsquid` read/verify
-57. [ ] [Task 0.18](./implementation-plan.md#task-0.18) filesquid-c2pa manifest builder and prepared records
+76. [ ] [Task 0.18](./implementation-plan.md#task-0.18) filesquid-c2pa manifest builder and prepared records
     - [ ] [CP-0.6](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-manifest-building-global-task-018) Manifest builder and prepared records
-58. [ ] [Task FS-3.12](./implementation-plan.md#task-fs-3.12) filesquid-c2pa signing and embedding
+77. [ ] [Task FS-3.12](./implementation-plan.md#task-fs-3.12) filesquid-c2pa signing and embedding
     - [ ] [CP-0.7](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-signing-and-embedding-global-task-fs-312) Signer interface, signing and embedding
-59. [ ] [Task 2.6](./implementation-plan.md#task-2.6) filesquid-c2pa edits, formats, scans and PROV-O
+78. [ ] [Task 2.6](./implementation-plan.md#task-2.6) filesquid-c2pa edits, formats, scans and PROV-O
     - [ ] [CP-2.1](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-edits-formats-scans-and-prov-o-global-task-26) Edits, update manifests and redaction
     - [ ] [CP-2.2](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-edits-formats-scans-and-prov-o-global-task-26) Additional format handlers
     - [ ] [CP-2.3](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-edits-formats-scans-and-prov-o-global-task-26) Collection scans and reports
     - [ ] [CP-2.4](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-edits-formats-scans-and-prov-o-global-task-26) PROV-O projection feature
-60. [ ] [Task FS-C.1](./implementation-plan.md#task-fs-c.1) Content Credentials through the API and the default UI
+79. [ ] [Task FS-C.1](./implementation-plan.md#task-fs-c.1) Content Credentials through the API and the default UI
     - [ ] [API-F1.5](../apps/filesquid/crates/api/resources/plan.md#phase-f1-the-api-global-tasks-fs-11fs-14-after-the-mvp-api-f18-in-fs-15-api-f19-in-fs-310-and-api-f15-in-fs-c1) Content Credentials routes
     - [ ] [UI-F2.5](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) `<fs-credentials-panel>`
-61. [ ] [Task FS-C.2](./implementation-plan.md#task-fs-c.2) Publish `filesquid-c2pa`
+80. [ ] [Task FS-C.2](./implementation-plan.md#task-fs-c.2) Publish `filesquid-c2pa`
     - [ ] [CP-F3.1](../apps/filesquid/crates/c2pa/resources/plan.md#phase-c-publish-the-crate-global-task-fs-c2) Version and publish `filesquid-c2pa`
-62. [ ] [Task FS-C.3](./implementation-plan.md#task-fs-c.3) Content Credentials gate
+81. [ ] [Task FS-C.3](./implementation-plan.md#task-fs-c.3) Content Credentials gate
 
 ### ImageSquid capabilities, part 1 (phase I1)
 
-63. [ ] [Task 0.12](./implementation-plan.md#task-0.12) Foundation feasibility spikes (recorder, publisher, recipe/color)
+82. [ ] [Task 0.12](./implementation-plan.md#task-0.12) Foundation feasibility spikes (recorder, publisher, recipe/color)
     - [ ] [DE-0.7](../apps/filesquid/crates/desktop/resources/plan.md#phase-f0-catalog-jobs-ocfl-coordinator-global-task-05) Recorder, publisher, and recipe/color feasibility
     - [ ] [CL-0.5](../apps/filesquid/crates/api/resources/plan.md#phase-f1-application-layer-global-task-010-cl-04-in-global-task-011-phase-f4-cl-05-in-global-task-012-phase-i1) Recipe and color contracts (feasibility)
-64. [ ] [Task 1.3](./implementation-plan.md#task-1.3) Paged catalog queries and derivative handles for gallery views
+83. [ ] [Task 1.3](./implementation-plan.md#task-1.3) Paged catalog queries and derivative handles for gallery views
     - [ ] [DE-1.3](../apps/filesquid/crates/desktop/resources/plan.md#phases-f2-i1-and-f5-library-import-gallery-organize-and-setup-global-tasks-1116) Paged catalog queries and derivative handles
-65. [ ] [Task 1.4](./implementation-plan.md#task-1.4) Organize commands: albums, favorites, search, activity, and deletion
+84. [ ] [Task 1.4](./implementation-plan.md#task-1.4) Organize commands: albums, favorites, search, activity, and deletion
     - [ ] [CL-1.4](../apps/filesquid/crates/api/resources/plan.md#phases-f2-i1-and-f5-application-meaning-global-tasks-11-14-18) Organize, search, and hide/delete semantics
     - [ ] [DE-1.4](../apps/filesquid/crates/desktop/resources/plan.md#phases-f2-i1-and-f5-library-import-gallery-organize-and-setup-global-tasks-1116) Organize commands (albums, favorites, hide/delete, search)
     - [ ] [UI-I1.1](../apps/filesquid/ui/resources/plan.md#phases-i1i7-media-capabilities-in-the-default-ui-global-tasks-14-23-31-41-61-75) Default-UI previews, selection forms and media-kind filters
-66. [ ] [Task 1.5](./implementation-plan.md#task-1.5) Export, metadata extract, C2PA import records, and local OCFL recover
+85. [ ] [Task 1.5](./implementation-plan.md#task-1.5) Export, metadata extract, C2PA import records, and local OCFL recover
     - [ ] [DE-1.5](../apps/filesquid/crates/desktop/resources/plan.md#phases-f2-i1-and-f5-library-import-gallery-organize-and-setup-global-tasks-1116) Export, metadata extract, C2PA init, local OCFL recover
 
 ### Encrypted browser host (phase F5)
 
-67. [ ] [Task FS-5.1](./implementation-plan.md#task-fs-5.1) WASM API host in the browser
+86. [ ] [Task FS-5.1](./implementation-plan.md#task-fs-5.1) WASM API host in the browser
     - [ ] [API-F5.1](../apps/filesquid/crates/api/resources/plan.md#phase-f5-browser-host-global-task-fs-51) WASM build of the API for the browser host
     - [ ] [UI-F5.1](../apps/filesquid/ui/resources/plan.md#phase-f5-browser-host-global-tasks-fs-51-16-18) Browser-host bootstrap and adapter
-68. [ ] [Task 1.6](./implementation-plan.md#task-1.6) Browser uploaded-content workspace, setup, consent, and exit
+87. [ ] [Task 1.6](./implementation-plan.md#task-1.6) Browser uploaded-content workspace, setup, consent, and exit
     - [ ] [UI-1.6](../apps/filesquid/ui/resources/plan.md#phase-f5-browser-host-global-tasks-fs-51-16-18) Browser workspace, mobile-web layout, consent, setup
     - [ ] [DE-1.6](../apps/filesquid/crates/desktop/resources/plan.md#phases-f2-i1-and-f5-library-import-gallery-organize-and-setup-global-tasks-1116) Setup, diagnostics, and redacted logs
-69. [ ] [Task 1.8](./implementation-plan.md#task-1.8) Minimum browser auth, uploaded-ciphertext keys, replica bootstrap, and mutation publication
+88. [ ] [Task 1.8](./implementation-plan.md#task-1.8) Minimum browser auth, uploaded-ciphertext keys, replica bootstrap, and mutation publication
     - [ ] [BE-1.1](../apps/filesquid/crates/server/resources/plan.md#phase-f5-browser-upload-mailbox-global-task-18) Ciphertext object sessions for browser uploads
     - [ ] [BE-1.2](../apps/filesquid/crates/server/resources/plan.md#phase-f5-browser-upload-mailbox-global-task-18) Minimum account/device auth for browser uploads
     - [ ] [CL-1.6](../apps/filesquid/crates/api/resources/plan.md#phases-f2-i1-and-f5-application-meaning-global-tasks-11-14-18) Browser replica queries (WASM)
@@ -375,88 +404,88 @@ C2PA moved out of the MVP and release 1 ([ADR 037](./architecture/037-c2pa-in-re
 
 ### ImageSquid capabilities, part 2 (phases I1 to I7)
 
-70. [ ] [Task 1.7](./implementation-plan.md#task-1.7) MVP capability verification gate
-71. [ ] [Task 2.1](./implementation-plan.md#task-2.1) Multiple libraries, watched folders, and complete organize/export
+89. [ ] [Task 1.7](./implementation-plan.md#task-1.7) MVP capability verification gate
+90. [ ] [Task 2.1](./implementation-plan.md#task-2.1) Multiple libraries, watched folders, and complete organize/export
     - [ ] [DE-2.1](../apps/filesquid/crates/desktop/resources/plan.md#phase-i2-archive-and-migration-global-tasks-2125) Multiple libraries, watched folders, relocation
     - [ ] [UI-2.1](../apps/filesquid/ui/resources/plan.md#phase-i2-multiple-libraries-global-task-21) Multiple libraries and complete organize/export
-72. [ ] [Task 2.2](./implementation-plan.md#task-2.2) Saved-query evaluation, bursts, metadata write, and C2PA scans
+91. [ ] [Task 2.2](./implementation-plan.md#task-2.2) Saved-query evaluation, bursts, metadata write, and C2PA scans
     - [ ] [DE-2.2](../apps/filesquid/crates/desktop/resources/plan.md#phase-i2-archive-and-migration-global-tasks-2125) Saved-query evaluation, bursts, metadata write, C2PA scans
-73. [ ] [Task 2.3](./implementation-plan.md#task-2.3) Migration engine and file/export routes (M-A)
+92. [ ] [Task 2.3](./implementation-plan.md#task-2.3) Migration engine and file/export routes (M-A)
     - [ ] [DE-2.3](../apps/filesquid/crates/desktop/resources/plan.md#phase-i2-archive-and-migration-global-tasks-2125) Migration engine (M-A file/export)
     - [ ] [UI-I2.1](../apps/filesquid/ui/resources/plan.md#phases-i1i7-media-capabilities-in-the-default-ui-global-tasks-14-23-31-41-61-75) Default-UI import routes with preservation matrix
-74. [ ] [Task 2.4](./implementation-plan.md#task-2.4) Source-aware web clipping and HTTP evidence (F-041)
+93. [ ] [Task 2.4](./implementation-plan.md#task-2.4) Source-aware web clipping and HTTP evidence (F-041)
     - [ ] [DE-2.4](../apps/filesquid/crates/desktop/resources/plan.md#phase-i2-archive-and-migration-global-tasks-2125) HTTP recorder and encrypted evidence
-75. [ ] [Task 2.5](./implementation-plan.md#task-2.5) M-B native Apple acquisition (PhotoKit)
+94. [ ] [Task 2.5](./implementation-plan.md#task-2.5) M-B native Apple acquisition (PhotoKit)
     - [ ] [DE-2.5](../apps/filesquid/crates/desktop/resources/plan.md#phase-i2-archive-and-migration-global-tasks-2125) M-B PhotoKit acquisition
-76. [ ] [Task 3.1](./implementation-plan.md#task-3.1) Recipe documents and render workers (composition, tone, detail, RAW)
+95. [ ] [Task 3.1](./implementation-plan.md#task-3.1) Recipe documents and render workers (composition, tone, detail, RAW)
     - [ ] [CL-3.1](../apps/filesquid/crates/api/resources/plan.md#phases-i3-i4-and-l-later-meaning-slices-global-tasks-31-41-92) Recipe documents for the studio
     - [ ] [DE-3.1](../apps/filesquid/crates/desktop/resources/plan.md#phase-i3-editing-workers-global-task-31) Recipe render worker (composition, tone, detail, RAW)
     - [ ] [UI-I3.1](../apps/filesquid/ui/resources/plan.md#phases-i1i7-media-capabilities-in-the-default-ui-global-tasks-14-23-31-41-61-75) Default-UI recipe indicator, version revert and RAW pairs
-77. [ ] [Task 4.1](./implementation-plan.md#task-4.1) People, pets, places, trips, and semantic search indexes
+96. [ ] [Task 4.1](./implementation-plan.md#task-4.1) People, pets, places, trips, and semantic search indexes
     - [ ] [CL-4.1](../apps/filesquid/crates/api/resources/plan.md#phases-i3-i4-and-l-later-meaning-slices-global-tasks-31-41-92) Identity and discovery corrections
     - [ ] [DE-4.1](../apps/filesquid/crates/desktop/resources/plan.md#phase-i4-discovery-and-byo-ai-global-tasks-41-42) Local indexes (people, OCR, places)
     - [ ] [UI-I4.1](../apps/filesquid/ui/resources/plan.md#phases-i1i7-media-capabilities-in-the-default-ui-global-tasks-14-23-31-41-61-75) Default-UI identities, content search and location
-78. [ ] [Task 4.2](./implementation-plan.md#task-4.2) BYO AI connections and per-task model choice
+97. [ ] [Task 4.2](./implementation-plan.md#task-4.2) BYO AI connections and per-task model choice
     - [ ] [DE-4.2](../apps/filesquid/crates/desktop/resources/plan.md#phase-i4-discovery-and-byo-ai-global-tasks-41-42) BYO model connections
-79. [ ] [Task 5.6](./implementation-plan.md#task-5.6) Collaboration qualify (shared albums and family)
+98. [ ] [Task 5.6](./implementation-plan.md#task-5.6) Collaboration qualify (shared albums and family)
     - [ ] [DE-5.3](../apps/filesquid/crates/desktop/resources/plan.md#phase-f4-keys-sync-hosted-ocfl-global-tasks-51-52-54-de-53-in-global-task-56-phase-i5) Shared library key envelopes
-80. [ ] [Task 6.1](./implementation-plan.md#task-6.1) Memory, slideshow, print, and project rendering
+99. [ ] [Task 6.1](./implementation-plan.md#task-6.1) Memory, slideshow, print, and project rendering
     - [ ] [DE-6.1](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) Memories and print/slideshow render
     - [ ] [UI-I5.1](../apps/filesquid/ui/resources/plan.md#phases-i1i7-media-capabilities-in-the-default-ui-global-tasks-14-23-31-41-61-75) Default-UI rendered memories and print or PDF
-81. [ ] [Task 7.1](./implementation-plan.md#task-7.1) AI-assisted cleanup and styles (F-014)
+100. [ ] [Task 7.1](./implementation-plan.md#task-7.1) AI-assisted cleanup and styles (F-014)
     - [ ] [DE-7.1](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) AI-assisted cleanup worker (F-014)
-82. [ ] [Task 7.2](./implementation-plan.md#task-7.2) Portrait, depth, Cinematic, and spatial media (F-015)
+101. [ ] [Task 7.2](./implementation-plan.md#task-7.2) Portrait, depth, Cinematic, and spatial media (F-015)
     - [ ] [DE-7.2](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) Portrait, depth, Cinematic, spatial workers (F-015)
-83. [ ] [Task 7.3](./implementation-plan.md#task-7.3) Remaining Live Photo, burst, and motion workflows (F-016)
+102. [ ] [Task 7.3](./implementation-plan.md#task-7.3) Remaining Live Photo, burst, and motion workflows (F-016)
     - [ ] [DE-7.3](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) Remaining Live Photo and motion workers (F-016)
-84. [ ] [Task 7.4](./implementation-plan.md#task-7.4) Video and audio editing (F-017)
+103. [ ] [Task 7.4](./implementation-plan.md#task-7.4) Video and audio editing (F-017)
     - [ ] [DE-7.4](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) LGPL FFmpeg video/audio worker (F-017)
-85. [ ] [Task 7.5](./implementation-plan.md#task-7.5) Markup flattening and companion annotation (F-018 / F-036)
+104. [ ] [Task 7.5](./implementation-plan.md#task-7.5) Markup flattening and companion annotation (F-018 / F-036)
     - [ ] [DE-7.5](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) Markup flattening worker (F-018)
     - [ ] [UI-I6.1](../apps/filesquid/ui/resources/plan.md#phases-i1i7-media-capabilities-in-the-default-ui-global-tasks-14-23-31-41-61-75) Default-UI advanced media: AI marks, fallback previews, motion pairs, video properties, annotations
-86. [ ] [Task 8.1](./implementation-plan.md#task-8.1) System sharing, native camera adapters, platform matrix, and M-D audit
+105. [ ] [Task 8.1](./implementation-plan.md#task-8.1) System sharing, native camera adapters, platform matrix, and M-D audit
     - [ ] [DE-8.1](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) System sharing, remaining camera adapters, M-D
-87. [ ] [Task 8.2](./implementation-plan.md#task-8.2) C-7 paid C2PA publication and watermarking
+106. [ ] [Task 8.2](./implementation-plan.md#task-8.2) C-7 paid C2PA publication and watermarking
     - [ ] [DE-8.2](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) C-7 publication coordinator
     - [ ] [BE-8.1](../apps/filesquid/crates/server/resources/plan.md#phases-i7-and-v-publication-extensions-load-tests-global-tasks-82-83-101) Publication job status API
     - [ ] [CO-8.1](../apps/filesquid/crates/core/resources/plan.md#phases-i7-and-l-publication-institutional-and-extension-types-global-tasks-82-84-92-95-superseded) Publication job types (C-7)
-88. [ ] [Task 8.3](./implementation-plan.md#task-8.3) Optional service extensions (F-035)
+107. [ ] [Task 8.3](./implementation-plan.md#task-8.3) Optional service extensions (F-035)
     - [ ] [BE-8.2](../apps/filesquid/crates/server/resources/plan.md#phases-i7-and-v-publication-extensions-load-tests-global-tasks-82-83-101) Optional service entitlement stubs
-89. [ ] [Task 8.4](./implementation-plan.md#task-8.4) Professional Article 50 disclosure (C-024)
+108. [ ] [Task 8.4](./implementation-plan.md#task-8.4) Professional Article 50 disclosure (C-024)
     - [ ] [DE-8.4](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) Professional Article 50 disclosure rendering
     - [ ] [CO-8.2](../apps/filesquid/crates/core/resources/plan.md#phases-i7-and-l-publication-institutional-and-extension-types-global-tasks-82-84-92-95-superseded) Article 50 disclosure types
 
 ### Arkrim (phase A)
 
-90. [ ] [Task 9.0](./implementation-plan.md#task-9.0) Post-consumer order of IIIF/GLAM, ProofMode, FileSquid, and Arkrim
-91. [ ] [Task AR-1.1](./implementation-plan.md#task-ar-1.1) Arkrim distribution definition and scaffold
-92. [ ] [Task AR-1.2](./implementation-plan.md#task-ar-1.2) Curation jobs module
+109. [ ] [Task 9.0](./implementation-plan.md#task-9.0) Post-consumer order of IIIF/GLAM, ProofMode, FileSquid, and Arkrim
+110. [ ] [Task AR-1.1](./implementation-plan.md#task-ar-1.1) Arkrim distribution definition and scaffold
+111. [ ] [Task AR-1.2](./implementation-plan.md#task-ar-1.2) Curation jobs module
     - [ ] [API-A.1](../apps/filesquid/crates/api/resources/plan.md#phase-a-arkrim-modules-global-tasks-ar-12ar-14) Curation job module and routes
-93. [ ] [Task AR-1.3](./implementation-plan.md#task-ar-1.3) Parquet projection
+112. [ ] [Task AR-1.3](./implementation-plan.md#task-ar-1.3) Parquet projection
     - [ ] [IO-A.1](../apps/filesquid/crates/ocfl/resources/plan.md#phase-a-parquet-projection-global-task-ar-13) Optional `parquet` feature
     - [ ] [API-A.2](../apps/filesquid/crates/api/resources/plan.md#phase-a-arkrim-modules-global-tasks-ar-12ar-14) Parquet projection routes
-94. [ ] [Task AR-1.4](./implementation-plan.md#task-ar-1.4) FAIR reporting
+113. [ ] [Task AR-1.4](./implementation-plan.md#task-ar-1.4) FAIR reporting
     - [ ] [API-A.3](../apps/filesquid/crates/api/resources/plan.md#phase-a-arkrim-modules-global-tasks-ar-12ar-14) FAIR report routes
-95. [ ] [Task AR-1.5](./implementation-plan.md#task-ar-1.5) Arkrim dashboard distribution
+114. [ ] [Task AR-1.5](./implementation-plan.md#task-ar-1.5) Arkrim dashboard distribution
 
 ### Later candidates (phase L)
 
-96. [ ] [Task 9.1](./implementation-plan.md#task-9.1) Confirm funded institutional interoperability profiles
-97. [ ] [Task 9.2](./implementation-plan.md#task-9.2) IIIF-2 bounded institutional archive import
+115. [ ] [Task 9.1](./implementation-plan.md#task-9.1) Confirm funded institutional interoperability profiles
+116. [ ] [Task 9.2](./implementation-plan.md#task-9.2) IIIF-2 bounded institutional archive import
     - [ ] [CO-9.1](../apps/filesquid/crates/core/resources/plan.md#phases-i7-and-l-publication-institutional-and-extension-types-global-tasks-82-84-92-95-superseded) Institutional collection and IIIF transport types
     - [ ] [CL-9.1](../apps/filesquid/crates/api/resources/plan.md#phases-i3-i4-and-l-later-meaning-slices-global-tasks-31-41-92) Institutional collection mapping
     - [ ] [DE-9.1](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) IIIF-2 bounded import worker
     - [ ] [IO-9.1](../apps/filesquid/crates/ocfl/resources/plan.md#phase-l-later-objects-after-the-post-imagesquid-order-decision-global-task-92) Institutional import objects in OCFL
-98. [ ] [Task 9.3](./implementation-plan.md#task-9.3) IIIF-3 institutional publishing and annual service
+117. [ ] [Task 9.3](./implementation-plan.md#task-9.3) IIIF-3 institutional publishing and annual service
     - [ ] [DE-9.3](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) IIIF-3 projection and publish worker
     - [ ] [BE-9.1](../apps/filesquid/crates/server/resources/plan.md#phase-l-later-do-not-start-without-gates-global-tasks-93-94) Institutional service terms API
-99. [ ] [Task 9.4](./implementation-plan.md#task-9.4) Later hosted private OSS inference (F-048)
+118. [ ] [Task 9.4](./implementation-plan.md#task-9.4) Later hosted private OSS inference (F-048)
     - [ ] [BE-9.2](../apps/filesquid/crates/server/resources/plan.md#phase-l-later-do-not-start-without-gates-global-tasks-93-94) Hosted private OSS inference service
 
 ### Verification and synthesis (phase V)
 
-100. [ ] [Task 10.1](./implementation-plan.md#task-10.1) Performance and load tests
+119. [ ] [Task 10.1](./implementation-plan.md#task-10.1) Performance and load tests
     - [ ] [DE-10.1](../apps/filesquid/crates/desktop/resources/plan.md#phases-i5i7-f3-l-and-v-projects-advanced-media-sharing-publication-installers-global-tasks-61-7x-8x-9x-101) Packaged desktop performance evidence
     - [ ] [BE-10.1](../apps/filesquid/crates/server/resources/plan.md#phases-i7-and-v-publication-extensions-load-tests-global-tasks-82-83-101) k6 load tests
-101. [ ] [Task 10.2](./implementation-plan.md#task-10.2) README, Dockerization, and production handoff
-102. [ ] [Task 10.3](./implementation-plan.md#task-10.3) Architecture synthesis from codebase reality
+120. [ ] [Task 10.2](./implementation-plan.md#task-10.2) README, Dockerization, and production handoff
+121. [ ] [Task 10.3](./implementation-plan.md#task-10.3) Architecture synthesis from codebase reality

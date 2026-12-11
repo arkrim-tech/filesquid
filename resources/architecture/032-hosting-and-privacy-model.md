@@ -14,6 +14,8 @@ Accepted: 2026-10-15. Amends [ADR 004](./004-axum-hosted-ciphertext-mailbox.md) 
 
 Note 2026-10-19 (owner decision, option 1a): the Decision 6 statements and their wording are unchanged, but the UI need not show them as permanent header text. The header MUST show a compact host indicator (icon and short host label) whose popover or tooltip carries the full statement, and the Settings page's Privacy section MUST show it as well ([UI-S-004 and UI-S-018](../../apps/filesquid/ui/resources/srs.md)).
 
+Amended: 2026-12-11 by [ADR 043](./043-archive-node-and-network-deployments.md) (owner decision C-097, verbatim to the question whether the archive node is a fourth host type in this ADR: "sure"). There are four host types. The fourth is the **archive node**: the headless `fsquid` command line on Linux, run by timers and SSH sessions for an organisation's deployment, which does not serve `filesquid-api` and has no UI. Its privacy statement joins Decision 6: the operator of an archive node can read open collections; restricted collections are sealed at the depositor, and the node never holds a key. The three existing host types and their statements are unchanged.
+
 ## Context / Requirement Reference
 
 Under [ADR 025](./025-client-side-filesquid-engines.md) the engines ran only on clients (desktop and browser WebAssembly), never on a server, and the only server was the Axum ciphertext mailbox ([ADR 004](./004-axum-hosted-ciphertext-mailbox.md)). The owner now wants:

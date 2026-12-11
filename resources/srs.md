@@ -755,7 +755,7 @@ The system MUST implement [PRD F-045](./prd.md#f-045-byo-ai-connections-and-per-
 
 ### SRS-F-046: Media metadata inspection, correction and privacy exports
 
-The system MUST implement [PRD F-046](./prd.md#f-046-media-metadata-inspection-correction-and-privacy-exports) with the acceptance criteria stated there. On upload into a node, EXIF and any other embedded metadata, and any sidecar, MUST be moved into that file's `<file-uuid>.metadata.md` and removed from the stored content bytes. The stored file is the content after that strip. Extracted source values MUST stay distinct from later owner edits. FileSquid MUST NOT keep a second sidecar. An upload MUST add a PROV-O record and a C2PA proof on the ProofMode model, signed by the uploading device key. The proof records the upload and cites the stripped metadata. It MUST NOT claim FileSquid witnessed the original capture. For sharing and publication routes, the privacy-on default outgoing filename MUST be FileId (UUID version 4) plus the real media extension. Owners MUST have an explicit **Use original filename** control, previewed with the outgoing disclosure, in the same class of choice as disabling scrubbing or retaining GPS.
+The system MUST implement [PRD F-046](./prd.md#f-046-media-metadata-inspection-correction-and-privacy-exports) with the acceptance criteria stated there. On upload into a node, EXIF and any other embedded metadata, and any sidecar, MUST be moved into that file's `<file-uuid>.metadata.md` and removed from the stored content bytes. The stored file is the content after that strip. Extracted source values MUST stay distinct from later owner edits. FileSquid MUST NOT keep a second sidecar. An upload MUST add a PROV-O record and a C2PA proof on the ProofMode model, signed by the uploading device key. The proof records the upload and cites the stripped metadata. It MUST NOT claim FileSquid witnessed the original capture. For sharing and publication routes, the privacy-on default outgoing filename MUST be FileId (UUID version 4) plus the real media extension. Owners MUST have an explicit **Use original filename** control, previewed with the outgoing disclosure, in the same class of choice as disabling scrubbing or retaining GPS. That strip MUST NOT run on an archive node, where stored bytes MUST be identical to received bytes ([SRS-F-069](#srs-f-069-deposit-by-raw-folder-with-a-verified-receipt), [C-071](./product-vision-archivesnetworkxyz.md#owner-decisions)).
 - **Outgoing names.** A sharing or publication output MUST default to FileId plus the real media extension (C-033); a saved policy MAY select the original name. This is the only default that does not use the display name ([API-S-027](../apps/filesquid/crates/api/resources/srs.md)). The same choice governs the original file name inside a shared or published metadata record: it MUST be withheld by default and kept only when the saved policy selects the original name ([MD-S-013](../apps/filesquid/crates/metadata/resources/srs.md), owner decision 2026-10-20).
 - **Outgoing history.** PROV-O records MUST be excluded from shared and published outputs by default; when selected, agent identities and identity-bearing logical paths MUST be scrubbed, and the preview MUST say so ([SRS-F-067](#srs-f-067-prov-o-history-of-every-version-and-change)).
 
@@ -825,7 +825,7 @@ The system MUST implement [PRD F-049](./prd.md#f-049-product-component-terminolo
 
 The system MUST implement [PRD F-050](./prd.md#f-050-filesquid-platform-and-distributions) with the acceptance criteria stated there.
 - FileSquid MUST be one product with the `ocfl` and `metadata` modules (crates `filesquid-ocfl`, `filesquid-metadata`) and, from the ImageSquid release, the `c2pa` module (crate `filesquid-c2pa`), built on `filesquid-core` and exposed through `filesquid-api`.
-- After the FileSquid MVP, encrypted backup and sync at `*.filesquid.tech` MUST be the next release and the primary product. The Drive UI MUST be a feature that enables that backup. OCFL compliance MUST stay behind the Drive. That backup MUST be delivered in two releases (owner decision 2026-12-10): a first backup release, in which three devices on one Drive's whitelist back up, sync and restore, with each recovery point kept in three separate stores of one deployment and without accounts or billing, and a full backup release with accounts, billing and recovery points in at least three geographies. Ubuntu (GNOME) and Windows Tauri desktop releases MUST follow the first backup release, MUST NOT start before it closes, and precede the full backup release. The rest of the first consumer release MUST follow the full backup release: the default distribution, the `ocfl` and `metadata` modules, and the `filesquid-server` host, including accounts, groups, sharing, signing and published crates. Encrypted backup and sync MUST precede the ImageSquid release. ImageSquid MUST be the second consumer release, delivered as a FileSquid distribution, and the `c2pa` module MUST ship with it ([C-025](./product-vision.md#release-sequence)).
+- After the FileSquid MVP, encrypted backup and sync at `*.filesquid.tech` MUST be the next release and the primary product. The Drive UI MUST be a feature that enables that backup. OCFL compliance MUST stay behind the Drive. That backup MUST be delivered in two releases (owner decision 2026-12-10): a first backup release, in which three devices on one Drive's whitelist back up, sync and restore, with each recovery point kept in three separate stores of one deployment and without accounts or billing, and a full backup release with accounts, billing and recovery points in at least three geographies. Ubuntu (GNOME) and Windows Tauri desktop releases MUST follow the first backup release, MUST NOT start before it closes, and precede the full backup release. The rest of the first consumer release MUST follow the full backup release: the default distribution, the `ocfl` and `metadata` modules, and the `filesquid-server` host, including accounts, groups, sharing, signing and published crates. Encrypted backup and sync MUST precede the ImageSquid release. ImageSquid MUST be the second consumer release, delivered as a FileSquid distribution, and the `c2pa` module MUST ship with it ([C-025](./product-vision.md#release-sequence)). Amended 2026-12-11 ([C-070, C-089, C-095](./product-vision-archivesnetworkxyz.md#owner-decisions)): the two archive network releases ([SRS-F-068](#srs-f-068-archive-node-and-sovereign-deployments) to [SRS-F-073](#srs-f-073-file-syncing-through-an-archive-deployment)) come directly after the MVP and before the first backup release; the later releases keep their order among themselves.
 - After the ImageSquid release, the owner MUST choose the order of the Arkrim distribution, IIIF/GLAM interoperability and ProofMode integration. Hosted private OSS inference ([SRS-F-048](#srs-f-048-later-hosted-private-oss-inference)) MUST remain a separate later optional hosted service after verified encrypted preservation ([C-052](./product-vision.md#release-sequence)).
 - Every distribution MUST reuse FileSquid through the FileSquid API. A distribution MUST NOT introduce a third application language or a backend of its own ([C-026](./product-vision.md#release-sequence)).
 - FileSquid MUST upload, store and give access to any file type. Unknown types MUST remain exact-byte preservable with disclosed interpretation limits. FileSquid MUST NOT promise a working viewer, editor or metadata mapper for every format, and a FileSquid release MUST NOT wait for one ([C-027](./product-vision.md#release-sequence), [FileSquid U-15](./product-vision.md#platform-ownership-and-access)).
@@ -1066,7 +1066,7 @@ The system MUST implement [PRD F-056](./prd.md#f-056-single-filesquid-api) with 
 
 ### SRS-F-057: Desktop and server hosts
 
-The system MUST implement [PRD F-057](./prd.md#f-057-desktop-and-server-hosts) with the acceptance criteria stated there. Both hosts MUST link `filesquid-api`. One host binary MUST serve any distribution. The MVP desktop is macOS. Ubuntu (GNOME) and Windows Tauri desktop releases follow the first backup release. `filesquid-server` follows the full backup release. Desktop and `filesquid-server` delivery and validation MUST come before the encrypted browser host ([FE-017](./product-vision.md#cross-platform-access)). Both hosts MUST write unbuffered structured logs to stdout ([SRS-NFR-009](#srs-nfr-009-observability-and-capacity-economics)).
+The system MUST implement [PRD F-057](./prd.md#f-057-desktop-and-server-hosts) with the acceptance criteria stated there. Both hosts MUST link `filesquid-api`. One host binary MUST serve any distribution. The MVP desktop is macOS. Ubuntu (GNOME) and Windows Tauri desktop releases follow the first backup release. `filesquid-server` follows the full backup release. Desktop and `filesquid-server` delivery and validation MUST come before the encrypted browser host ([FE-017](./product-vision.md#cross-platform-access)). Both hosts MUST write unbuffered structured logs to stdout ([SRS-NFR-009](#srs-nfr-009-observability-and-capacity-economics)). The archive node is a fourth host type: the `fsquid` binary on Linux with no UI, no listener and no `filesquid-api` router, specified in [SRS-F-068](#srs-f-068-archive-node-and-sovereign-deployments) ([ADR 043](./architecture/043-archive-node-and-network-deployments.md)).
 
 **Desktop host (`filesquid-desktop`, Tauri 2)**
 - The host MUST serve the API in-process through a Tauri custom URI scheme (`filesquid://localhost/api/...`; `http://filesquid.localhost/api/...` on Windows). It MUST NOT open a TCP listener unless [ADR 030](./architecture/030-filesquid-api-and-transports.md) records otherwise ([T-049](./product-vision.md#api-and-hosts)).
@@ -1135,7 +1135,7 @@ The system MUST implement [PRD F-058](./prd.md#f-058-white-label-distributions) 
 ### SRS-F-059: Hosted encrypted backup and sync service
 
 The system MUST implement [PRD F-059](./prd.md#f-059-hosted-encrypted-backup-and-sync-service) with the acceptance criteria stated there. This block specifies the hosted service; client behaviour is in [SRS-F-029](#srs-f-029-client-encryption-and-key-custody), [SRS-F-030](#srs-f-030-personal-synchronization-and-availability), [SRS-F-031](#srs-f-031-encrypted-backup-and-verified-restore) and [SRS-F-032](#srs-f-032-accounts-entitlements-billing-and-cancellation).
-- FileSquid MUST offer encrypted backup and sync at `*.filesquid.tech` after the MVP, in two releases: a first backup release without accounts or billing, then the full backup release, which is the paid service. Ubuntu (GNOME) and Windows Tauri desktop releases follow the first backup release and precede the full backup release. The rest of the first consumer release, and the ImageSquid release, follow the full backup release ([FE-078](./product-vision.md#platform-api-and-hosts), [C-025](./product-vision.md#release-sequence)).
+- FileSquid MUST offer encrypted backup and sync at `*.filesquid.tech` after the MVP, in two releases: a first backup release without accounts or billing, then the full backup release, which is the paid service. Ubuntu (GNOME) and Windows Tauri desktop releases follow the first backup release and precede the full backup release. The rest of the first consumer release, and the ImageSquid release, follow the full backup release ([FE-078](./product-vision.md#platform-api-and-hosts), [C-025](./product-vision.md#release-sequence)). Amended 2026-12-11 ([C-070, C-089, C-095](./product-vision-archivesnetworkxyz.md#owner-decisions)): the two archive network releases ([SRS-F-068](#srs-f-068-archive-node-and-sovereign-deployments) to [SRS-F-073](#srs-f-073-file-syncing-through-an-archive-deployment)) come directly after the MVP and before the first backup release; the later releases keep their order among themselves.
 - The service MUST store and relay ciphertext only. It MUST NOT hold library keys or private plaintext. It MUST NOT parse OCFL. It MUST authorise keys and fence OCFL head publication ([T-054](./product-vision.md#api-and-hosts)). An upload into a Drive MUST be authorised only for a device key on that node's whitelist. Several devices MAY be on that whitelist ([SRS-F-029](#srs-f-029-client-encryption-and-key-custody)). A password MUST NOT be that permission. The service MUST NOT read an Automerge document ([SRS-F-030](#srs-f-030-personal-synchronization-and-availability)).
 - Each Drive MUST have its own backup on this service, and that backup MUST keep multiple geo-distributed copies of the Drive's recovery points ([SRS-F-031](#srs-f-031-encrypted-backup-and-verified-restore)). One region is not that backup. The first backup release of [SRS-F-050](#srs-f-050-filesquid-platform-and-distributions) is the one exception: it keeps each recovery point in three separate stores of one deployment, which stand in for three geographies, and it MUST NOT be presented as geo-distributed. The geo-distributed copies are required from the full backup release.
 - The service MUST NOT link private application logic, module processing of private content, libvips or FFmpeg. CI MUST fail the service build if libvips, FFmpeg or module code that processes private plaintext appears in its dependency graph. Cargo features MUST NOT be the only privacy boundary. Hosted Tokio runtimes MUST NOT run blocking native media work ([FileSquid U-20, U-30, U-31, U-32](./product-vision.md#one-api-hosts-and-distributions)).
@@ -1344,6 +1344,139 @@ The system MUST implement [PRD F-067](./prd.md#f-067-prov-o-history-of-every-ver
 - [`prov_o_history_F-067.feature`](../apps/filesquid/ui/tests/features/prov_o_history_F-067.feature) (scenarios only)
 - [`prov_o_server_agents_F-067.feature`](../apps/filesquid/crates/server/tests/features/prov_o_server_agents_F-067.feature) (server account agents; scenarios only, step definitions arrive with Task FS-3.10)
 
+### SRS-F-068: Archive node and sovereign deployments
+
+The system MUST implement [PRD F-068](./prd.md#f-068-archive-node-and-sovereign-deployments) with the acceptance criteria stated there ([ADR 043](./architecture/043-archive-node-and-network-deployments.md)).
+- **Host.** The archive node MUST be the `fsquid` binary on Linux (x86-64 and arm64), started by timers and by OpenSSH sessions as short-lived processes. It MUST link no HTTP server, open no listening socket, need no root, and run each role under its own service account. Exactly three accounts MAY write to a storage root, and no account MAY delete from it.
+- **Crate.** The network's behaviour MUST live in one new workspace crate (`filesquid-archive`, at `apps/filesquid/crates/archive`) with the modules `deposit`, `holdings`, `replicate`, `audit`, `restore`, `sync`, `crypto` and `hooks`. It MUST depend on `filesquid-ocfl` only through that crate's public interface, MUST NOT open, write or rename a path inside a library itself, and MUST NOT be a default dependency of any module crate ([SRS-F-051](#srs-f-051-ocfl-module)).
+- **Engine additions.** `filesquid-ocfl` MUST gain, as generic OCFL 1.1 features with no network types: verified copy-in of an existing object version with the root inventory published last; a read-only open mode; and validation that reports OCFL error codes.
+- **Register.** One deployment MUST have one register, held as an object so that it replicates. It MUST record every node (jurisdiction, operator, controlling legal entity, profile), every identity and certificate, each library's jurisdiction list and custodians, and each depositor's recovery custodians.
+- **Deployment settings.** Node count, the minimum for a VPS-profile node and whether an offline copy is kept MUST be read from the deployment's configuration. No code path MAY require a node count, the full profile or an offline copy.
+- **Profiles.** The full profile is OpenZFS with a hardware TPM 2.0; the VPS profile has neither. `fsquid ocfl doctor` and every audit report MUST name each node's profile, the node count, the offline-copy setting and the guarantees the deployment therefore lacks.
+- **Jurisdiction.** Fetch and publish MUST check the library's jurisdiction list against the node's registered jurisdiction before any byte is written, and refuse on a mismatch.
+- **Outside services.** Timestamp authorities, certificate authority, time sources, malware signature feed and alarm receiver MUST each be a named configuration entry with a jurisdiction. A call to an endpoint that configuration does not name MUST be refused.
+- **Transport.** Nodes MUST be reachable only through the deployment's tunnel, and every session MUST be OpenSSH with a register certificate and the hybrid key exchange `mlkem768x25519-sha256`. `doctor` MUST fail when that key exchange is unavailable.
+- **Safety.** Every publication MUST be crash-safe, and every command idempotent and re-runnable after any failure. Every loop (polling, retry, fetch, hierarchy walk) MUST have a cap and a stated outcome when the cap is hit.
+- **Doctor.** `fsquid ocfl doctor` MUST check tool versions (including an OpenSSL release that is out of support), the clock, storage properties and every algorithm of the active suite, and MUST refuse to start services when a check the deployment's settings require fails.
+- **Events.** Every action MUST be one event, tied to a register identity, in an append-only hash-chained log stored as an object, written to `stdout` as well ([SRS-F-061](#srs-f-061-activity-journal-and-live-health-monitoring)). Alarms MUST leave through a hook with a machine-readable reason. A remote caller MUST receive one fixed message whatever the cause.
+- **Kit.** The node deployment kit MUST live in this repository and ship recommended settings for the reference deployment, a small all-VPS deployment and a single evaluation node.
+
+**Delivered by:** FileSquid (archive layer crate, `filesquid-ocfl`, the `fsquid` binary, the node deployment kit).
+
+**Source**
+- [F-068](./prd.md#f-068-archive-node-and-sovereign-deployments)
+- [U-105, U-111, U-112, U-113](./product-vision-archivesnetworkxyz.md#operators), [U-115, U-116, U-121](./product-vision-archivesnetworkxyz.md#sovereignty-exit-sync-and-vps-nodes-new-in-this-revision-accepted), [C-058 to C-061](./product-vision-archivesnetworkxyz.md#key-constraints), [C-073, C-086, C-088, C-096, C-097](./product-vision-archivesnetworkxyz.md#owner-decisions), [C-077](./product-vision-archivesnetworkxyz.md#constraints-found-in-research-2026-12-11)
+- [ADR 043](./architecture/043-archive-node-and-network-deployments.md), [ADR 032](./architecture/032-hosting-and-privacy-model.md), [ADR 036](./architecture/036-single-fsquid-cli.md)
+
+**Tests**
+- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+
+### SRS-F-069: Deposit by raw folder with a verified receipt
+
+The system MUST implement [PRD F-069](./prd.md#f-069-deposit-by-raw-folder-with-a-verified-receipt) with the acceptance criteria stated there ([ADR 043](./architecture/043-archive-node-and-network-deployments.md)).
+- **Contract.** A node's contract with a depositing client MUST be only: the tunnel, an OpenSSH session with a register certificate, the inbox layout and the `COMPLETE` marker. The published reference script MUST use only standard tools and MUST be run against every release.
+- **Intake order.** For each deposit marked `COMPLETE` the node MUST, in order and before touching a library: check that session evidence exists; check the depth of the folder hierarchy against the limit of 16; verify the source's signature over its SHA-512 hash list; verify every file's hash; run the malware-scan and format-identification hooks. Any failure MUST refuse or quarantine the whole deposit and write a `REFUSED` file that states the reason.
+- **Exact bytes.** The bytes committed MUST equal the bytes received. No metadata strip ([SRS-F-046](#srs-f-046-media-metadata-inspection-correction-and-privacy-exports)), transcode or normalisation MAY run. Files that look like metadata MUST be stored as files and not parsed.
+- **Objects.** Each file MUST be one OCFL object; each folder, the deposit's upload aggregate and any grouping the source describes MUST be aggregate objects with one parent each ([SRS-F-004](#srs-f-004-collections-folders-and-navigation), [ADR 042](./architecture/042-aggregate-objects-and-parent-links.md)). The same path with different bytes MUST commit the next version; identical bytes MUST commit nothing. No deposit MAY delete, hide or replace content.
+- **Session evidence.** Who connected, from where, with which certificate and which bytes arrived MUST be committed under the upload aggregate. It MUST be labelled as evidence of the credential and connection only.
+- **Receipt.** After commit the node MUST sign a receipt naming the deposit with ML-DSA-65 and Ed25519 over one digest ([SRS-F-070](#srs-f-070-signed-holdings-lists-and-proof-of-date)) and commit it. The deposit is complete only then.
+- **Client.** `fsquid deposit` MUST keep an on-disk queue, resume interrupted uploads with `rsync` inside OpenSSH, verify the receipt before marking a deposit done, and link neither the OCFL engine nor a catalog. It MUST build for Linux and macOS and run on Windows through its Linux subsystem.
+- **Limits.** Files to 1 TB, deposits to one million files and libraries to 250,000 files are proposed figures. Measured figures MUST replace them before publication.
+
+**Delivered by:** FileSquid (archive layer `deposit` and `hooks`; the reference script; the `fsquid deposit` client).
+
+**Source**
+- [F-069](./prd.md#f-069-deposit-by-raw-folder-with-a-verified-receipt)
+- [U-90 to U-96](./product-vision-archivesnetworkxyz.md#depositors-and-sources), [U-103](./product-vision-archivesnetworkxyz.md#custodians-auditors-and-successors), [C-064, C-065, C-067](./product-vision-archivesnetworkxyz.md#key-constraints), [C-071, C-091, C-092, C-098](./product-vision-archivesnetworkxyz.md#owner-decisions)
+- [ADR 043](./architecture/043-archive-node-and-network-deployments.md), [ADR 044](./architecture/044-second-cryptographic-suite-through-openssl.md), [ADR 042](./architecture/042-aggregate-objects-and-parent-links.md)
+
+**Tests**
+- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+
+### SRS-F-070: Signed holdings lists and proof of date
+
+The system MUST implement [PRD F-070](./prd.md#f-070-signed-holdings-lists-and-proof-of-date) with the acceptance criteria stated there ([ADR 044](./architecture/044-second-cryptographic-suite-through-openssl.md)).
+- **List.** For each day a library changes, the receiving node MUST build one holdings list naming every object created or changed, its head version and its inventory digest, and the SHA-512 digest of the previous list.
+- **Sealing.** A list MUST be sealed only when it carries valid signatures from two custodians that the register names for that library. Each signature MUST be SLH-DSA-SHA2-192s and Ed25519 over the same SHA-512 digest, and verification MUST fail when either part is missing or invalid, or when the signer is a custodian of another library only.
+- **Key custody.** The tool MUST export a list for signing and import detached signatures. No command MAY read a custodian's private key on a node. The offline signing machine route MUST be documented and tested.
+- **Proof of date.** Each sealed list MUST carry RFC 3161 tokens with a SHA-512 imprint from two authorities named in the deployment's configuration. Renewal tokens MUST be appended without changing earlier evidence. A token from a qualified trust service provider under eIDAS MUST verify. The audit report MUST name the authorities that dated each list.
+- **Arbiter.** Where copies disagree, comparison with the sealed list MUST decide. No count of agreeing nodes and no operator action MAY override it.
+- **Suite.** The suite identifier `fsq-arch-2026a` MUST be written beside every signature. Verification MUST select the suite from that identifier, MUST keep every suite ever used, and adding a suite MUST NOT change stored data.
+- **Library.** These algorithms MUST come from OpenSSL 3.5 or later, linked on native node builds only. The `wasm32` builds, the desktop host and `filesquid-server` MUST NOT link it, and the suite of [ADR 009](./architecture/009-cryptography-webcrypto-compatible-suite.md) is unchanged ([SRS-F-029](#srs-f-029-client-encryption-and-key-custody)).
+
+**Delivered by:** FileSquid (archive layer `holdings` and `crypto`).
+
+**Source**
+- [F-070](./prd.md#f-070-signed-holdings-lists-and-proof-of-date)
+- [U-99, U-100, U-101](./product-vision-archivesnetworkxyz.md#custodians-auditors-and-successors), [U-114](./product-vision-archivesnetworkxyz.md#operators), [U-119](./product-vision-archivesnetworkxyz.md#sovereignty-exit-sync-and-vps-nodes-new-in-this-revision-accepted), [C-072, C-093](./product-vision-archivesnetworkxyz.md#owner-decisions), [C-074, C-075, C-076](./product-vision-archivesnetworkxyz.md#constraints-found-in-research-2026-12-11)
+- [ADR 044](./architecture/044-second-cryptographic-suite-through-openssl.md), [ADR 043](./architecture/043-archive-node-and-network-deployments.md)
+
+**Tests**
+- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+
+### SRS-F-071: Replication, audit, repair, recovery and exit
+
+The system MUST implement [PRD F-071](./prd.md#f-071-replication-audit-repair-recovery-and-exit) with the acceptance criteria stated there ([ADR 043](./architecture/043-archive-node-and-network-deployments.md)).
+- **Pull only.** A node MUST fetch from peers through a read-only export endpoint inside OpenSSH. No command MAY write to another node. A peer that offers a different version of something already held MUST be refused and reported.
+- **Validate before publish.** Every fetched or packaged version MUST pass a full OCFL validation and a comparison with the sealed list before its root inventory is published. The validator MUST share no parsing or path code with the writer.
+- **Catch-up.** A node absent for any time MUST converge with no manual step on everything its jurisdiction allows. An interrupted fetch MUST resume from the last verified offset, within a retry cap.
+- **Audit and repair.** Scheduled audit MUST re-validate objects against the sealed lists. A failed object MUST be moved to quarantine, never edited or deleted, reported through the alarm hook, and replaced from a peer where one exists, after an administrator's approval unless the deployment switches automatic repair on.
+- **Report.** Each audit MUST write a report and update a rolling summary mapped to the NDSA Levels of Digital Preservation, labelled as a self-assessment, with the deployment facts of [SRS-F-068](#srs-f-068-archive-node-and-sovereign-deployments).
+- **Restore.** `restore` MUST return one file, one deposit or a whole collection as of a given date under original names and paths, with a hash list.
+- **Rebuild.** An empty node MUST be rebuilt from peers, or from the offline copy where the deployment keeps one, validating each object on arrival. After the loss of two nodes the survivor MUST be marked unverified until checked against the depositor's copy of the sealed lists.
+- **Offline verification.** A storage root, or a plain recursive copy of a library, MUST validate with no network, no database and no configuration beyond the custodians' public keys ([SRS-F-042](#srs-f-042-ocfl-preservation-and-portable-recovery)).
+- **Exit.** A depositor MUST be able to pull every library it owns, with all evidence and sealed lists, over the export endpoint with its own credentials. A node at a new operator MUST be built by the rebuild path from the kit, using nothing the previous operator holds.
+
+**Delivered by:** FileSquid (archive layer `replicate`, `audit` and `restore`; the node deployment kit).
+
+**Source**
+- [F-071](./prd.md#f-071-replication-audit-repair-recovery-and-exit)
+- [U-94](./product-vision-archivesnetworkxyz.md#depositors-and-sources), [U-102, U-104](./product-vision-archivesnetworkxyz.md#custodians-auditors-and-successors), [U-106 to U-110](./product-vision-archivesnetworkxyz.md#operators), [U-117, U-118](./product-vision-archivesnetworkxyz.md#sovereignty-exit-sync-and-vps-nodes-new-in-this-revision-accepted), [C-063](./product-vision-archivesnetworkxyz.md#key-constraints), [C-088, C-090](./product-vision-archivesnetworkxyz.md#owner-decisions)
+- [ADR 043](./architecture/043-archive-node-and-network-deployments.md), [ADR 044](./architecture/044-second-cryptographic-suite-through-openssl.md)
+
+**Tests**
+- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+
+### SRS-F-072: Restricted collections and removal under two signatures
+
+The system MUST implement [PRD F-072](./prd.md#f-072-restricted-collections-and-removal-under-two-signatures) with the acceptance criteria stated there ([ADR 043](./architecture/043-archive-node-and-network-deployments.md)).
+- **Class.** Every collection MUST carry the class `open` or `restricted` in its aggregate record, inherited by everything beneath it.
+- **Sealing check.** For a restricted collection, intake MUST refuse any content file that is not an `age` file sealed to the recipient types the register allows. The node MUST NOT hold, request or accept a decryption key, and no command MAY take one.
+- **Statement.** Documentation, `doctor` and every audit report MUST state that open collections are readable by the operator and that confidentiality of restricted content rests only on sealing at the source.
+- **Recovery.** The register MUST name three recovery custodians per depositor, in different organisations, any two of whom rebuild that depositor's one recovery key. The kit MUST include the yearly rehearsal procedure, and the audit report MUST show the date of each depositor's last rehearsal.
+- **Removal.** Deletion MUST be a recorded state until the retention period ends. Marking MUST need a request signed by the collections owner; acting at expiry MUST need a second person's signed approval. No command MAY delete upload or holdings records ([SRS-F-008](#srs-f-008-deletion-hidden-files-and-duplicate-review), [SRS-F-065](#srs-f-065-file-version-history-and-retention)).
+
+**Delivered by:** FileSquid (archive layer `deposit` and `restore`; `age` at the depositor).
+
+**Source**
+- [F-072](./prd.md#f-072-restricted-collections-and-removal-under-two-signatures)
+- [U-97, U-98](./product-vision-archivesnetworkxyz.md#depositors-and-sources), [C-062, C-066](./product-vision-archivesnetworkxyz.md#key-constraints), [C-094, C-097](./product-vision-archivesnetworkxyz.md#owner-decisions)
+- [ADR 043](./architecture/043-archive-node-and-network-deployments.md), [ADR 032](./architecture/032-hosting-and-privacy-model.md)
+
+**Tests**
+- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+
+### SRS-F-073: File syncing through an archive deployment
+
+The system MUST implement [PRD F-073](./prd.md#f-073-file-syncing-through-an-archive-deployment) with the acceptance criteria stated there ([ADR 045](./architecture/045-archive-layer-sync-with-rsync-over-openssh.md)). The details below are the decided outline; the reviewed specification of the `sync` module, delivered before it is built, completes them.
+- **Transport.** `fsquid sync` MUST transfer with `rsync` inside an OpenSSH session that uses a register certificate and the hybrid key exchange of [SRS-F-068](#srs-f-068-archive-node-and-sovereign-deployments). It MUST add no listener and no second transport, and MUST NOT use Automerge or the suite of ADR 009. [SRS-F-030](#srs-f-030-personal-synchronization-and-availability) and [SRS-F-059](#srs-f-059-hosted-encrypted-backup-and-sync-service) are unchanged.
+- **Sync area.** Each working set MUST live in a sync area beside the libraries on a node. The `sync` module MUST read and write only that area and MUST NOT change, hide or delete a committed object.
+- **Last-synced record.** Each device MUST keep a record of the last completed sync. A deletion MUST be propagated only when that record shows the file was synced before. Two changes to one file MUST both be kept, one under a conflict name, and reported.
+- **Backup.** A node MUST turn a working set into a deposit ([SRS-F-069](#srs-f-069-deposit-by-raw-folder-with-a-verified-receipt)) on a schedule and on demand. The client MUST report a file as safe only when it is in a deposit with a committed receipt.
+- **Restricted sets.** A restricted working set MUST be sealed with `age` on the device before transfer. An open working set is readable by the operator, and the client MUST say so.
+- **Platforms.** `fsquid sync` MUST be a subcommand of the one `fsquid` binary, on Linux and macOS, and on Windows through its Linux subsystem.
+- **Claims.** Text shipped with the client MUST describe protection as post-quantum key exchange in transit and post-quantum signatures once files are in a deposit ([SRS-NFR-010](#srs-nfr-010-accurate-public-claims)).
+
+**Delivered by:** FileSquid (archive layer `sync`; the `fsquid sync` client).
+
+**Source**
+- [F-073](./prd.md#f-073-file-syncing-through-an-archive-deployment)
+- [U-120](./product-vision-archivesnetworkxyz.md#sovereignty-exit-sync-and-vps-nodes-new-in-this-revision-accepted), [C-085, C-087, C-089, C-098](./product-vision-archivesnetworkxyz.md#owner-decisions), [C-084](./product-vision-archivesnetworkxyz.md#constraints-that-follow-from-the-market-2026-12-11)
+- [ADR 045](./architecture/045-archive-layer-sync-with-rsync-over-openssh.md), [ADR 043](./architecture/043-archive-node-and-network-deployments.md)
+
+**Tests**
+- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+
 ## Non-functional requirements
 
 Non-functional requirements apply to FileSquid on every host and to every distribution.
@@ -1464,7 +1597,7 @@ The system MUST satisfy [PRD NFR-009](./prd.md#nfr-009-observability-and-capacit
 
 ### SRS-NFR-010: Accurate public claims
 
-The system MUST satisfy [PRD NFR-010](./prd.md#nfr-010-accurate-public-claims) as written. Public claims MUST describe the tested migration scope, encryption trust boundaries, hosting provider/geography and cancellation policy accurately, and MUST distinguish hypotheses from measured results. Numerical budgets in NFR-002/003 remain proposed until measured on packaged `filesquid-desktop` and `filesquid-server` builds, and on the encrypted browser host when it ships ([FileSquid U-11](./product-vision.md#platform-ownership-and-access)). The requirement applies to every host and every distribution.
+The system MUST satisfy [PRD NFR-010](./prd.md#nfr-010-accurate-public-claims) as written. Public claims MUST describe the tested migration scope, encryption trust boundaries, hosting provider/geography and cancellation policy accurately, and MUST distinguish hypotheses from measured results. Numerical budgets in NFR-002/003 remain proposed until measured on packaged `filesquid-desktop` and `filesquid-server` builds, and on the encrypted browser host when it ships ([FileSquid U-11](./product-vision.md#platform-ownership-and-access)). The requirement applies to every host and every distribution. For archive deployments, release notes, documentation, `doctor` output and audit reports MUST follow the claim rules of PRD NFR-010: nothing stated of working software before its acceptance list is met, sovereignty as a property of a deployment, no certification claimed or implied, and the exact wording for synced files ([SRS-F-073](#srs-f-073-file-syncing-through-an-archive-deployment)).
 
 **Source**
 - [NFR-010](./prd.md#nfr-010-accurate-public-claims)
@@ -1492,7 +1625,7 @@ The system MUST satisfy [PRD TC-001](./prd.md#tc-001-immutable-originals-and-exp
 
 ### SRS-TC-002: Endpoint processing and hosted encryption
 
-The system MUST satisfy [PRD TC-002](./prd.md#tc-002-endpoint-processing-and-hosted-encryption) as written. Workspace crates (`filesquid-core`, `filesquid-ocfl`, `filesquid-metadata`, `filesquid-c2pa`, `filesquid-api`, the native-processing library `filesquid-native`, `filesquid-server`, `filesquid-desktop`) and UI packages (`@filesquid/ui`, `@imagesquid/ui`) MUST keep that isolation. Owner-operated `filesquid-server` deployments MAY process plaintext on the operator's server; the UI MUST state that the operator can read files ([SRS-F-057](#srs-f-057-desktop-and-server-hosts)). The `*.filesquid.tech` hosted service MUST remain ciphertext-only ([SRS-F-059](#srs-f-059-hosted-encrypted-backup-and-sync-service)).
+The system MUST satisfy [PRD TC-002](./prd.md#tc-002-endpoint-processing-and-hosted-encryption) as written. Workspace crates (`filesquid-core`, `filesquid-ocfl`, `filesquid-metadata`, `filesquid-c2pa`, `filesquid-api`, the native-processing library `filesquid-native`, `filesquid-server`, `filesquid-desktop`) and UI packages (`@filesquid/ui`, `@imagesquid/ui`) MUST keep that isolation. Owner-operated `filesquid-server` deployments MAY process plaintext on the operator's server; the UI MUST state that the operator can read files ([SRS-F-057](#srs-f-057-desktop-and-server-hosts)). The `*.filesquid.tech` hosted service MUST remain ciphertext-only ([SRS-F-059](#srs-f-059-hosted-encrypted-backup-and-sync-service)). The archive layer crate and the archive node host are outside this constraint's hosted-encryption rule: a node stores what the depositor sends ([SRS-F-072](#srs-f-072-restricted-collections-and-removal-under-two-signatures)). The archive layer MUST NOT be linked into `filesquid-server`, `filesquid-desktop` or a `wasm32` build.
 
 **Source**
 - [TC-002](./prd.md#tc-002-endpoint-processing-and-hosted-encryption)
@@ -1640,6 +1773,12 @@ The active mockup suite of the FileSquid default UI is [v3](./ui-mockups/v3/READ
 | F-065 | SRS-F-065 | `../apps/filesquid/ui/tests/features/file_version_history_F-065.feature` (scenarios only; step definitions pending) |
 | F-066 | SRS-F-066 | `../apps/filesquid/crates/server/tests/features/file_and_folder_sharing_F-066.feature` (scenarios only; step definitions pending) |
 | F-067 | SRS-F-067 | `../apps/filesquid/crates/api/tests/features/prov_o_history_F-067.feature`, `../apps/filesquid/ui/tests/features/prov_o_history_F-067.feature` (scenarios only; step definitions arrive with Task FS-2.8) |
+| F-068 | SRS-F-068 | None yet; feature files arrive with the release that builds it |
+| F-069 | SRS-F-069 | None yet; feature files arrive with the release that builds it |
+| F-070 | SRS-F-070 | None yet; feature files arrive with the release that builds it |
+| F-071 | SRS-F-071 | None yet; feature files arrive with the release that builds it |
+| F-072 | SRS-F-072 | None yet; feature files arrive with the release that builds it |
+| F-073 | SRS-F-073 | None yet; feature files arrive with the release that builds it |
 | NFR-001 | SRS-NFR-001 | `../apps/filesquid/crates/server/tests/features/preservation_and_transactional_integrity_NFR-001.feature`, `../apps/filesquid/crates/core/tests/features/command_query_ports_F-038.feature` |
 | NFR-002 | SRS-NFR-002 | `../apps/filesquid/crates/server/tests/features/benchmark_envelope_and_responsiveness_NFR-002.feature` |
 | NFR-003 | SRS-NFR-003 | `../apps/filesquid/crates/server/tests/features/bounded_processing_and_migration_endurance_NFR-003.feature`, `../apps/filesquid/crates/core/tests/features/job_checkpoint_protocol_NFR-003.feature` |
@@ -1670,4 +1809,4 @@ The active mockup suite of the FileSquid default UI is [v3](./ui-mockups/v3/READ
 | RC-013 | Verified via parent F/NFR/TC blocks and [prd.md RC-013](./prd.md#rc-013-metadata-fidelity-and-configurable-sharing-privacy) | parent feature files |
 | RC-014 | Verified via parent F/NFR/TC blocks and [prd.md RC-014](./prd.md#rc-014-institutional-interoperability-and-service-readiness) | parent feature files |
 
-100% of PRD F-001–F-067, NFR-001–NFR-010, and TC-001–TC-005 appear as SRS blocks. RC-001–RC-014 map through parent blocks. Every SRS ID of the previous ImageSquid SRS is retained; SRS-UI-001–006 and SRS-UI-008 now live in the ImageSquid distribution's SRS. Module-level requirements live in the module SRS files: [core](../apps/filesquid/crates/core/resources/srs.md), [ocfl](../apps/filesquid/crates/ocfl/resources/srs.md), [metadata](../apps/filesquid/crates/metadata/resources/srs.md), [c2pa](../apps/filesquid/crates/c2pa/resources/srs.md), [server](../apps/filesquid/crates/server/resources/srs.md), [desktop](../apps/filesquid/crates/desktop/resources/srs.md), [prov](../apps/filesquid/crates/prov/resources/srs.md). Distribution SRS files live with each distribution.
+100% of PRD F-001–F-073, NFR-001–NFR-010, and TC-001–TC-005 appear as SRS blocks. RC-001–RC-014 map through parent blocks. Every SRS ID of the previous ImageSquid SRS is retained; SRS-UI-001–006 and SRS-UI-008 now live in the ImageSquid distribution's SRS. Module-level requirements live in the module SRS files: [core](../apps/filesquid/crates/core/resources/srs.md), [ocfl](../apps/filesquid/crates/ocfl/resources/srs.md), [metadata](../apps/filesquid/crates/metadata/resources/srs.md), [c2pa](../apps/filesquid/crates/c2pa/resources/srs.md), [server](../apps/filesquid/crates/server/resources/srs.md), [desktop](../apps/filesquid/crates/desktop/resources/srs.md), [prov](../apps/filesquid/crates/prov/resources/srs.md). Distribution SRS files live with each distribution.
