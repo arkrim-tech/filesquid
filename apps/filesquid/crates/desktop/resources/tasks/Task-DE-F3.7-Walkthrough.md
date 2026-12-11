@@ -47,7 +47,14 @@ A job suspended for lack of room keeps its checkpoint and goes on from it. Tests
 
 ## Reproduction (before the fix)
 
-On `main` at `9de882f`. The machine's own temp volume had 39 GiB free, above its 12.6 GiB reserve, so the tests passed there: `integration_import_controls` 11 runs of 11 with `TMPDIR=/tmp`. To get below the reserve without filling a disk, a private 2.2 GiB memory file system was mounted (reserve 2 GiB) and used as `TMPDIR`:
+On `main` at `9de882f`. The machine's own temp volume had 39 GiB free, above its 12.6 GiB reserve, so the tests passed there: `integration_import_controls` 11 runs of 11 with `TMPDIR=/tmp`. To get below the reserve without filling a disk, a private 2.2 GiB memory file system was mounted (reserve 2 GiB) and used as `TMPDIR`. On Linux, as root, with `<small-volume>` an empty directory of your choice:
+
+```bash
+mount -t tmpfs -o size=2200m tmpfs <small-volume>
+head -c 250M /dev/zero > <small-volume>/fill.bin   # leaves 1.9 GiB free, below the 2 GiB reserve
+```
+
+Any volume whose free space is below max(2 GiB, 5 % of its capacity) shows the same failure; on macOS or Windows a small disk image or a nearly full volume serves. Results:
 
 - With 2.15 GiB free: `integration_import_controls` passed, 4 of 4.
 - After a 250 MiB file was written to it (1.9 GiB free): `cargo test -p filesquid-native -p filesquid-desktop --locked --no-fail-fast` failed in four test binaries, and the desktop scenarios (`--features test-webdriver --test features`) failed 9 of 79.
@@ -120,7 +127,7 @@ The existing import tests served as the behavioural failing tests: 26 tests and 
 
 ### On the temp volume below the reserve (`TMPDIR` on the 2.2 GiB memory file system, 1.9 GiB free)
 
-`cargo test -p filesquid-native -p filesquid-desktop --locked --no-fail-fast`: exit 0, 43 `test result` lines, 510 tests passed, 0 failed. The binaries that failed before:
+`cargo test -p filesquid-native -p filesquid-desktop --locked --no-fail-fast`: exit 0, 43 `test result` lines, 510 tests passed, 0 failed. Every test target and its result line (the paths of the built binaries are left out) is under "Every result line" below. The binaries that failed before:
 
 ```text
      Running tests/integration/import_controls.rs
@@ -140,9 +147,102 @@ test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 364 steps (364 passed)
 ```
 
+#### Every result line
+
+```text
+     Running unittests src/lib.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/main.rs
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/integration/api_protocol.rs
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.18s
+     Running tests/integration/bundle_libvips.rs
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.80s
+     Running tests/integration/capabilities.rs
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/integration/distribution_overlay.rs
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/integration/durable_jobs.rs
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.61s
+     Running tests/integration/event_channel.rs
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/integration/history_wiring.rs
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/integration/host_events.rs
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/integration/import_controls.rs
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.02s
+     Running tests/integration/import_review.rs
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.74s
+     Running tests/integration/imports.rs
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+     Running tests/integration/ipc_gate.rs
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/integration/journal_sealing.rs
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+     Running tests/integration/library_catalog.rs
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/integration/library_routes.rs
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.98s
+     Running tests/integration/linked_inventory.rs
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.54s
+     Running tests/integration/media_workers.rs
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+     Running tests/integration/native_boundary.rs
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/integration/stdout_logging.rs
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running unittests src/lib.rs
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/catalog_features.rs
+     Running tests/features.rs
+     Running tests/unit/canonical_commit.rs
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+     Running tests/unit/catalog.rs
+test result: ok. 37 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.94s
+     Running tests/unit/files.rs
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/findings.rs
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/folder_libraries.rs
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.27s
+     Running tests/unit/host.rs
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/import_facts.rs
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/import_file.rs
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/import_items.rs
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/import_job.rs
+test result: ok. 28 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.06s
+     Running tests/unit/import_large.rs
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.05s
+     Running tests/unit/installation.rs
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/jobs.rs
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/journal.rs
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/unit/journal_objects.rs
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/library_host.rs
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+     Running tests/unit/media.rs
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.93s
+     Running tests/unit/recently_deleted.rs
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.68s
+     Running tests/unit/recently_deleted_settings.rs
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests filesquid_desktop_lib
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+   Doc-tests filesquid_native
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
 ### The formerly flaky test alone, 20 runs on each temp volume
 
-The test binary was run directly. `/tmp` is this machine's default temp directory (39 GiB free); `/dev/shm/de-tmpdir` is a memory file system with room; `/dev/shm/de-tmpdir/small` is the volume below the reserve.
+The test binary was run directly. `/tmp` is the default temp directory of the machine used (39 GiB free there); `<roomy-volume>` is a directory on a memory file system with room; `<small-volume>` is the volume below the reserve, set up as "Reproduction" describes.
 
 ```text
 $ TMPDIR=/tmp integration_import_review --exact a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart   (run 1 of 20)
@@ -152,25 +252,29 @@ $ TMPDIR=/tmp integration_import_review --exact a_failed_file_keeps_its_code_and
 test a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.77s
 TMPDIR=/tmp: 20 of 20 passed
-$ TMPDIR=/dev/shm/de-tmpdir integration_import_review --exact a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart   (run 1 of 20)
+$ TMPDIR=<roomy-volume> integration_import_review --exact a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart   (run 1 of 20)
 test a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.71s
-$ TMPDIR=/dev/shm/de-tmpdir integration_import_review --exact a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart   (run 20 of 20)
+$ TMPDIR=<roomy-volume> integration_import_review --exact a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart   (run 20 of 20)
 test a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.71s
-TMPDIR=/dev/shm/de-tmpdir: 20 of 20 passed
-$ TMPDIR=/dev/shm/de-tmpdir/small integration_import_review --exact a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart   (run 1 of 20)
+TMPDIR=<roomy-volume>: 20 of 20 passed
+$ TMPDIR=<small-volume> integration_import_review --exact a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart   (run 1 of 20)
 test a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.71s
-$ TMPDIR=/dev/shm/de-tmpdir/small integration_import_review --exact a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart   (run 20 of 20)
+$ TMPDIR=<small-volume> integration_import_review --exact a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart   (run 20 of 20)
 test a_failed_file_keeps_its_code_and_is_retried_alone_after_a_restart ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.70s
-TMPDIR=/dev/shm/de-tmpdir/small: 20 of 20 passed
+TMPDIR=<small-volume>: 20 of 20 passed
 ```
 
 ### With the default temp directory and on a memory file system
 
 The import tests and scenarios are part of the full hook runs, one with the default temp directory (`/tmp`) and one with `TMPDIR` on a memory file system. Their summary lines are in the pull request.
+
+## Coverage
+
+No coverage report was produced. The suites ran, so [`REVIEW.md`](../../../../../../REVIEW.md) asks for one, and this task does not meet that: the repository sets no numeric coverage threshold, no Architecture Decision Record approves a coverage tool, and none is installed in the Cargo workspace, so there was nothing to run without adding a dependency. No exemption has been approved; the owner has been asked to decide. In place of a report: every branch of the changed function `has_room` has a test (over the cap, unreadable volume, below the reserve, exactly at it, with room), and `HostVolume::read` is tested for a readable and an unreadable folder.
 
 ## Mocked Environment Variables
 

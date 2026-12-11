@@ -1283,7 +1283,7 @@ Estimated developer hours per phase (numeric `Estimated Time` values only; super
 | Phase F0: FileSquid foundation | 266 |
 | Phase F1: FileSquid API | 178 |
 | Phase F2: FileSquid default UI | 788 |
-| Phase F3: FileSquid MVP (macOS desktop) | 87 |
+| Phase F3: FileSquid MVP (macOS desktop) | 91 |
 | Phase F4: Encrypted backup and sync (`*.filesquid.tech`) | 272 |
 | Phase F3R: FileSquid Release 1.0.0 (desktop installs after Release 0.2.0; the rest after backup) | 381 |
 | Phase F5: Encrypted browser host (roadmap) | 120 |
