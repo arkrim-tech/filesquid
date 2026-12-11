@@ -254,12 +254,19 @@ write_overlay() {
   } > "$2"
 }
 
-# Print the absolute path <out> will have, creating its parent folder. Exits when <out>
-# exists and is not an empty folder.
+# Print the absolute physical path <out> will have, creating its parent folder. An existing
+# <out> must be an empty folder; when it is reached through a symbolic link, the folder it
+# leads to is the place published to, so the link keeps pointing at the staged libraries.
+# Exits when <out> exists and is not an empty folder.
 final_out_path() {
   local parent
-  if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT" 2>/dev/null)" ]; then
-    fail 1 "$OUT exists and is not empty"
+  if [ -e "$OUT" ] && [ ! -d "$OUT" ]; then
+    fail 1 "$OUT exists and is not a folder"
+  fi
+  if [ -d "$OUT" ]; then
+    [ -z "$(ls -A "$OUT" 2>/dev/null)" ] || fail 1 "$OUT exists and is not empty"
+    (cd "$OUT" && pwd -P) || fail 1 "cannot resolve $OUT"
+    return
   fi
   parent=$(dirname "$OUT")
   mkdir -p "$parent" || fail 1 "cannot create $parent"

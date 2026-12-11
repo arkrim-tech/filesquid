@@ -131,6 +131,24 @@ impl Prefix {
         self.library("libvips.42.dylib", &deps, &["@loader_path"])
     }
 
+    /// Run the script with `arguments`, the stand-in tools first on `PATH` and `tmp` as its
+    /// temporary folder. Starts a process.
+    fn run_in(&self, tmp: &Path, arguments: &[&str]) -> Output {
+        let path = format!(
+            "{}:{}",
+            self.0.join("tools").display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        Command::new("bash")
+            .arg(script())
+            .args(arguments)
+            .env("PATH", path)
+            .env("CALLS", self.0.join("calls.txt"))
+            .env("TMPDIR", tmp)
+            .output()
+            .expect("the bundling script starts")
+    }
+
     /// Run the script with `arguments`, the stand-in tools first on `PATH`. Starts a process.
     fn run(&self, arguments: &[&str]) -> Output {
         let path = format!(
@@ -475,19 +493,52 @@ fn it_leaves_nothing_behind_when_a_step_fails() {
         "codesign",
         "#!/bin/sh\necho 'codesign: refused' >&2\nexit 1\n",
     );
+    let tmp = prefix.0.join("tmp");
+    std::fs::create_dir_all(&tmp).expect("temporary folder");
     let out = prefix.0.join("out");
-    let output = prefix.run(&[
-        "--library",
-        &vips.display().to_string(),
-        "--out",
-        &out.display().to_string(),
-    ]);
+    let output = prefix.run_in(
+        &tmp,
+        &[
+            "--library",
+            &vips.display().to_string(),
+            "--out",
+            &out.display().to_string(),
+        ],
+    );
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(
         !out.exists(),
         "a partial staging folder was left at {}",
         out.display()
     );
+    let left: Vec<_> = std::fs::read_dir(&tmp)
+        .expect("temporary folder")
+        .filter_map(Result::ok)
+        .map(|e| e.file_name())
+        .collect();
+    assert!(
+        left.is_empty(),
+        "the private staging folder was left: {left:?}"
+    );
+}
+
+#[test]
+fn it_publishes_into_an_empty_folder_reached_through_a_symbolic_link() {
+    let prefix = Prefix::new("linked-out");
+    let vips = prefix.homebrew_vips(&[]);
+    let real = prefix.0.join("volume/staging");
+    std::fs::create_dir_all(&real).expect("empty folder");
+    let out = prefix.0.join("out");
+    std::os::unix::fs::symlink(&real, &out).expect("link");
+    let output = prefix.run(&[
+        "--library",
+        &vips.display().to_string(),
+        "--out",
+        &out.display().to_string(),
+    ]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(staged(&out).len(), 4, "{:?}", staged(&out));
+    assert!(real.join("tauri.bundle.libvips.json").is_file());
 }
 
 #[test]
