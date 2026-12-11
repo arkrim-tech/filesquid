@@ -53,12 +53,19 @@ impl OwnJournalWorld {
     }
 }
 
-/// Names every file but [`LOST_FILE`], which the caller may no longer read.
+/// Names every file for the administrator ("ben"), and every file but [`LOST_FILE`] for any
+/// other principal ("ana", who may no longer read it). The answer depends on the principal the
+/// route passes, so the names scenario fails if the route ever resolves names as anyone but
+/// the caller.
 struct ReadableNames;
 
 impl JournalNames for ReadableNames {
-    fn display_name<'a>(&'a self, _principal: &'a Principal, object_id: &'a str) -> NameFuture<'a> {
-        let name = (object_id != object(LOST_FILE)).then(|| "Lisbon 2026.jpg".to_string());
+    fn display_name<'a>(&'a self, principal: &'a Principal, object_id: &'a str) -> NameFuture<'a> {
+        let readable = match principal {
+            Principal::Administrator => true,
+            _ => object_id != object(LOST_FILE),
+        };
+        let name = readable.then(|| "Lisbon 2026.jpg".to_string());
         Box::pin(async move { name })
     }
 }
@@ -293,7 +300,7 @@ fn refused_without_credential(w: &mut MonitorWorld) {
 }
 
 #[then(expr = "own-journal entry should carry no name for that file")]
-fn no_name_for_lost_file(w: &mut MonitorWorld) {
+async fn no_name_for_lost_file(w: &mut MonitorWorld) {
     assert_eq!(w.own_journal.status, Some(StatusCode::OK));
     let lost = format!("{}@v1", object(LOST_FILE));
     let readable = format!("{}@v1", object(FILE));
@@ -304,4 +311,19 @@ fn no_name_for_lost_file(w: &mut MonitorWorld) {
     };
     assert!(about(&lost).get("display_name").is_none());
     assert_eq!(about(&readable)["display_name"], "Lisbon 2026.jpg");
+    // The same file is named for a caller who may read it: the gate is the caller's.
+    let as_admin = format!(
+        "/api/v1/admin/journal?names=true&object={}",
+        object(LOST_FILE)
+    );
+    let (status, page) = w
+        .own_journal
+        .host()
+        .get(&as_admin, Some(token_of("ben")))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let named = entries_of(&page)
+        .iter()
+        .any(|e| e["display_name"] == "Lisbon 2026.jpg");
+    assert!(named, "the administrator gets the name: {page}");
 }
