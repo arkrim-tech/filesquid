@@ -96,6 +96,10 @@ name = "integration_imports"
 path = "tests/integration/imports.rs"
 
 [[test]]
+name = "integration_streamed_copy"
+path = "tests/integration/streamed_copy.rs"
+
+[[test]]
 name = "integration_import_controls"
 path = "tests/integration/import_controls.rs"
 
@@ -127,6 +131,18 @@ path = "tests/integration/stdout_logging.rs"
 name = "integration_range_fixture"
 path = "tests/integration/range_fixture.rs"
 required-features = ["test-webdriver"]
+
+[[test]]
+name = "integration_distribution_overlay"
+path = "tests/integration/distribution_overlay.rs"
+
+[[test]]
+name = "integration_bundle_libvips"
+path = "tests/integration/bundle_libvips.rs"
+
+[[test]]
+name = "integration_linked_inventory"
+path = "tests/integration/linked_inventory.rs"
 
 [[test]]
 name = "features"

@@ -10,7 +10,10 @@ publish = false
 path = "src/lib.rs"
 
 [dependencies]
-axum = { version = "0.8", features = ["multipart"] }
+# The router only: no `tokio` or `http1` feature, so no HTTP server and no Tokio networking
+# (`mio`), which have no wasm32 support. The hosts that serve HTTP enable those themselves
+# (API-S-010).
+axum = { version = "0.8", default-features = false, features = ["form", "json", "matched-path", "multipart", "original-uri", "query", "tower-log", "tracing"] }
 filesquid-core = { path = "../core" }
 # The OCFL engine, without its filesystem backend: hosts inject the storage root (API-S-006).
 filesquid-ocfl = { path = "../ocfl", default-features = false }
@@ -33,6 +36,12 @@ time = { version = "0.3", features = ["formatting", "parsing", "macros"] }
 tokio = { version = "1", features = ["sync", "rt", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
+
+# In the browser host (wasm32-unknown-unknown) the CSPRNG is the WebCrypto
+# `crypto.getRandomValues`, which getrandom reaches only through its `wasm_js` backend
+# (ADR 021, ADR 008; API-S-010). Native hosts keep the operating system's CSPRNG.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 # The engine with its filesystem backend, for tests on a real directory only (the OCFL
@@ -98,6 +107,10 @@ path = "tests/unit/client_events.rs"
 [[test]]
 name = "unit_journal_query"
 path = "tests/unit/journal_query.rs"
+
+[[test]]
+name = "unit_journal_own"
+path = "tests/unit/journal_own.rs"
 
 [[test]]
 name = "unit_journal_coverage"
@@ -196,8 +209,20 @@ name = "integration_drive_views"
 path = "tests/integration/drive_views.rs"
 
 [[test]]
+name = "integration_streamed_copies"
+path = "tests/integration/streamed_copies.rs"
+
+[[test]]
+name = "integration_streamed_copy_large"
+path = "tests/integration/streamed_copy_large.rs"
+
+[[test]]
 name = "integration_search"
 path = "tests/integration/search.rs"
+
+[[test]]
+name = "integration_row_facts"
+path = "tests/integration/row_facts.rs"
 
 [[test]]
 name = "integration_drive"
@@ -279,6 +304,10 @@ path = "tests/unit/collection_path.rs"
 [[test]]
 name = "unit_recently_deleted"
 path = "tests/unit/recently_deleted.rs"
+
+[[test]]
+name = "integration_create_collection"
+path = "tests/integration/create_collection.rs"
 
 [[test]]
 name = "integration_recently_deleted"

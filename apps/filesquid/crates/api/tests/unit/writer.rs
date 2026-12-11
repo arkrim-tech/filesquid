@@ -1,10 +1,14 @@
 //! Unit tests for the journal writer: bounded, backpressured, never dropping (K3, K5).
 
-use filesquid_api::journal::{JournalEntry, JournalQuery, JournalStore, MemoryJournal, Outcome};
+use filesquid_api::journal::{
+    format_rfc3339_ms, parse_rfc3339_ms, JournalEntry, JournalQuery, JournalStore, MemoryJournal,
+    Outcome,
+};
 use filesquid_api::journal_writer::{JournalWriter, WriterConfig};
 use filesquid_api::metrics::Metrics;
 use filesquid_api::trace_layer::JournalLayer;
 use filesquid_api::EventBus;
+use serde_json::Value;
 use std::sync::Arc;
 use tracing_subscriber::layer::SubscriberExt;
 
@@ -89,14 +93,86 @@ fn trace_layer_journals_warnings_without_free_text_or_unlisted_fields() {
     assert_eq!(e.outcome, Outcome::Failed);
     assert_eq!(e.error_code.as_deref(), Some("EIO"));
     assert_eq!(e.target_ids, ["obj-9"]);
-    let json = serde_json::to_string(e).unwrap();
-    for secret in ["Grandma", "52.37", "birthday"] {
-        assert!(
-            !json.contains(secret),
-            "redaction failed for {secret}: {json}"
+    let leaks = leaked_secrets(e, &SECRETS);
+    assert!(leaks.is_empty(), "redaction failed: {leaks:?} in {e:?}");
+    writer.shutdown();
+}
+
+/// The free text and unlisted values the warning above carries: the title, the GPS value
+/// and each of its parts, and the words of the message.
+const SECRETS: [&str; 6] = [
+    "Grandma",
+    "birthday",
+    "52.37,4.89",
+    "52.37",
+    "4.89",
+    "could not commit",
+];
+
+/// Each secret of `secrets` that a field of the stored `entry` holds, checked field by
+/// field. `time` is the one field left out: it is the store's clock, an integer rendered as
+/// RFC 3339, so its digits can match a secret by chance (a warning written at 52.370 s holds
+/// "52.37"), and it cannot carry text. It is checked to be exactly that rendering. Pure.
+fn leaked_secrets(entry: &JournalEntry, secrets: &[&str]) -> Vec<String> {
+    let Value::Object(mut fields) = serde_json::to_value(entry).expect("json") else {
+        panic!("an entry serializes as an object");
+    };
+    let time = fields.remove("time").expect("every entry has a time");
+    assert_eq!(
+        time,
+        format_rfc3339_ms(entry.time_ms),
+        "time is only the clock"
+    );
+    let held: Vec<String> = fields.values().map(Value::to_string).collect();
+    secrets
+        .iter()
+        .filter(|secret| held.iter().any(|field| field.contains(**secret)))
+        .map(|secret| secret.to_string())
+        .collect()
+}
+
+/// A clean entry written at a time whose digits match a secret, as the warning above was
+/// on 2026-12-11 at 04:27:52.370Z.
+fn clean_entry_at(time: &str) -> JournalEntry {
+    let ms = parse_rfc3339_ms(time).expect("an RFC 3339 time");
+    JournalEntry::new("ocfl.commit", Outcome::Failed)
+        .at_ms(ms)
+        .error_code("EIO")
+        .target("obj-9")
+}
+
+#[test]
+fn a_time_whose_digits_match_a_secret_is_not_a_leak() {
+    for time in [
+        "2026-12-11T04:27:52.370Z",
+        "2026-12-11T04:27:52.379Z",
+        "2026-04-08T09:04:52.371Z",
+        "2026-12-11T04:28:04.890Z",
+    ] {
+        let entry = clean_entry_at(time);
+        assert_eq!(
+            leaked_secrets(&entry, &SECRETS),
+            Vec::<String>::new(),
+            "{time}"
         );
     }
-    writer.shutdown();
+}
+
+#[test]
+fn a_secret_in_any_stored_field_is_a_leak() {
+    let clean = || clean_entry_at("2026-12-11T04:27:52.370Z");
+    let leaked = [
+        clean().target("52.37"),
+        clean().target("4.89"),
+        clean().error_code("Grandma"),
+        clean().operation_id("birthday"),
+        clean().actor("52.37,4.89"),
+        clean().process("could not commit"),
+        clean().object_ref("urn:uuid:52.37@v1"),
+    ];
+    for entry in leaked {
+        assert!(!leaked_secrets(&entry, &SECRETS).is_empty(), "{entry:?}");
+    }
 }
 
 #[test]

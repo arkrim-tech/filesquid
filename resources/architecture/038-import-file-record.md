@@ -10,7 +10,7 @@ An import file record of source-system and host facts for every imported file
 
 Accepted
 
-Accepted: 2026-10-18. Follows [ADR 037](./037-c2pa-in-release-2.md), which removes the import-time C2PA record from the MVP and release 1; this record replaces it there. Extends [ADR 027](./027-filesquid-metadata-pluggable-stores.md) (a second canonical metadata file in the OCFL object) and applies the one-owner rule of [C-055](../product-vision.md#module-rules).
+Accepted: 2026-10-18. Follows [ADR 037](./037-c2pa-in-release-2.md), which removes the import-time C2PA record from the MVP and Release 1.0.0; this record replaces it there. Extends [ADR 027](./027-filesquid-metadata-pluggable-stores.md) (a second canonical metadata file in the OCFL object) and applies the one-owner rule of [C-055](../product-vision.md#module-rules).
 
 Amended 2026-10-19 (owner decision): there is no separate `file-record.md`. Every imported original is stored under the universally unique name `<file-uuid>.<ext>` (its UUID v4 FileId, [ADR 021](./021-uuid-v4-identifiers.md), plus its original extension only when that extension is 1 to 16 ASCII letters or digits; any other or longer extension gives no suffix, so no source name can become an OCFL path), and right next to it, in the same directory, `<file-uuid>.metadata.md` is THE metadata record of that file ([ADR 027](./027-filesquid-metadata-pluggable-stores.md) as amended the same day). The import facts of Decision 3 live in its append-only `import` section, beside the owner's exact original file name, the file extension, the format and MIME type and the file's descriptive metadata. Wherever this record says "file record" it now means that `import` section. Decisions 2 and 5 below are rewritten accordingly; Decisions 1, 3, 4, 6 and 7 keep their content (one entry per acquisition in the same OCFL version as the content, the same facts and bounds, private by default, never a C2PA record). The display name shown everywhere is the original file name (or the owner's later rename); the stored name is never shown ([PRD F-002](../prd.md#f-002-safe-file-folder-and-device-import)). Each import also commits its PROV-O activity in the same version ([ADR 040](./040-prov-o-history.md)).
 
@@ -59,7 +59,7 @@ Amended 2026-10-20 (owner decision, verbatim: "1: A+3a. 2: (a) keep, (b) check, 
 
 ## Alternatives Considered
 
-- **Keep only OCFL storage facts.** Rejected: origin, filesystem timestamps and attributes would be lost for every file imported before release 2.
+- **Keep only OCFL storage facts.** Rejected: origin, filesystem timestamps and attributes would be lost for every file imported before Release 1.1.0.
 - **Write the facts as statements in `metadata.md`.** Rejected: `metadata.md` is owner-editable description, and mixing observed facts with editable statements would let a correction overwrite evidence.
 - **A minimal record (name, path, timestamps).** Rejected by the owner, who asked for as much information as the source system and host provide.
 - **Store the record only in the operational database.** Rejected: it would not survive recovery from OCFL alone.
@@ -70,7 +70,7 @@ Amended 2026-10-20 (owner decision, verbatim: "1: A+3a. 2: (a) keep, (b) check, 
 
 ## Consequences / Implications
 
-- Easier: provenance evidence exists from the MVP onward, and the release-2 C2PA backfill has something concrete to cite.
+- Easier: provenance evidence exists from the MVP onward, and the Release 1.1.0 C2PA backfill has something concrete to cite.
 - Harder: the desktop import (DE-1.2) needs native code for macOS file metadata, and later Linux and Windows equivalents; the metadata crate (MD-0.8) gains a schema, validation and bounds; the metadata routes, which also give uploads their record (API-F1.4), and the Metadata panel (UI-F2.4) gain small additions. The plan adds about 20 hours to the MVP.
 - Harder: the record holds personal data (paths, account and host names, origin URLs); the default scrub on export and share is mandatory, and the privacy statement says the record exists.
 - Every OCFL object of an imported file carries the `import` section in its `<file-uuid>.metadata.md`; a library copied with ordinary tools keeps it.
@@ -79,5 +79,5 @@ Amended 2026-10-20 (owner decision, verbatim: "1: A+3a. 2: (a) keep, (b) check, 
 
 ## Related Decisions / Notes
 
-- [ADR 037](./037-c2pa-in-release-2.md) (C2PA in release 2), [ADR 027](./027-filesquid-metadata-pluggable-stores.md) (metadata stores), [ADR 024](./024-filesquid-metadata-engine.md) (metadata engine), [ADR 025](./025-client-side-filesquid-engines.md) (client engines), [ADR 010](./010-ocfl-1-1-dual-profile.md) (OCFL), [ADR 035](./035-macos-first-desktop-mvp.md) (macOS first).
+- [ADR 037](./037-c2pa-in-release-2.md) (C2PA in Release 1.1.0), [ADR 027](./027-filesquid-metadata-pluggable-stores.md) (metadata stores), [ADR 024](./024-filesquid-metadata-engine.md) (metadata engine), [ADR 025](./025-client-side-filesquid-engines.md) (client engines), [ADR 010](./010-ocfl-1-1-dual-profile.md) (OCFL), [ADR 035](./035-macos-first-desktop-mvp.md) (macOS first).
 - Owner decision of 2026-10-20, verbatim: "1: A+3a. 2: (a) keep, (b) check, (e) add class. 3: A. 4: follow-ups. 5: follow SRS." Item 1 resolves the API-F1.4 conflict artifact (`Task-API-F1.4-Conflict.md` on branch `feat/api-f1.4-metadata-property-routes`); item 2 closes the open points in the [MD-0.8 walkthrough](../../apps/filesquid/crates/metadata/resources/tasks/Task-MD-0.8-Walkthrough.md). Items 3 and 4 are recorded in [ADR 036](./036-single-fsquid-cli.md) and the module plans, item 5 in [API-S-002](../../apps/filesquid/crates/api/resources/srs.md).

@@ -58,7 +58,7 @@ Cargo commands run from `apps/filesquid/` with `-p filesquid-metadata` (`cargo t
 ## Phase F1: Persist through OCFL and namespace registry (global Task FS-1.3)
 
 - [x] **Task MD-0.2: Commit statements through filesquid-ocfl**
-  - **Status:** Moved from global Task 2.2 to global Task FS-1.3 (FileSquid release 1 needs metadata persistence through OCFL).
+  - **Status:** Moved from global Task 2.2 to global Task FS-1.3 (FileSquid Release 1.0.0 needs metadata persistence through OCFL).
   - **Description:** Extract EXIF, ID3, XMP and other supported packets from logical files stored through `filesquid-ocfl`, map onto `dcterms:` or `schema:`, CRUD statements, and persist as `metadata.md` (YAML front matter + Markdown body) in the OCFL object. The `ocfl` store MUST version per edit: each metadata edit commits a new OCFL version through `filesquid-ocfl` (the [IO-0.10](../../ocfl/resources/plan.md) change model and write path), rather than overwriting `metadata.md` in an earlier version; earlier versions MUST NOT be modified; an edit whose base head has moved is rebased, and only a concurrent change to the same `metadata.md` is a conflict (owner decisions 2026-10-18 and 2026-10-19; [ADR 027](../../../../../resources/architecture/027-filesquid-metadata-pluggable-stores.md) Decision 2). Wire CLI extract/get/set/export/import (CSV, XMP, and JSON sidecar) against that API. XMP sidecar read/write. MUST NOT reimplement inventories or `vN` publication. MUST NOT add MODS or SQL.
   - **Estimated Time:** 16 hours
   - **Dependencies:** Task MD-0.1; global Task 0.4

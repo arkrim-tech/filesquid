@@ -14,10 +14,16 @@
  */
 import type { Page, Route, WebSocketRoute } from "@playwright/test";
 import { DEFAULT_PREFERENCES, type UserPreferences } from "../../src/preferences/model";
-import { Catalogue, FixtureError, type SearchParams, type ViewParams } from "./fixtures";
+import {
+  Catalogue,
+  FixtureError,
+  LIBRARY_ID,
+  type SearchParams,
+  type ViewParams,
+} from "./fixtures";
 
 /** The library the fake host has open, as the storage block and the file routes name it. */
-export const LIBRARY_ID = "lib-1";
+export { LIBRARY_ID };
 
 /** What the fake saw, and how to steer it. */
 export interface Host {
@@ -78,7 +84,19 @@ function searchParams(params: URLSearchParams): SearchParams {
   };
 }
 
-/** The shell's health, host and event channel. */
+/**
+ * The shell's health, host, event channel and two routes the build calls, the first on every page
+ * and the second only when a page has a console warning to forward:
+ *
+ * - the Jobs button's start-up listing of import jobs (`GET /api/v1/jobs`, UI-1.2, API-S-037),
+ *   answered as an empty page, since the measured views import nothing;
+ * - the journal of the page's own console warnings (`POST /api/v1/client-events`, UI-F2.16,
+ *   API-S-030), acknowledged as the host does. The Large catalogue's levels are longer than the
+ *   50 pages the view loads, so the view warns by design, and the page forwards that warning.
+ *
+ * Without these two routes, each of those requests takes the catch-all's 404, which the browser
+ * logs as a console error.
+ */
 async function serveShell(page: Page, host: Host): Promise<void> {
   await page.route("**/api/v1/health", (route) =>
     json(route, { schema_version: 1, status: "ok", product: "filesquid" }),
@@ -97,6 +115,15 @@ async function serveShell(page: Page, host: Host): Promise<void> {
     }),
   );
   await page.routeWebSocket(/\/api\/v1\/events$/, (ws) => void host.sockets.push(ws));
+  await page.route(/\/api\/v1\/jobs\?/, (route) => json(route, { jobs: [], truncated: false }));
+  await page.route(/\/api\/v1\/client-events$/, (route) => {
+    const body = route.request().postDataJSON() as { events: { id: string }[] };
+    return json(route, {
+      acknowledged: body.events.map((event) => event.id),
+      journaled: body.events.length,
+      principal: "urn:uuid:00000000-0000-4000-8000-0000000000f3",
+    });
+  });
 }
 
 /** The storage block's reads and the preferences, which start as `initial` over the defaults. */

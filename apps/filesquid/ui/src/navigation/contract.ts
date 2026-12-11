@@ -2,8 +2,9 @@
  * The navigation contract check (UI-F2.1b part 2, API-S-021): what `GET /api/v1/navigation`
  * answers and what a `navigation.change` event carries are checked here before the tree or the
  * breadcrumb shows any of it, so a host that breaks the contract shows the error state instead
- * of a guessed tree. A node keeps only its four contract fields, so nothing else the host sends
- * reaches the DOM. Pure: no I/O, no DOM.
+ * of a guessed tree. A node keeps only its five contract fields (`node`, `kind`, `name`,
+ * `has_children` and `collection_id`), so nothing else the host sends reaches the DOM. Pure: no
+ * I/O, no DOM.
  */
 import {
   NAVIGATION_KINDS,
@@ -33,6 +34,22 @@ function validName(kind: NavigationKind, name: unknown): boolean {
   return typeof name === "string" || (name === null && UNNAMED_KINDS.includes(kind));
 }
 
+/** The kinds that name a destination collection (API-S-021). */
+const DESTINATION_KINDS: readonly NavigationKind[] = ["collection", "folder"];
+
+/**
+ * The collection ID a node of `kind` carries, `null` when it carries none, or undefined when
+ * the member breaks the contract: a collection or folder carries a string, every other kind
+ * `null`. An absent member, from a host whose contract predates it, reads as `null`. Pure.
+ */
+function collectionIdOf(kind: NavigationKind, value: unknown): string | null | undefined {
+  if (value === undefined) return null;
+  const destination = DESTINATION_KINDS.includes(kind);
+  if (destination && typeof value === "string" && value !== "") return value;
+  if (!destination && value === null) return null;
+  return undefined;
+}
+
 /**
  * Check one node and keep only its contract fields. Pure.
  *
@@ -44,8 +61,16 @@ function parseNode(value: unknown): NavigationNode | undefined {
   const kind = value.kind as NavigationKind;
   if (!NAVIGATION_KINDS.includes(kind) || !validName(kind, value.name)) return undefined;
   if (typeof value.has_children !== "boolean") return undefined;
+  const collectionId = collectionIdOf(kind, value.collection_id);
+  if (collectionId === undefined) return undefined;
   const name = value.name as string | null;
-  return { node: value.node, kind, name, has_children: value.has_children };
+  return {
+    node: value.node,
+    kind,
+    name,
+    has_children: value.has_children,
+    collection_id: collectionId,
+  };
 }
 
 /** Check a list of nodes of at most {@link MAX_PAGE_NODES}; undefined when any breaks it. */

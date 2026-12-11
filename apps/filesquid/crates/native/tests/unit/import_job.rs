@@ -790,6 +790,11 @@ async fn picked_files_are_imported_each_with_itself_as_its_root() {
 
 /// The worker of `rig` over its plans, recovering unfinished jobs.
 fn worker(rig: &Rig, stop: &Arc<AtomicBool>) -> ImportWorker {
+    worker_recovering(rig, stop, true)
+}
+
+/// The worker of `rig` over its plans; it recovers unfinished jobs when `recover`.
+fn worker_recovering(rig: &Rig, stop: &Arc<AtomicBool>, recover: bool) -> ImportWorker {
     ImportWorker::spawn(ImportServices {
         jobs: rig.jobs.clone(),
         files: rig.files.clone(),
@@ -802,7 +807,7 @@ fn worker(rig: &Rig, stop: &Arc<AtomicBool>) -> ImportWorker {
         staging_dir: rig.data.clone(),
         stop: stop.clone(),
         retry_unit: Duration::from_millis(1),
-        recover: true,
+        recover,
     })
     .expect("worker")
 }
@@ -854,6 +859,87 @@ async fn the_worker_runs_every_unfinished_job_beyond_one_queue_full() {
         .unfinished_after(None, 100)
         .expect("plans")
         .is_empty());
+}
+
+/// Wait (at most [`ALL_JOBS_WAIT`]) until `worker` reports its launch recovery finished;
+/// answer whether it did.
+fn wait_recovered(worker: &ImportWorker) -> bool {
+    let deadline = std::time::Instant::now() + ALL_JOBS_WAIT;
+    while !worker.recovery_finished() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    worker.recovery_finished()
+}
+
+/// Task DE-F3.5: the worker reports its launch recovery finished only once it has tried every
+/// unfinished job, so a test (or a host) can wait on that instead of a fixed sleep; a worker
+/// that does not recover reports it at once.
+#[tokio::test]
+async fn the_recovery_reports_finished_only_after_every_unfinished_job_was_tried() {
+    let dir = TempDir::new("recovered");
+    let rig = Rig::new(&dir.0).await;
+    let jobs = 3;
+    for n in 0..jobs {
+        let file = dir.0.join(format!("file-{n}.txt"));
+        std::fs::write(&file, format!("{n}")).expect("file");
+        let single = ImportPlan {
+            sources: vec![file.clone()],
+            method: ImportMethod::FilePicker,
+            ..plan(&file)
+        };
+        let job = submit_import(&rig.jobs, &single, &format!("op-r{n}")).expect("job");
+        rig.plans
+            .save(&job.id, &format!("op-r{n}"), &single)
+            .expect("save");
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let idle = worker_recovering(&rig, &Arc::new(AtomicBool::new(false)), false);
+    assert!(idle.recovery_finished(), "no recovery: finished at once");
+    let recovering = worker(&rig, &stop);
+    assert!(wait_recovered(&recovering), "the recovery finishes");
+    assert_eq!(
+        rig.entries(IMPORT_FILE_OPERATION).len(),
+        jobs,
+        "every unfinished job was tried before the recovery reported finished"
+    );
+    stop.store(true, Ordering::SeqCst);
+    recovering.wait(Duration::from_secs(10));
+}
+
+/// Task DE-F3.5 (Cubic round 1 on #200): a recovery that stops looking after its failed reads
+/// has not tried every unfinished job, so it reports that it gave up and never that it
+/// finished; a caller waiting for "finished" then times out instead of passing vacuously.
+#[tokio::test]
+async fn a_recovery_that_gives_up_after_failed_reads_never_reports_finished() {
+    let dir = TempDir::new("gave-up");
+    let rig = Rig::new(&dir.0).await;
+    let store = rusqlite::Connection::open(dir.0.join("plans.sqlite")).expect("plan store");
+    store
+        .execute_batch("DROP TABLE import_plans;")
+        .expect("every read of the plans now fails");
+    drop(store);
+    let stop = Arc::new(AtomicBool::new(false));
+    let worker = worker(&rig, &stop);
+    let deadline = std::time::Instant::now() + ALL_JOBS_WAIT;
+    while !worker.recovery_gave_up() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        worker.recovery_gave_up(),
+        "the recovery stops after its failed reads"
+    );
+    assert!(
+        !worker.recovery_finished(),
+        "it did not try every unfinished job"
+    );
+    let refused = rig
+        .entries("import.job")
+        .into_iter()
+        .filter(|e| e.error_code.as_deref() == Some("recovery_unavailable"))
+        .count();
+    assert_eq!(refused, 5, "each failed read is journaled, up to the cap");
+    stop.store(true, Ordering::SeqCst);
+    worker.wait(Duration::from_secs(10));
 }
 
 #[tokio::test]

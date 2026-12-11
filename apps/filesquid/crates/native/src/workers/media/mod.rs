@@ -300,7 +300,12 @@ impl MediaWorkers {
     /// limit. A worker that exits unsuccessfully has crashed, whatever it printed (process
     /// I/O).
     fn spawn_and_wait(&self, request: &str) -> Result<Value, MediaError> {
-        let mut child = Command::new(&self.program)
+        let mut command = Command::new(&self.program);
+        // Inside a macOS app bundle, libvips looks for loader modules only in the bundle.
+        if let Some(home) = vips::bundled_vips_home(&self.program) {
+            command.env("VIPSHOME", home);
+        }
+        let mut child = command
             .args(&self.args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

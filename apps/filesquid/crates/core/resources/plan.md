@@ -145,7 +145,7 @@ Descriptive metadata types and OCFL persistence live in the `metadata` module (`
   - **Agent Prompt:** `@AGENTS.md Begin by creating a new feature branch for Task CO-9.1 only after the IIIF-2 gate. Then begin development, running Cargo from apps/filesquid/ with -p filesquid-core (module directory apps/filesquid/crates/core/). Additionally, invoke the @feature-writer skill to translate SRS requirements into executable BDD feature tests. Upon completion, YOU MUST generate apps/filesquid/crates/core/resources/tasks/Task-CO-9.1-Walkthrough.md directly in the project repository with clear SRS mapping (including BOTH the ID and full human-readable title text) in the secondary section, and strictly delete the internal tracking Plan/ToDos documents before checking off the Markdown box locally in apps/filesquid/crates/core/resources/plan.md, and the matching boxes in the repository-root resources/implementation-plan-checklist.md. Then commit your changes and push the branch to origin.`
 
 - [ ] **Task CO-9.2: FileSquid extension types**
-  - **Status:** **Superseded** — FileSquid is the first consumer release; these contracts are already FileSquid's own. See global Tasks FS-1.1 to FS-1.5 in the [implementation plan](../../../../../resources/implementation-plan.md).
+  - **Status:** **Superseded** — FileSquid is Release 1.0.0; these contracts are already FileSquid's own. See global Tasks FS-1.1 to FS-1.5 in the [implementation plan](../../../../../resources/implementation-plan.md).
   - **Description:** Implement F-050 type reuse on the same contracts. Do not implement FileSquid item types as ImageSquid UI nouns.
   - **Estimated Time:** 4 hours
   - **Dependencies:** Task CO-9.1
