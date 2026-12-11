@@ -1,0 +1,78 @@
+apps/filesquid/crates/api/src/routes.rs
+  s_7fb1102314322b::t_fe519859ef98b4 56
+apps/filesquid/crates/api/tests/features.rs
+  s_7fb1102314322b::t_fe519859ef98b4 19,155-159,235
+apps/filesquid/crates/api/Cargo.toml
+  s_7fb1102314322b::t_fe519859ef98b4 284-286
+  s_7fb1102314322b::t_8bcda452caccdd 283
+apps/filesquid/crates/api/src/library/mod.rs
+  s_7fb1102314322b::t_fe519859ef98b4 49
+apps/filesquid/crates/api/tests/unit/auth.rs
+  s_7fb1102314322b::t_fe519859ef98b4 382-383
+apps/filesquid/crates/api/src/library/route.rs
+  s_7fb1102314322b::t_fe519859ef98b4 1-257
+apps/filesquid/crates/api/tests/unit/contract.rs
+  s_7fb1102314322b::t_fe519859ef98b4 88,337-339,412-419,434-464,493,888,892-928
+  s_7fb1102314322b::t_3e64c2206cef14 929
+apps/filesquid/crates/desktop/resources/plan.md
+  s_7fb1102314322b::t_fe519859ef98b4 454-455
+apps/filesquid/crates/api/openapi.json
+  s_7fb1102314322b::t_fe519859ef98b4 5,4077-4127,10655-10760
+apps/filesquid/crates/api/resources/tasks/Task-API-F2.32-Walkthrough.md
+  s_7fb1102314322b::t_fe519859ef98b4 1-174
+apps/filesquid/crates/desktop/tests/integration/import_review.rs
+  s_7fb1102314322b::t_fe519859ef98b4 196-198
+apps/filesquid/crates/desktop/tests/integration/library_routes.rs
+  s_7fb1102314322b::t_fe519859ef98b4 1094-1168
+apps/filesquid/crates/desktop/tests/support/import_rig.rs
+  s_7fb1102314322b::t_fe519859ef98b4 420-429
+apps/filesquid/crates/api/tests/features/create_collection_route_API-S-019.feature
+  s_7fb1102314322b::t_fe519859ef98b4 8-10,23
+apps/filesquid/crates/api/tests/support/create_collection_fixture.rs
+  s_7fb1102314322b::t_fe519859ef98b4 1-194
+apps/filesquid/crates/api/src/library/service.rs
+  s_7fb1102314322b::t_fe519859ef98b4 28,360-383
+  s_7fb1102314322b::t_23208638919d1d 384
+apps/filesquid/crates/native/tests/unit/import_job.rs
+  s_7fb1102314322b::t_fe519859ef98b4 793-797,810,864-943
+  s_7fb1102314322b::t_6388452fe8aeb8 944
+apps/filesquid/ui/src/api/contract-version.ts
+  s_7fb1102314322b::t_fe519859ef98b4 8
+apps/filesquid/ui/src/api/schema.d.ts
+  s_7fb1102314322b::t_fe519859ef98b4 1284-1303,3491-3523,6098-6119,6127-6128
+  s_7fb1102314322b::t_31df6801b202b6 6120-6126
+resources/assets/mvp-progress.svg
+  s_7fb1102314322b::t_fe519859ef98b4 1,32,35,39,85,91
+apps/filesquid/crates/api/tests/integration/create_collection.rs
+  s_7fb1102314322b::t_fe519859ef98b4 1-199
+apps/filesquid/crates/api/resources/plan.md
+  s_7fb1102314322b::t_fe519859ef98b4 519
+  s_7fb1102314322b::t_eebcdbfc8e83f4 520
+apps/filesquid/crates/native/src/import/worker.rs
+  s_7fb1102314322b::t_fe519859ef98b4 26,79-86,90,117-122,125,130,134-149,201-202,207,213-221,231,236,251-253,275
+resources/implementation-plan-checklist.md
+  s_7fb1102314322b::t_fe519859ef98b4 4,6,11,15,153,182
+  s_7fb1102314322b::t_2a843c795593b8 10,13-14,22-24
+apps/filesquid/crates/desktop/resources/tasks/Task-DE-F3.5-Walkthrough.md
+  s_7fb1102314322b::t_fe519859ef98b4 1-223
+apps/filesquid/crates/api/src/lib.rs
+  s_7fb1102314322b::t_fe519859ef98b4 90
+apps/filesquid/crates/api/tests/support/create_collection_steps.rs
+  s_7fb1102314322b::t_fe519859ef98b4 1-299
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8f29e12f1d8b7cfcea0123d598ecb59326388fa3",
+  "prompts": {},
+  "sessions": {
+    "s_7fb1102314322b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b0b630d8-e6a4-442b-9263-a9afcbefd283",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Peter Van Garderen <vangarderen.peter@gmail.com>"
+    }
+  }
+}
