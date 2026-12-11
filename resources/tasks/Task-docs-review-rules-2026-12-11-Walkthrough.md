@@ -4,14 +4,14 @@ Branch `docs/review-rules-2026-12-11`. Two rule files and four role files change
 
 ## What changed
 
-Four owner decisions of 2026-12-11 are recorded, each quoted verbatim in its owning document.
+Four owner decisions of 2026-12-11 are recorded, each quoted verbatim in its owning document. Decision 4 is quoted in [filesquid-orchestrator.md](../../.agents/agents/filesquid-orchestrator.md), below the instructions block.
 
 ### Decision 2: fix commits go last
 
 Owner, verbatim: "Add to step 4 of pr-review-loop.md: "Merge the base branch first and put fix commits last, so the pushed head is a non-merge commit that the reviewer reviews.""
 
-- Step 4 of "The loop" in [pr-review-loop.md](../../.agents/rules/pr-review-loop.md) has the sentence, followed by the decision.
-- The same sentence follows "Push one round's fixes" in the instructions block of [filesquid-orchestrator.md](../../.agents/agents/filesquid-orchestrator.md), and the merge bullet under "Process rules" in the three engineer role files.
+- Step 4 of "The loop" in [pr-review-loop.md](../../.agents/rules/pr-review-loop.md) opens with the sentence, followed by the decision, before the hook run, the commit and the push.
+- The same sentence precedes "push one round's fixes" in the instructions block of [filesquid-orchestrator.md](../../.agents/agents/filesquid-orchestrator.md), and the merge bullet under "Process rules" in the three engineer role files.
 
 ### Decision 3: one full-review request for a fix under a merge
 
@@ -47,9 +47,20 @@ Owner, verbatim: "Reword the two passages in filesquid-orchestrator.md (near lin
 
 - The first passage now says that each reviewer starts as its "Starts" entry says, that a pull request does not wait for the owner, and that a missing automatic review is reported where that entry calls it a fault. It keeps one pointer to the 2026-11-14 decision of [pr-review-loop.md](../../.agents/rules/pr-review-loop.md) and its 2026-12-11 exception.
 - The second passage now says the 60 minutes run from the push, and keeps the later start only for a pull request that the 2026-11-14 decision makes wait.
-- The recorded decisions in [pr-review-loop.md](../../.agents/rules/pr-review-loop.md) are unchanged.
+- The decisions already recorded in [pr-review-loop.md](../../.agents/rules/pr-review-loop.md) are unchanged. The only addition to that file is decision 2 in step 4.
 
 `AGENTS.md` needed no change. No reviewer configuration file was added.
+
+## Review round 1
+
+The reviewer raised five findings on head `7841820`. Four were fixed:
+
+- Step 4 and the instructions block put the merge sentence after the push. It now comes first in both.
+- "Starts" called every missing automatic review a fault. It now excepts a draft pull request and a pull request opened by a bot whose **Review PRs** setting is off.
+- Decision 4 was not quoted in its owning document. It is now quoted below the instructions block.
+- This walkthrough said the recorded decisions of the loop rule were unchanged without naming the addition of decision 2.
+
+One was answered without a change and left for the owner: the reviewer asked that the full-review command be required whenever no completed review exists. The owner allowed that command "for that case only", so widening it is the owner's choice.
 
 ## Validation
 

@@ -147,9 +147,9 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   on that thread is a new finding and gets one reply of its own. Answer findings that
   have no thread in one PR comment per review. Fix a finding two reviewers share once and
   reply on both threads. Leave a security finding you disagree with open for the owner.
-  Never use an action a reviewer's "Never use" entry lists. Push one round's fixes for
-  all reviewers together, after the hook passes. Merge the base branch first and put fix
-  commits last, so the pushed head is a non-merge commit that the reviewer reviews.
+  Never use an action a reviewer's "Never use" entry lists. Merge the base branch first and put
+  fix commits last, so the pushed head is a non-merge commit that the reviewer reviews.
+  Then push one round's fixes for all reviewers together, after the hook passes.
 - Repeat, for at most 10 review rounds (a batch of follow-up questions answered without a
   push is a round too), until every required reviewer has reviewed
   the head commit as its section of pr-reviewers.md defines, no reviewer has further comments, no reviewer thread is unresolved,
@@ -169,6 +169,8 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   moment the owner started that review, if that is later than the push; while such a PR
   is still waiting, report it as waiting.
 ```
+
+Owner decision of 2026-12-11: "Reword the two passages in filesquid-orchestrator.md (near lines 138 and 162) that say a pull request waits for me to start the first review, to match pr-reviewers.md." The two passages are the block's sentences on how a review starts and on where the 60 minutes run from. They follow the "Starts" entries of [pr-reviewers.md](../../.agents/rules/pr-reviewers.md).
 
 Read a lane's hand-back from its session record. The hand-back is the message that ends with `Hand-back:`.
 
