@@ -1301,6 +1301,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/libraries/collections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a collection in a library
+         * @description API-S-019 Create-collection route. Creates an empty collection at the top level of a library this host has opened and answers its ID and title. Takes a CommandEnvelope beside its input (API-S-002): scope library:<library_id>, expected_revision the library's current revision; a stale revision is a conflict outcome with no change. The title follows the rules of API-S-019: 1 to 1,024 bytes, not blank (invalid_request); another scope, an unknown member or a body that is not this command is invalid_request. The collection is committed as one change of the library, on the desktop one snapshot version with its PROV-O activity (API-S-028), journaled as library.collection.create with opaque IDs only, never the title, and announced by navigation.change. Answers a committed CommandOutcome with the collection as result; the command stores a receipt, so a repeated operation_id answers its first outcome, the first collection with its stored title, with no second collection. A library this host has not opened, or one the caller may not read, is 404 not_found (journaled library_not_found). A host without a library registry, filesquid-server among them, answers 503 unavailable. It is the command the default UI's first use sends (UI-S-034).
+         */
+        post: operations["createCollection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/libraries/{library}/facts": {
         parameters: {
             query?: never;
@@ -3540,6 +3560,39 @@ export interface components {
             error: components["schemas"]["PortError"] | null;
             /** @description The settings now in force. */
             result: components["schemas"]["RecentlyDeletedSettings"] | null;
+        };
+        /** @description Input of POST /api/v1/libraries/collections (the input member of CreateCollectionCommand, Task API-F2.32): exactly what the default UI's first use sends (UI-S-034). */
+        CreateCollectionRequest: {
+            /** @description A library this host has opened. */
+            library_id: string;
+            /** @description The new collection's title: 1 to 1,024 bytes, not blank (API-S-019). */
+            title: string;
+        };
+        /** @description Body of POST /api/v1/libraries/collections: the command envelope and the input (Task API-F2.32, API-S-002). The envelope's scope is `library:<library_id>` and the expected revision is the library's current revision; its operation_id is the idempotency key (API-S-019). */
+        CreateCollectionCommand: {
+            envelope: components["schemas"]["CommandEnvelope"];
+            input: components["schemas"]["CreateCollectionRequest"];
+        };
+        /** @description The result of a committed create-collection command (API-S-019 Create-collection route). */
+        CreatedCollection: {
+            /**
+             * Format: uuid
+             * @description The new collection's identifier (UUID v4).
+             */
+            collection_id: string;
+            /** @description Its title, as the catalog stored it: a repeated operation_id answers the first collection's title, whatever title the repeat carried. */
+            title: string;
+        };
+        /** @description The answer of a create-collection command (Task API-F2.32): the `CommandOutcome` fields for the envelope's operation_id (kind `committed`) and `result`, the new collection. The command stores a receipt, so a repeated operation_id answers this again with no second collection. */
+        CreatedCollectionOutcome: {
+            /** @description The command's operation id. */
+            operation_id: string;
+            /** @description Always `committed`. */
+            kind: components["schemas"]["CommandOutcomeKind"];
+            /** @description Always null for these routes: a refusal is an error answer. */
+            error: components["schemas"]["PortError"] | null;
+            /** @description The new collection's ID and title. */
+            result: components["schemas"]["CreatedCollection"] | null;
         };
     };
     responses: {
@@ -6133,6 +6186,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LibraryFactsOutcome"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["LibraryNotFound"];
+            409: components["responses"]["LibraryCommandConflict"];
+            500: components["responses"]["Internal"];
+            503: components["responses"]["LibraryUnavailable"];
+        };
+    };
+    createCollection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateCollectionCommand"];
+            };
+        };
+        responses: {
+            /** @description The new collection, as a committed outcome. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedCollectionOutcome"];
                 };
             };
             400: components["responses"]["InvalidRequest"];
