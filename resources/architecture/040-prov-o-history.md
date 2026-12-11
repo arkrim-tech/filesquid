@@ -14,7 +14,7 @@ Accepted: 2026-10-19. Owner decision of 2026-10-19 (option B): full W3C PROV-O h
 
 Amended 2026-11-02 (owner decision, verbatim: "ADR 033 and ADR 040 - draft them for my approval to include in the same small docs PR"; the history-object work it settles was accepted on 2026-10-31, verbatim: "accept recommendations"): Decision 5 now names the history object's identifier and its path in the library's storage root, and says when it is created.
 
-Amended 2026-12-10 (owner decision, the MVP cut): the per-library history object of Decision 5, the ZIP download it records and a copy's cross-object `prov:wasDerivedFrom` are delivered after the MVP, in the first backup release (global Task FS-2.10: API-F2.22 and API-F2.23). The MVP writes every per-object record of Decision 5 and claims neither of the two. The decisions themselves are unchanged.
+Amended 2026-12-10 (owner decision, the MVP cut): the per-library history object of Decision 5, the ZIP download it records and a copy's cross-object `prov:wasDerivedFrom` are delivered after the MVP, in Release A, with the rows deferred from the MVP that precede its backup tasks (global Task FS-2.10: API-F2.22 and API-F2.23). The MVP writes every per-object record of Decision 5 and claims neither of the two. The decisions themselves are unchanged.
 
 ## Context / Requirement Reference
 

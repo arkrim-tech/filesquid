@@ -16,8 +16,9 @@ The summary was made from those documents and the source layout, not from a line
 
 - A library is a folder the owner chooses, and it holds only the OCFL storage root.
 - Each library has one snapshot object at `snapshot/` (identifier `urn:uuid:<library-id>`), with one JSON file per library, collection, folder, virtual collection and file entity.
-- Each file has one object at `files/<file-id>` (identifier `urn:uuid:<file-id>`), holding `original/<file-uuid>.<ext>` and `original/<file-uuid>.metadata.md` beside it.
-- The stored name is a storage detail. The owner's original file name lives in the metadata record and is what people see.
+- Each managed file (an upload, a copying import or a copy) has one object at `files/<file-id>` (identifier `urn:uuid:<file-id>`), holding its original and `original/<file-uuid>.metadata.md` beside it. The original is stored as `original/<file-uuid>.<ext>` when the owner's file name has an extension of 1 to 16 ASCII letters or digits, and as `original/<file-uuid>` with no suffix when it has none (API-S-026).
+- An explicit referenced import is the exception: it records the existing bytes and their location instead of copying them, so its object holds the metadata record, which states that the bytes were referenced, and no independent original ([ADR 038](./architecture/038-import-file-record.md) Decision 1, [F-009](./prd.md#f-009-multiple-libraries-and-filesystem-administration)). A referenced original is never claimed as an independent copy.
+- The stored name is a storage detail. The owner's original file name lives in the metadata record and is the default display name; an owner rename overrides it, and the stored name is never shown (API-S-027).
 - Each library has its own journal object for sealed activity-journal segments ([ADR 033](./architecture/033-activity-journal-and-live-health-monitoring.md)).
 
 ### Object granularity
@@ -42,7 +43,7 @@ The summary was made from those documents and the source layout, not from a line
 
 ### Reading and integrity
 
-- Digests are SHA-256 on write. The engine reads SHA-256 or SHA-512.
+- Content addressing: the engine writes SHA-256 objects and reads objects whose digest algorithm is SHA-256 or SHA-512. Validation also verifies every fixity value in the algorithms of the OCFL 1.1 fixity table (`md5`, `sha1`, `sha256`, `sha512`, `blake2b-512`) against the content, and ignores values in other algorithms (OCFL-S-009).
 - Readers resolve logical paths only through the root inventory. A `vN` above `head` is unpublished and unreadable.
 - Reading, browsing, validating or copying never changes an object. The one exception is the owner-consented repair of a missing head version inventory (OCFL-S-020).
 - Untrusted inventories are parsed within fixed bounds, and logical files stream in chunks of at most 8 MiB.

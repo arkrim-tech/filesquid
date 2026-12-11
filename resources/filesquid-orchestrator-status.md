@@ -4,6 +4,12 @@ Prepared by the orchestrator chat `session_014S4KqMWUc1jBcBrxm8be5d` (opened 202
 
 The owner has approved every recommendation in sections 4 and 5 (2026-12-10). Each one that changes a requirement, the plan or a rule must be recorded verbatim in its owning document in a docs PR, as `.agents/agents/filesquid-orchestrator.md` "Owner decisions" requires. Owner approval wording to cite: "assuming I approve all your recommendations" (owner, 2026-12-10).
 
+**Superseded in part, 2026-12-10.** After this hand-over was written the owner cut the MVP and set the release roadmap ([implementation plan, release sequence](./implementation-plan.md#release-sequence-assumptions-do-not-reorder)). Where this file differs from the plan or from [pr-review-loop.md](../.agents/rules/pr-review-loop.md), they win. The sections below are kept as written. Three points no longer hold:
+
+- **New rows (section 4, decision 5, and section 6, step 6):** only the `wasm32` build (API-F2.35) and the flaky desktop test fixes (DE-F3.5, DE-F3.6) are MVP work. The copy-cancel cleanup (IO-1.8) and the coverage row (Task FS-2.11) are Release A work, and so are the queued rows API-F2.22, API-F2.23, API-F2.24, API-F2.25, API-F2.33, UI-F2.17, UI-F2.20 and UI-F2.22 (Task FS-2.10). Do not dispatch them before the MVP gate, Task FS-3.9. API-F2.32, narrowed to the create-collection route, stays MVP work.
+- **Merging (section 4, decision 7, and section 6, steps 4 and 5):** #185 (UI-F3.4), #186 (API-F2.27), #187 (API-F2.26) and #189 (API-F2.31) are Release A rows. Each finishes its review loop and is left for the owner to merge. An agent does not merge them ([pr-review-loop.md](../.agents/rules/pr-review-loop.md), "Current milestone", rule 2).
+- **Push rule (section 5):** on a branch with an open pull request, push one batch per review round ([pr-review-loop.md](../.agents/rules/pr-review-loop.md), step 4), because every push costs a review. The hourly work-in-progress push is for a branch that has no open pull request yet.
+
 ## 1. Milestone and repository state
 
 - Milestone: FileSquid MVP (macOS desktop), gate Task FS-3.9 (`.agents/rules/pr-review-loop.md`, "Current milestone"). Unchanged.

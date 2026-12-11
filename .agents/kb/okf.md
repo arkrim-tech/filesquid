@@ -12,9 +12,6 @@ sources:
   - id: okf-spec-github
     resource: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
     title: OKF SPEC.md on GoogleCloudPlatform/knowledge-catalog
-  - id: okf-full-spec-v2
-    resource: ../../resources/references/okf-full-spec-v2.md
-    title: Local OKF v0.2 full specification
 kb-title: Open Knowledge Format (OKF) 0.2 — Technical Reference
 source-url: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
 spec-version: "0.2"
@@ -26,7 +23,7 @@ domain: Knowledge Representation, Agents, Provenance, Attestation
 
 **Purpose:** Synthesized reference for AI agents implementing or consuming **OKF v0.2** knowledge corpora. Covers bundle layout, concept frontmatter, provenance/trust/lifecycle, actors, indexes, logs, and Attested Computations. This file is itself a conformant OKF concept (`type` required; optional families present).[^okf-spec-github]
 
-**Version check (2026-11-30):** Upstream [OKF SPEC.md](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) and the local snapshot `resources/references/okf-full-spec-v2.md` were the same document, both headed **Version 0.2**. No newer OKF revision was declared in either source. The local snapshot is not kept in this repository; read the upstream file. v0.2 supersedes v0.1.[^okf-full-spec-v2]
+**Version check (2026-11-30):** Upstream [OKF SPEC.md](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md) and the local snapshot `resources/references/okf-full-spec-v2.md` were the same document, both headed **Version 0.2**. No newer OKF revision was declared in either source. The local snapshot is not kept in this repository; read the upstream file. v0.2 supersedes v0.1.[^okf-spec-github]
 
 **TL;DR:** OKF is a **directory of UTF-8 markdown files with YAML frontmatter**. No schema registry, no central authority, no required SDK. A **Knowledge Bundle** distributes **Concepts** (one `.md` file each). Only always-required frontmatter key is `type`. v0.2 makes five consumer questions first-class: what it was created from (**provenance**), how much to trust it (**trust**), whether it is still true (**freshness**), whether it is current (**lifecycle**), and whether a number was produced the sanctioned way (**attestation**). Every timestamp-valued key is an ISO 8601 datetime with an explicit UTC offset.
 
@@ -660,4 +657,3 @@ bundles/finance/
 | v0.1 `timestamp`? | Prefer `generated.at`; MAY fall back only if `generated` is absent |
 
 [^okf-spec-github]: OKF SPEC.md on GoogleCloudPlatform/knowledge-catalog (Version 0.2)
-[^okf-full-spec-v2]: Local snapshot `resources/references/okf-full-spec-v2.md`, same Version 0.2 text (not kept in this repository)

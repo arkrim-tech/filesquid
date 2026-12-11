@@ -1,6 +1,6 @@
 # Task docs/plan-mvp-cut-and-release-roadmap: Walkthrough
 
-Branch `docs/plan-mvp-cut-and-release-roadmap`. Documentation only: no source file, contract or test changed.
+Branch `docs/plan-mvp-cut-and-release-roadmap`. Documentation, plus one integration-test adjustment: the wait in `apps/filesquid/crates/desktop/tests/integration/import_review.rs` ([Flaky desktop tests at commit time](#flaky-desktop-tests-at-commit-time)). No source file and no contract changed.
 
 ## What changed
 
@@ -88,12 +88,12 @@ Verbatim: "fix the eight broken links so the hook passes. Accept my changes and 
 - **Broken links.** The three removed files were not restored ([no-silent-restore.md](../../.agents/rules/no-silent-restore.md)):
   - `tauri2.md` was renamed `tauri-2.md`. The three links and the front matter of the `init-rust-js` skill point at the new name.
   - `iso-15836-dublin-core.md` was replaced by [dcmi-terms.md](../../.agents/kb/dcmi-terms.md). The two "Related" links in ADR 022 and ADR 024 point there.
-  - The new file has no `dcterms:` to Schema.org map. The "1:1 map" rule of ADR 022 now names `DCTERMS_SCHEMA_1TO1` in the `filesquid-metadata` crate source, the only place the 21 pairs are still listed. The requirement itself is unchanged.
+  - The new file has no `dcterms:` to Schema.org map. The "1:1 map" rule of ADR 022 now names `DCTERMS_SCHEMA_1TO1` in the `filesquid-metadata` crate source, the only place the 22 pairs are still listed. The requirement itself is unchanged.
   - `resources/references/okf-full-spec-v2.md` was never in the repository. [okf.md](../../.agents/kb/okf.md) no longer links it and says to read the upstream file.
 
 ## Not changed, for the owner
 
-- F-031 still requires recovery points in at least three geographies. Release A does not claim it; Task FS-4.3 says so.
+- F-031 still requires recovery points in at least three geographies. Release A does not claim it; Task FS-4.3 says so. Since review round 1, F-059 and SRS-F-059 state the first backup release's exception to their geo-distributed-copies rule; F-031 itself is unchanged.
 - [pr-reviewers.md](../../.agents/rules/pr-reviewers.md) marks no reviewer "Required before merge", while hand-over decision 4.1 makes Cubic the only required reviewer. The file is the owner's and was left as written.
 
 ## Readings the owner has not confirmed
@@ -152,3 +152,24 @@ DE-F3.5 carries a Status note and stays open.
 ### Plan row for the second flaky test
 
 Owner decision, 2026-12-10, verbatim: "add a plan row for the second flaky test". DE-F3.6 "Fix the flaky event resync scenario" is added to the desktop plan under global Task FS-3.1, with a proposed estimate of 3 hours. Task FS-3.1 becomes 34 hours, phase F3 87 hours and the MVP about 1,183 hours. Its place in the MVP and its estimate are the agent's proposals. `bash scripts/verify_docs.sh` passed after the change. The first commit attempt of this row failed in the hook on that same scenario, its second failure in five full runs; the hook runs the full scope for every commit on this branch because the branch removes `.coderabbit.yaml`.
+
+## Review round 1 (Cubic, 2026-12-11)
+
+Cubic reviewed commit `3b2bee8d` and raised 31 findings. 28 are fixed in this round and 3 are answered on their threads without a change.
+
+Fixed:
+
+- **Release order stated once, everywhere.** The statements that still put the Ubuntu and Windows desktop releases beside backup, or the paid service right after the MVP, now give the sequence of the owner's roadmap: [architecture.md](../architecture.md) (the introduction, the host matrix rows of the desktop and of the hosted service, the backup paragraph, the deployment paragraph and the target stages), the [ADR index](../architecture/README.md), [ADR 029](../architecture/029-filesquid-unified-product-and-distributions.md) (Decision 7 and its context; the dated amendments are in date order again), [ADR 035](../architecture/035-macos-first-desktop-mvp.md) (Decision 1 and the consequences), [ADR 040](../architecture/040-prov-o-history.md), and in the [PRD](../prd.md) F-037, F-040, F-050 and F-059.
+- **Release table of the PRD.** The first backup release and the Ubuntu and Windows desktop releases each have a row with prerequisites and an exit gate. The "Encrypted backup and sync" row is the full backup release, and the first consumer release depends on it.
+- **Geo-distributed copies.** F-059 and SRS-F-059 state the exception of the first backup release (three stores of one deployment, never presented as geo-distributed). No requirement was removed.
+- **Module plans.** UI-F2.22 names API-F2.34 for the reserve and the job titles. UI-F3.4 no longer says the MVP gate depends on Task FS-3.4. IO-1.8 requires the failed attempt to abort its upload before the call returns, keeps the sweep as a recovery path only, and proves both on a test backend; IO-5.1 depends on it and runs the same two tests against the S3-compatible backend.
+- **[ocfl-principles.md](../ocfl-principles.md).** The stored name without a suffix, the referenced-import exception, the owner rename and the fixity algorithms.
+- **[okf.md](../../.agents/kb/okf.md).** The front matter and the footnote no longer name the local snapshot that is not in the repository.
+- **[filesquid-orchestrator-status.md](../filesquid-orchestrator-status.md).** The hand-over is a snapshot written before the roadmap. A dated note at its top says what the roadmap superseded: which new rows are MVP work, which open pull requests the owner merges, and the push rule on an open pull request. The sections below it are unchanged.
+- **This walkthrough.** The summary names the integration-test adjustment, and the map has 22 pairs.
+
+Answered without a change:
+
+- **[pr-reviewers.md](../../.agents/rules/pr-reviewers.md)** (2 findings: the paragraph of 2026-11-22 that still calls two reviewers active, and the layout of the Cubic section). Only the owner edits that file. Both are reported to the owner.
+- **AGENTS.md section 12** (1 finding: the release priority conflicts with decoupled execution). That rule binds the PRD and the SRS. The bullet in section 12 is the owner's gate for agents and names the plan's tasks; it stays.
+
