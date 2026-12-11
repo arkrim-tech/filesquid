@@ -89,6 +89,21 @@ run 19: 71 scenarios (71 passed)
 run 20: 71 scenarios (71 passed)
 ```
 
+Those 20 runs used the first fix, in which a drain that reached its bound kept what arrived. Review round 1 made reaching the bound fail the scenario outright. The rebuilt binary with that stricter drain, run 10 times under the same load:
+
+```text
+run 1: 71 scenarios (71 passed)
+run 2: 71 scenarios (71 passed)
+run 3: 71 scenarios (71 passed)
+run 4: 71 scenarios (71 passed)
+run 5: 71 scenarios (71 passed)
+run 6: 71 scenarios (71 passed)
+run 7: 71 scenarios (71 passed)
+run 8: 71 scenarios (71 passed)
+run 9: 71 scenarios (71 passed)
+run 10: 71 scenarios (71 passed)
+```
+
 Clippy: `cargo clippy -p filesquid-desktop --features test-webdriver --all-targets --locked -- -D warnings` exits 0.
 
 ## Coverage
