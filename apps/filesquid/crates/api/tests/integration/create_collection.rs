@@ -8,6 +8,7 @@
 //! `filesquid-desktop`'s `integration_library_routes`.
 
 #[path = "../support/create_collection_fixture.rs"]
+#[allow(dead_code)]
 mod fixture;
 
 use axum::http::StatusCode;
