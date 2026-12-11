@@ -16,11 +16,11 @@ generated:
   at: '2026-07-26T18:00:00Z'
 sources:
 - id: ocfl-spec
-  resource: docs/references/OxfordCommonFileLayout_v1.1.pdf
+  resource: https://ocfl.io/1.1/spec/
   title: Oxford Common File Layout Specification 1.1
   author: process:ocfl-editors
 kb-title: Oxford Common File Layout (OCFL) 1.1 — Technical Reference
-source-reference: docs/references/OxfordCommonFileLayout_v1.1.pdf
+source-reference: https://ocfl.io/1.1/spec/
 source-url: https://ocfl.io/1.1/spec/
 spec-version: '1.1'
 last-updated: '2026-07-26T18:00:00Z'
@@ -31,9 +31,9 @@ spec-updated: '2024-11-07'
 
 # Oxford Common File Layout (OCFL) 1.1
 
-**Purpose:** Synthesized reference for AI agents implementing OCFL-compliant storage in ATPix (local filesystem **and** S3-compatible object stores). Covers object layout, inventory schema, digests, storage roots, path safety, versioning rules, and S3-specific constraints. For verbatim normative text, inventory JSON Schema, validation codes, or Implementation Notes, load `docs/references/OxfordCommonFileLayout_v1.1.pdf` or https://ocfl.io/1.1/spec/ via Progressive Disclosure. Object-in-motion guidance lives in [OCFL Implementation Notes](https://ocfl.io/1.1/implementation-notes).
+**Purpose:** Synthesized reference for AI agents implementing OCFL-compliant storage in ATPix (local filesystem **and** S3-compatible object stores). Covers object layout, inventory schema, digests, storage roots, path safety, versioning rules, and S3-specific constraints. For verbatim normative text, inventory JSON Schema, validation codes, or Implementation Notes, load https://ocfl.io/1.1/spec/ via Progressive Disclosure. Object-in-motion guidance lives in [OCFL Implementation Notes](https://ocfl.io/1.1/implementation-notes).
 
-**TL;DR:** OCFL defines how to store **versioned digital objects** as plain files/objects under a predictable hierarchy so repositories can be **rebuilt from the storage root alone**. Each object has a NAMASTE declaration, forward-delta **version directories**, and a UTF-8 JSON **inventory** + digest sidecar. Content is addressed by **digests** (prefer `sha512`), not by filename. The same layout maps to hierarchical filesystems **and** cloud object stores (S3 “buckets” as independent storage roots).
+**TL;DR:** OCFL defines how to store **versioned digital objects** as plain files/objects under a predictable hierarchy so repositories can be **rebuilt from the storage root alone**. Each object has a NAMASTE declaration, forward-delta **version directories**, and a UTF-8 JSON **inventory** + digest sidecar. Content is addressed by **digests** (prefer `sha512`), not by filename. The same layout maps to hierarchical filesystems **and** cloud object stores (S3 “buckets” as independent storage roots).[^ocfl-spec]
 
 ---
 
@@ -391,3 +391,5 @@ Alternatively: `s3://{bucket}/{env}/ocfl-root/…` where `{env}/ocfl-root` is th
 | Symlinks for dedupe? | **MUST NOT** — use digests |
 | Empty folders? | **MUST NOT** under storage root / content |
 | Spec version for v1.1 inventory `type`? | `https://ocfl.io/1.1/spec/#inventory` |
+
+[^ocfl-spec]: Oxford Common File Layout Specification 1.1

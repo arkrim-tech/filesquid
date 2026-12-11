@@ -31,7 +31,7 @@ spec-date: '2025-05-01'
 
 **Purpose:** Synthesized reference for AI agents implementing Content Credentials in ATPix. Covers manifest lifecycle, required assertions, validation states, trust model, and UX obligations. For verbatim CDDL schemas, exclusion-range byte rules, or embedding byte layouts, load `https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html` via Progressive Disclosure.
 
-**TL;DR:** C2PA attaches cryptographically signed **manifests** (Content Credentials) to media **assets**. Each manifest contains a signed **claim** referencing **assertions** (actions, hashes, thumbnails, metadata) and **hard bindings** that tie the manifest to exact file bytes. Validators report **Well-Formed → Valid → Trusted** states; UIs MUST present validation status without judging content "good" or "bad."
+**TL;DR:** C2PA attaches cryptographically signed **manifests** (Content Credentials) to media **assets**. Each manifest contains a signed **claim** referencing **assertions** (actions, hashes, thumbnails, metadata) and **hard bindings** that tie the manifest to exact file bytes. Validators report **Well-Formed → Valid → Trusted** states; UIs MUST present validation status without judging content "good" or "bad."[^c2pa-spec]
 
 ---
 
@@ -332,3 +332,5 @@ Phases (order flexible per spec text):
 | Full PDF snapshot | Not stored in this repository; use the full specification linked below |
 
 **Full spec:** https://spec.c2pa.org/specifications/specifications/2.2/specs/C2PA_Specification.html
+
+[^c2pa-spec]: C2PA Specification 2.2
