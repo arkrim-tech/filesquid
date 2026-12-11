@@ -129,8 +129,12 @@ mod drive_steps;
 mod drive_catalog;
 #[path = "support/expiry_interval_steps.rs"]
 mod expiry_interval_steps;
+#[path = "support/global_logs.rs"]
+mod global_logs;
 #[path = "support/journal_steps.rs"]
 mod journal_steps;
+#[path = "support/location_names_steps.rs"]
+mod location_names_steps;
 #[path = "support/metadata_steps.rs"]
 mod metadata_steps;
 
@@ -237,6 +241,7 @@ struct MonitorWorld {
     row_facts: row_facts_steps::RowFactsWorld,
     journal: journal_steps::JournalWorld,
     expiry_interval: expiry_interval_steps::ExpiryIntervalWorld,
+    location_names: location_names_steps::LocationNamesWorld,
     seal: seal_steps::SealWorld,
     jobs: job_steps::JobWorld,
     commands: command_steps::CommandWorld,
