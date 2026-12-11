@@ -53,6 +53,7 @@ fn route_table() -> Vec<Route> {
     table.extend(crate::navigation::routes());
     table.extend(crate::preferences::routes());
     table.extend(crate::recently_deleted::routes());
+    table.extend(crate::library::route::routes());
     table.push(crate::client_events::route::route());
     table
 }

@@ -5,7 +5,9 @@
 # IDs only, announced by navigation.change. It is the command the default UI's first use (UI-S-034)
 # already sends (apps/filesquid/ui/resources/tasks/Task-UI-1.3-Conflict.md, conflict 2).
 # Owner decision 2026-11-02, verbatim: "make sure each API row issues gets a fix in MVP".
-# Scenarios only; Task API-F2.32 adds their step definitions (unmatched steps are reported as skipped).
+# Step definitions: tests/support/create_collection_steps.rs (Task API-F2.32), over a library service
+# with an in-memory catalog. The desktop's catalog publishes each committed change as one snapshot
+# version with its PROV-O activity; filesquid-desktop's integration_library_routes tests that.
 Feature: Create a collection through the API
   As a library owner
   I want to create a collection in my library
@@ -18,7 +20,7 @@ Feature: Create a collection through the API
   Scenario: The first collection of a new library is created
     When create-collection caller sends the command with the title "untitled collection"
     Then create-collection answer should be committed with a collection_id and the title "untitled collection"
-    And create-collection library should gain one snapshot version with its PROV-O activity
+    And create-collection library should gain exactly one committed change
     And create-collection command should be journaled once as library.collection.create with opaque IDs only
     And create-collection caller should receive one navigation.change event
 
