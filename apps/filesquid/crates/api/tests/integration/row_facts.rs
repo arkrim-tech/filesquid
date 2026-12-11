@@ -499,6 +499,41 @@ async fn recent_guards_a_file_with_no_home_collection_by_its_library() {
 }
 
 #[tokio::test]
+async fn a_view_keeps_a_member_with_no_home_collection_that_its_library_lets_the_caller_read() {
+    let rig = FilesRig::new().await;
+    let drive = DriveCatalog::with_access(LIBRARY, Arc::new(NotGone));
+    assert!(rig.state.install_navigation(drive.navigation.clone()));
+    let loose = upload(&rig, "loose.bin", b"123").await;
+    drive.outside_file(&loose);
+    drive.add_to_virtual(&loose);
+    let members = rows(&view(&rig, &drive.virtual_node(), "").await);
+    let row = row(&members, "loose.bin");
+    assert_eq!(row["collection_id"], Value::Null, "{row}");
+    assert_eq!(row["collection_title"], Value::Null, "{row}");
+}
+
+#[tokio::test]
+async fn a_file_object_with_two_declarations_fails_the_view_instead_of_being_hidden() {
+    let (rig, drive) = rig().await;
+    in_collection(&rig, &drive, "kept.jpg", b"1234").await;
+    let broken = "0c0c0c0c-1111-4222-8333-444455556666";
+    let root = rig.dir.join("root").join("files").join(broken);
+    std::fs::create_dir_all(&root).expect("object root");
+    for declaration in ["0=ocfl_object_1.0", "0=ocfl_object_1.1"] {
+        std::fs::write(root.join(declaration), format!("{}\n", &declaration[2..]))
+            .expect("declaration");
+    }
+    drive.file_in_collection(broken);
+    let answer = view(&rig, &drive.collection_node(), "").await;
+    assert_eq!(
+        answer.status,
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "{:?}",
+        answer.json()
+    );
+}
+
+#[tokio::test]
 async fn recent_lists_a_file_whose_latest_action_was_a_collection_move() {
     let (rig, drive) = rig().await;
     let moved = in_collection(&rig, &drive, "moved.jpg", b"1234").await;

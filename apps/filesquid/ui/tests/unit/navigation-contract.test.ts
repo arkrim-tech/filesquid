@@ -32,7 +32,7 @@ const folder = {
   kind: "folder",
   name: "2025",
   has_children: false,
-  collection_id: null,
+  collection_id: "c1",
 };
 
 /** A page with overrides. */
@@ -73,6 +73,15 @@ describe("parseNavigationPage", () => {
     ).toEqual({ nodes: [library, trash], ancestors: [repository], next_cursor: null });
   });
 
+  it("keeps a destination's collection ID and reads an absent one as null (API-S-021)", () => {
+    const collection = { ...folder, node: "c1", kind: "collection", name: "Photos" };
+    const parsed = parseNavigationPage(page({ nodes: [collection, folder] }));
+    expect(parsed?.nodes.map((n) => n.collection_id)).toEqual(["c1", "c1"]);
+    const older: Record<string, unknown> = { ...folder };
+    delete older.collection_id;
+    expect(parseNavigationPage(page({ nodes: [older] }))?.nodes[0]?.collection_id).toBeNull();
+  });
+
   it("keeps only the contract fields of a node, so nothing else reaches the DOM", () => {
     const parsed = parseNavigationPage(page({ nodes: [{ ...folder, path: "/secret" }] }));
     expect(parsed?.nodes[0]).toEqual(folder);
@@ -93,6 +102,9 @@ describe("parseNavigationPage", () => {
     ["a numeric name", { ...folder, name: 3 }],
     ["has_children that is not a boolean", { ...folder, has_children: "yes" }],
     ["a node that is not an object", "f1"],
+    ["a collection ID on a library", { ...library, collection_id: "c1" }],
+    ["a collection ID that is not a string", { ...folder, collection_id: 7 }],
+    ["a null collection ID on a folder", { ...folder, collection_id: null }],
   ])("refuses a page with %s", (_case, node) => {
     expect(parseNavigationPage(page({ nodes: [node] }))).toBeUndefined();
   });

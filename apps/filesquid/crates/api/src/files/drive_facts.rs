@@ -154,8 +154,16 @@ fn object_missing(err: &ReadError) -> bool {
     }
 }
 
-/// What `file_id` is at its head, or `None` when its object is not in the storage root or
-/// holds no record.
+/// True when the storage root holds no key at all under the object root `root`: the object
+/// is missing, not malformed. A root that holds anything (two declarations, an inventory
+/// without a declaration) is a broken object, which fails the read rather than being hidden.
+async fn root_is_empty<B: StorageBackend>(backend: &B, root: &str) -> Result<bool, FileError> {
+    let page = backend.list(&format!("{root}/"), None, 1).await?;
+    Ok(page.keys.is_empty())
+}
+
+/// What `file_id` is at its head, or `None` when nothing is stored at its object root or its
+/// object holds no record.
 async fn head_facts<B: StorageBackend, R, S>(
     library: &super::service::Library<B, R, S>,
     backend: &B,
@@ -164,7 +172,9 @@ async fn head_facts<B: StorageBackend, R, S>(
     let root = file_object_root(file_id).map_err(|_| FileError::not_found())?;
     let object = match Object::open(backend, &root).await {
         Ok(object) => object,
-        Err(err) if object_missing(&err) => return Ok(None),
+        Err(err) if object_missing(&err) && root_is_empty(backend, &root).await? => {
+            return Ok(None);
+        }
         Err(err) => return Err(err.into()),
     };
     let head = object.head().clone();

@@ -82,6 +82,8 @@ export const VIEW_CAPS = { files: 10_000, folders: 1_000, pageSize: 200, maxPage
 /** Most nodes one navigation page holds (API-S-021). */
 const NAVIGATION_PAGE_MAX = 1_000;
 
+/** The library every row names; the host fixture answers the same ID for its library. */
+export const LIBRARY_ID = "lib-1";
 /** The repository node. */
 export const REPOSITORY_NODE = "r";
 /** The one library. */
@@ -376,29 +378,51 @@ function compareEntries(a: Entry, b: Entry, sort: string, direction: string): nu
   return byName !== 0 ? byName : compareValues(a.key, b.key);
 }
 
-/** The row of an entry in the contract's shape. */
-function toRow(entry: Entry): ViewRow {
+/** The home collection of the files of a scope: a numbered collection holds its own files; the
+ * big collection holds its own files and those of its folders and sub-folders. */
+function homeOf(node: string): { readonly id: string; readonly title: string } {
+  const numbered = /^c-(\d+)$/.exec(node);
+  if (numbered && node !== BIG_NODE) {
+    return { id: node, title: `Collection ${pad(Number(numbered[1]))}` };
+  }
+  return { id: BIG_NODE, title: BIG_NAME };
+}
+
+/** What the API counts beneath a folder row: its files and their bytes. */
+interface FolderCount {
+  readonly files: number;
+  readonly bytes: number;
+  readonly complete: boolean;
+}
+
+/**
+ * The row of an entry of `node`'s scope in the contract's shape, with the facts the API gives
+ * it: the library, head version and home collection of a file, the counts beneath a folder.
+ */
+function toRow(entry: Entry, node: string, count: (key: string) => FolderCount): ViewRow {
   if (entry.folder) {
+    const counted = count(entry.key);
     return {
       kind: "folder",
       node: entry.key,
       node_kind: "collection",
       name: entry.name,
-      collection_id: entry.key,
-      files: 0,
-      bytes: 0,
-      count_complete: true,
+      collection_id: homeOf(node).id,
+      files: counted.files,
+      bytes: counted.bytes,
+      count_complete: counted.complete,
     };
   }
   const id = `00000000-0000-4000-8000-${entry.key.replace(/\D/g, "").padStart(12, "0").slice(-12)}`;
+  const home = homeOf(node);
   return {
     kind: "file",
     file_id: id,
     object_id: `urn:uuid:${id}`,
-    library_id: "00000000-0000-4000-8000-000000000001",
+    library_id: LIBRARY_ID,
     version: "v1",
-    collection_id: null,
-    collection_title: null,
+    collection_id: home.id,
+    collection_title: home.title,
     display_name: entry.name,
     media_type: entry.mediaType,
     size: entry.size,
@@ -443,6 +467,7 @@ export class Catalogue {
   private readonly scopes = new Map<string, Scope>();
   private readonly orders = new Map<string, readonly Entry[]>();
   private readonly matches = new Map<string, readonly Entry[]>();
+  private readonly counts = new Map<string, FolderCount>();
 
   /**
    * @param profile The catalog profile.
@@ -482,6 +507,25 @@ export class Catalogue {
     this.scopes.set(node, scope);
     if (this.scopes.size > 64) this.scopes.delete(this.scopes.keys().next().value as string);
     return scope;
+  }
+
+  /**
+   * The files and bytes beneath the folder `key`, from its own scope; a folder the catalogue
+   * does not hold counts nothing and says so.
+   */
+  private folderCount(key: string): FolderCount {
+    const known = this.counts.get(key);
+    if (known) return known;
+    let counted: FolderCount = { files: 0, bytes: 0, complete: false };
+    try {
+      const files = this.scopeOf(key).entries.filter((entry) => !entry.folder);
+      const bytes = files.reduce((sum, entry) => sum + entry.size, 0);
+      counted = { files: files.length, bytes, complete: true };
+    } catch (error) {
+      if (!(error instanceof FixtureError)) throw error;
+    }
+    this.counts.set(key, counted);
+    return counted;
   }
 
   /** The entries of a scope in the order a query asks, folders on top or mixed. */
@@ -528,7 +572,9 @@ export class Catalogue {
     const start = offsetOf(cursor, binding);
     const end = Math.min(start + limit, entries.length);
     return {
-      rows: entries.slice(start, end).map(toRow),
+      rows: entries
+        .slice(start, end)
+        .map((entry) => toRow(entry, params.node, (key) => this.folderCount(key))),
       next_cursor: end < entries.length ? `${end}~${binding}` : null,
       complete: scope.complete,
     };
@@ -588,7 +634,9 @@ export class Catalogue {
     const start = offsetOf(cursor, binding);
     const end = Math.min(start + limit, ranked.length);
     return {
-      rows: ranked.slice(start, end).map(toRow),
+      rows: ranked
+        .slice(start, end)
+        .map((entry) => toRow(entry, searchedNode(params.node), (key) => this.folderCount(key))),
       next_cursor: end < ranked.length ? `${end}~${binding}` : null,
       complete: true,
     };

@@ -133,7 +133,7 @@ pub fn view_scope(
     };
     // A virtual collection's members can live in collections the caller may not read: such
     // a member is left out before its home collection's title is read.
-    let entries = readable_entries(navigation, principal, entries);
+    let entries = readable_entries(navigation, principal, entries)?;
     let library = library_files(catalog, &library_id, entries, deleted_view, home)?;
     Ok(ViewScope {
         libraries: vec![library],
@@ -171,7 +171,7 @@ fn recently_deleted_scope(
         let (entries, all) = list_files(catalog, &listing, room)?;
         complete &= all;
         room = room.saturating_sub(entries.len());
-        let readable = readable_entries(navigation, principal, entries);
+        let readable = readable_entries(navigation, principal, entries)?;
         libraries.push(library_files(catalog, &library_id, readable, true, home)?);
         if room == 0 {
             complete = false;
@@ -186,23 +186,37 @@ fn recently_deleted_scope(
     })
 }
 
-/// The entries whose home collection `principal` may read; a file whose home collection was
-/// deleted is guarded by its library, which the caller already may read.
+/// The entries `principal` may read: each is guarded by its home collection when that is a
+/// collection of its library, and by its library otherwise (a home collection that was
+/// deleted, or a file registered in no collection of the library), as in the search and the
+/// Recent view. Reads each distinct home collection once.
+///
+/// # Errors
+/// `unavailable` or `internal` when the catalog fails.
 fn readable_entries(
     navigation: &NavigationService,
     principal: &Principal,
     entries: Vec<FileEntry>,
-) -> Vec<FileEntry> {
-    entries
-        .into_iter()
-        .filter(|entry| {
-            entry.removed_home_title.is_some()
-                || navigation.may_read(
-                    principal,
-                    &NodeRef::Collection(entry.file.home_collection_id().clone()),
-                )
-        })
-        .collect()
+) -> Result<Vec<FileEntry>, FileError> {
+    let catalog = navigation.catalog().as_ref();
+    let mut homes: HashMap<CollectionId, bool> = HashMap::new();
+    let mut readable = Vec::with_capacity(entries.len());
+    for entry in entries {
+        let home = entry.file.home_collection_id();
+        let library = entry.file.library_id();
+        if !homes.contains_key(home) {
+            let found = collection_title(catalog, home, library)?.is_some();
+            homes.insert(home.clone(), found);
+        }
+        let guard = match homes.get(home) {
+            Some(true) => NodeRef::Collection(home.clone()),
+            _ => NodeRef::Library(library.clone()),
+        };
+        if navigation.may_read(principal, &guard) {
+            readable.push(entry);
+        }
+    }
+    Ok(readable)
 }
 
 /// The files of `entries` of `library_id`, with the Recently deleted facts of each deleted

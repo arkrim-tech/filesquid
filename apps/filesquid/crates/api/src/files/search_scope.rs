@@ -35,8 +35,8 @@ pub struct ScopedFile {
     /// Its home collection's title, folded for matching, or `None` when that collection was
     /// deleted.
     pub collection: Option<String>,
-    /// Its home collection as the row names it, or `None` for a file registered in no
-    /// collection of the library.
+    /// Its home collection as the row names it, or `None` when that collection was deleted or
+    /// the file is registered in no collection of the library.
     pub home: Option<HomeCollection>,
     /// True when it is recoverably deleted.
     pub deleted: bool,

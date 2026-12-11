@@ -66,7 +66,30 @@ async fn destination(
 ) -> Response {
     match resolve_destination(&state, &principal, request).await {
         Ok(found) => Json(found).into_response(),
-        Err(err) => refuse(&state, DESTINATION_OPERATION, &principal, err).await,
+        Err(err) => refuse_destination(&state, &principal, err).await,
+    }
+}
+
+/// Journal a refused destination lookup once and answer its typed error.
+async fn refuse_destination(
+    state: &ApiState,
+    principal: &Principal,
+    err: NavigationError,
+) -> Response {
+    let answer = destination_api_error(err.clone());
+    journal_refusal(state, DESTINATION_OPERATION, principal, &err).await;
+    answer.into_response()
+}
+
+/// The typed error of a refused destination lookup: the listing's error, except that an
+/// internal failure names the destination lookup rather than the listing. Pure.
+fn destination_api_error(err: NavigationError) -> ApiError {
+    match err {
+        NavigationError::Internal => ApiError::new(
+            ErrorCode::Internal,
+            "FileSquid could not resolve that destination.",
+        ),
+        other => ApiError::from(other),
     }
 }
 
@@ -109,6 +132,18 @@ async fn refuse(
     principal: &Principal,
     err: NavigationError,
 ) -> Response {
+    journal_refusal(state, operation, principal, &err).await;
+    ApiError::from(err).into_response()
+}
+
+/// Journal the refusal `err` of `operation` once, with its error code and no node, name or
+/// path.
+async fn journal_refusal(
+    state: &ApiState,
+    operation: &'static str,
+    principal: &Principal,
+    err: &NavigationError,
+) {
     let level = match err.api_code() {
         ErrorCode::Internal | ErrorCode::Unavailable => Level::Error,
         _ => Level::Warn,
@@ -118,5 +153,20 @@ async fn refuse(
         .actor(principal.actor())
         .error_code(err.error_code());
     journal_entry(state, entry).await;
-    ApiError::from(err).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_internal_destination_failure_names_the_destination_lookup() {
+        let message = destination_api_error(NavigationError::internal())
+            .message()
+            .to_string();
+        assert!(message.contains("destination"), "{message}");
+        assert!(!message.contains("list"), "{message}");
+        let not_found = destination_api_error(NavigationError::NotFound);
+        assert_eq!(not_found, ApiError::from(NavigationError::NotFound));
+    }
 }

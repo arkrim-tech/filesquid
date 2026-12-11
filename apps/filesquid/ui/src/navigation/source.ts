@@ -83,11 +83,13 @@ export class MemoryNavigationSource implements NavigationSource {
     const entry = parent === null ? undefined : this.index.get(parent);
     if (parent !== null && !entry) throw new ApiError(404, ROUTE, { code: "not_found" });
     const level = entry ? (entry.item.children ?? []) : [this.root];
-    const ancestors = entry ? [...entry.path, entry.item].map(toNode) : [];
+    const trail = entry ? [...entry.path, entry.item] : [];
+    const ancestors = trail.map((item, i) => toNode(item, trail.slice(0, i)));
     const start = cursor === undefined || cursor === null ? 0 : this.offsetOf(cursor, parent);
     const end = start + size;
     const next = end < level.length ? this.issueCursor(parent, end) : null;
-    return { nodes: level.slice(start, end).map(toNode), ancestors, next_cursor: next };
+    const nodes = level.slice(start, end).map((item) => toNode(item, trail));
+    return { nodes, ancestors, next_cursor: next };
   }
 
   /** The offset a cursor stands for; refuses a cursor not issued for this parent. */
@@ -155,15 +157,27 @@ export class MemoryNavigationSource implements NavigationSource {
   }
 }
 
-/** The listed form of a fixture node. */
-function toNode(item: FixtureNode): NavigationNode {
+/**
+ * The collection a fixture node names as a destination: a collection names itself, a folder
+ * the nearest collection above it in `path`; every other kind names none. Pure.
+ */
+function collectionOf(item: FixtureNode, path: readonly FixtureNode[]): string | null {
+  if (item.kind === "collection") return item.node;
+  if (item.kind !== "folder") return null;
+  const above = [...path].reverse().find((node) => node.kind === "collection");
+  return above?.node ?? null;
+}
+
+/**
+ * The listed form of a fixture node below `path` (the nodes from the root down to its parent).
+ */
+function toNode(item: FixtureNode, path: readonly FixtureNode[]): NavigationNode {
   const hasChildren = (item.children ?? []).length > 0;
-  // A fixture node names no collection: destinations come from a host (API-S-021).
   return {
     node: item.node,
     kind: item.kind,
     name: item.name,
     has_children: hasChildren,
-    collection_id: null,
+    collection_id: collectionOf(item, path),
   };
 }

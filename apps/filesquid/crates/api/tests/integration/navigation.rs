@@ -791,20 +791,23 @@ async fn collection_and_folder_nodes_carry_their_collection_id_and_no_other_kind
     let rig = NavRig::new().await;
     let photos_id = rig.photos.as_str();
     let root = rig.get("").await.json();
-    assert_eq!(root["nodes"][0]["collection_id"], Value::Null, "{root}");
+    assert_eq!(
+        root["nodes"][0].get("collection_id"),
+        Some(&Value::Null),
+        "{root}"
+    );
     let repository = root["nodes"][0]["node"].as_str().expect("handle");
     let libraries = rig.get(&format!("node={repository}")).await.json();
     for node in libraries["nodes"].as_array().expect("nodes") {
-        assert_eq!(node["collection_id"], Value::Null, "{node}");
-        assert!(node.get("collection_id").is_some(), "always a member");
+        assert_eq!(node.get("collection_id"), Some(&Value::Null), "{node}");
     }
     let library = rig.handle(&NodeRef::Library(rig.library.clone()));
     let level = rig.get(&format!("node={library}")).await.json();
     assert_eq!(node_named(&level, "Photos")["collection_id"], photos_id);
     assert_eq!(
-        node_named(&level, "Best of 2025")["collection_id"],
-        Value::Null,
-        "a virtual collection is no destination"
+        node_named(&level, "Best of 2025").get("collection_id"),
+        Some(&Value::Null),
+        "a virtual collection is no destination, and the member is present"
     );
     let collection = rig.handle(&NodeRef::Collection(rig.photos.clone()));
     let folders = rig.get(&format!("node={collection}")).await.json();
@@ -815,16 +818,16 @@ async fn collection_and_folder_nodes_carry_their_collection_id_and_no_other_kind
         .json();
     assert_eq!(node_named(&deep, "summer")["collection_id"], photos_id);
     let ancestors = deep["ancestors"].as_array().expect("ancestors");
-    let carried: Vec<&Value> = ancestors.iter().map(|n| &n["collection_id"]).collect();
+    let carried: Vec<Option<&Value>> = ancestors.iter().map(|n| n.get("collection_id")).collect();
     assert_eq!(
         carried,
         [
-            &Value::Null,
-            &Value::Null,
-            &json!(photos_id),
-            &json!(photos_id)
+            Some(&Value::Null),
+            Some(&Value::Null),
+            Some(&json!(photos_id)),
+            Some(&json!(photos_id))
         ],
-        "repository, library, collection, folder"
+        "repository, library, collection, folder: each carries the member"
     );
 }
 

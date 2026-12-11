@@ -49,7 +49,7 @@ describe("MemoryNavigationSource", () => {
   it("answers one level of children with the ancestors down to the listed node", async () => {
     const page = await new MemoryNavigationSource(fixture).list("c1");
     expect(page.nodes).toEqual([
-      { node: "f1", kind: "folder", name: "2025", has_children: false, collection_id: null },
+      { node: "f1", kind: "folder", name: "2025", has_children: false, collection_id: "c1" },
     ]);
     expect(page.ancestors.map((n) => n.node)).toEqual(["r", "l1", "c1"]);
   });
@@ -208,7 +208,7 @@ describe("loader", () => {
           kind: "folder",
           name: "2025",
           has_children: false,
-          collection_id: null,
+          collection_id: "c1",
         },
       },
       { pin: { node: "gone", kind: "collection" }, node: null },

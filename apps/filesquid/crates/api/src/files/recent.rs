@@ -261,7 +261,12 @@ fn latest_actions(
 /// `None` for an entry about no file. Pure.
 fn file_object(operation: &str, targets: &[String]) -> Option<String> {
     if let Some(object) = targets.iter().find(|t| t.starts_with(OBJECT_PREFIX)) {
-        return Some(object.clone());
+        // A version-bound target (`urn:uuid:<id>@vN`, as a resumed write records) names the
+        // same file as its object.
+        let file = object
+            .split_once('@')
+            .map_or(object.as_str(), |(file, _)| file);
+        return Some(file.to_string());
     }
     match (operation == MOVE_OPERATION, targets.get(1)) {
         (true, Some(file)) if FileId::new(file).is_ok() => Some(format!("{OBJECT_PREFIX}{file}")),
@@ -419,6 +424,17 @@ mod tests {
             format!("urn:uuid:{id}"),
             "v2".to_string(),
         ]
+    }
+
+    #[test]
+    fn a_version_suffix_on_a_file_target_names_the_same_file() {
+        let (mut seen, mut hits) = (HashMap::new(), Vec::new());
+        let resumed = vec!["lib".to_string(), "urn:uuid:a@v3".to_string()];
+        keep_latest(&mut seen, &mut hits, UPLOAD_OPERATION, &resumed, 5);
+        keep_latest(&mut seen, &mut hits, RENAME_OPERATION, &targets_of("a"), 9);
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!(hits[0].0, "urn:uuid:a");
+        assert_eq!(hits[0].1.kind, RecentKind::Changed);
     }
 
     #[test]
