@@ -278,6 +278,25 @@ doc-tests: test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtere
 
 </details>
 
+## Review rounds
+
+Round 1 of the Cubic loop (head `7466fb6`) merged `main`, re-bumped the contract to 0.45.0 above the open contract pull requests, and answered the five earlier CodeRabbit and Copilot threads. Two of those led to fixes: the plan row now names the ports that carry the names, and the folder-name test fixtures are removed by a drop guard.
+
+Cubic's first review (of `7466fb6`) found seven issues, all fixed in `abae30e` under test first:
+
+- **`/mnt` is no volume parent.** It holds administrator mounts, so `/mnt/archive` now answers no volume name (`the_volume_name_is_the_mount_point_name_of_an_external_volume_only`, failing first).
+- **A btrfs subvolume is no mount.** On Linux a device boundary counts as a mount point only when `/proc/self/mountinfo` lists it (`only_a_point_the_mount_table_lists_is_a_mount_point`, which did not compile before `is_listed_mount_point` existed). An unreadable table answers no volume name.
+- **Process-wide log capture.** The thread-local log recorders of `unit_location_choice` and the API-S-034 steps could not see blocking threads. They are replaced by one process-wide capture per test binary (`tests/support/global_logs.rs`), whose liveness probe is logged from a `spawn_blocking` thread.
+- **Events and logs in the facts test.** `integration_library_facts` also checks events and log lines for both names, not only the journal.
+- **`volume_name` must be present.** The desktop route tests fail when `volume_name` is missing instead of reading it as `null`.
+- **Native excerpt.** The native test excerpt above is from a fresh run.
+
+The batch merged `main` (`c9bfaaf`) after the fix, as `b54489b`. Cubic reviews no commit that only merges another branch, so it skipped `b54489b` and with it the fix. This note is the normal commit on top that Cubic reviews. From this round on, a batch merges `main` first and adds its fix commits last. The `FULL=1` run on `b54489b` ended:
+
+```text
+✅ All Pre-Commit Hooks Passed! Test scope: full (502s)
+```
+
 ## Mocked Environment Variables
 
 None.
