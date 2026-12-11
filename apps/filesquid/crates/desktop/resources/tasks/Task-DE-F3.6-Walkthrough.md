@@ -10,11 +10,13 @@ The event channel itself behaves as `desktop_transport_F-057.feature` states: a 
 
 ## Fix
 
-`drain` now takes the scenario's last published event and stops the forwarder when the window has received it: the test sink (`KeepingSink`) sets the stop flag on delivering that event. The process-update scenario stops on its `process.update` event, and the overflow scenario on its last marker (`n` = `EVENT_BUFFER`), the newest event, which the lagged subscription still holds. The forwarder runs inside `tokio::time::timeout` with a 30 s bound (`DRAIN_BOUND`, AGENTS.md §22): it is a bound, not a pause, and a drain that reached it would keep what arrived and fail the scenario's own assertion. There is no retry around the assertion and no sleep. No product code changed.
+`drain` now takes the scenario's last published event and stops the forwarder when the window has received it: the test sink (`KeepingSink`) sets the stop flag on delivering that event. The process-update scenario stops on its `process.update` event, and the overflow scenario on its last marker (`n` = `EVENT_BUFFER`), the newest event, which the lagged subscription still holds. The forwarder runs inside `tokio::time::timeout` with a 30 s bound (`DRAIN_BOUND`, AGENTS.md §22): it is a bound, not a pause, and a drain that reaches it fails the scenario outright, whatever arrived: the overflow scenario's assertion checks only the first event, so a forwarder that delivered the hint and then stalled must not pass (review round 1). There is no retry around the assertion and no sleep. No product code changed.
 
 ## SRS mapping
 
-## DE-S-005: The scheme's per-launch token, content route, event channel and navigation (the event channel MUST use one counted event-bus subscription, forward its resync hints, and reach only the app's own webviews)
+## DE-S-005: Every API request through the scheme MUST carry a per-launch token, except the public liveness probe `GET /api/v1/health/live` (API-S-015) and the content route `/api/v1/content/<handle>`, whose only credential is a content handle minted with that token
+
+The clause this task exercises: "The event channel MUST use one counted event-bus subscription, forward its resync hints, and reach only the app's own webviews."
 
 Scenarios "A window that fell behind is told to reread" and "An app window receives a published event" of [`desktop_transport_F-057.feature`](../../tests/features/desktop_transport_F-057.feature), PRD [F-057](../../../../../../resources/prd.md#f-057-desktop-and-server-hosts).
 

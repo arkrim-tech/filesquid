@@ -183,8 +183,8 @@ impl DesktopWorld {
 
     /// Forward the open subscription to a sink until it has delivered the event `last`
     /// recognises, the scenario's last published one, then keep what the window received.
-    /// Bounded by [`DRAIN_BOUND`]; a drain that reaches it keeps what arrived, and the
-    /// scenario's own assertion then fails with that.
+    /// Bounded by [`DRAIN_BOUND`]; a drain that reaches it fails the scenario, whatever
+    /// arrived, because the window never received the last event.
     async fn drain(&mut self, last: fn(&ApiEvent) -> bool) {
         let subscription = self.subscription.take().expect("subscribed");
         let stop = Arc::new(AtomicBool::new(false));
@@ -200,10 +200,12 @@ impl DesktopWorld {
         };
         let drained =
             tokio::time::timeout(DRAIN_BOUND, pump(subscription, &sink, forwarding)).await;
-        if drained.is_err() {
-            eprintln!("the window did not receive the last event within {DRAIN_BOUND:?}");
-        }
         self.received = sink.events.into_inner().expect("events");
+        assert!(
+            drained.is_ok(),
+            "the window did not receive the last published event within {DRAIN_BOUND:?}; it received {:?}",
+            self.received
+        );
     }
 }
 
