@@ -101,23 +101,31 @@ for (const scheme of SCHEMES) {
       await expect
         .poll(() => look(tab))
         .toMatchObject({ size: "13px", weight: "600", colour: rgbOf(c.active) });
-      expect(await endEdge(tab)).toEqual({ width: "2px", colour: rgbOf(c.primary) });
+      // Polled, like the tab's colour above: a tab declares a transition of its colour and its
+      // edge, and the filter one of its border colour, and each can still run at start.
+      await expect
+        .poll(() => endEdge(tab), { timeout: 5_000 })
+        .toEqual({ width: "2px", colour: rgbOf(c.primary) });
       const other = panel.locator('[role="tab"]').first();
-      expect(await look(other)).toMatchObject({
-        size: "13px",
-        weight: "500",
-        colour: rgbOf(c.variant),
-      });
+      await expect
+        .poll(() => look(other), { timeout: 5_000 })
+        .toMatchObject({
+          size: "13px",
+          weight: "500",
+          colour: rgbOf(c.variant),
+        });
       const filter = description.locator("input.filter");
       await expectBox(filter, { x: 1140, y: 168, width: 280, height: 32 });
       await expect(filter).toHaveAttribute("placeholder", label(labels, "metadataFilter"));
-      expect(await look(filter)).toMatchObject({
-        size: "13px",
-        borderWidth: await renderedBorder(page, "1.5px"),
-        borderColour: rgbOf(c.control),
-        radius: "6px",
-        background: rgbOf(c.card),
-      });
+      await expect
+        .poll(() => look(filter), { timeout: 5_000 })
+        .toMatchObject({
+          size: "13px",
+          borderWidth: await renderedBorder(page, "1.5px"),
+          borderColour: rgbOf(c.control),
+          radius: "6px",
+          background: rgbOf(c.card),
+        });
       const count = description.locator(".count");
       await expect(count).toHaveText(fill("metadataCount", { count: "8" }));
       expect(await look(count)).toMatchObject({
