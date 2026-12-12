@@ -14,7 +14,9 @@ Accepted: 2026-10-19. Owner decision of 2026-10-19 (option B): full W3C PROV-O h
 
 Amended 2026-11-02 (owner decision, verbatim: "ADR 033 and ADR 040 - draft them for my approval to include in the same small docs PR"; the history-object work it settles was accepted on 2026-10-31, verbatim: "accept recommendations"): Decision 5 now names the history object's identifier and its path in the library's storage root, and says when it is created.
 
-Amended 2026-12-10 (owner decision, the MVP cut): the per-library history object of Decision 5, the ZIP download it records and a copy's cross-object `prov:wasDerivedFrom` are delivered after the MVP, in Release 0.2.0, with the rows deferred from the MVP that precede its backup tasks (global Task FS-2.10: API-F2.22 and API-F2.23). The MVP writes every per-object record of Decision 5 and claims neither of the two. The decisions themselves are unchanged.
+Amended 2026-12-10 (owner decision, the MVP cut): the per-library history object of Decision 5, the ZIP download it records and a copy's cross-object `prov:wasDerivedFrom` are delivered after the MVP, in Release 0.4.0, with the rows deferred from the MVP that precede its backup tasks (global Task FS-2.10: API-F2.22 and API-F2.23). The MVP writes every per-object record of Decision 5 and claims neither of the two. The decisions themselves are unchanged.
+
+Amended 2026-12-11 (owner decision, verbatim: "agreed", to "History on the snapshot: none, since it is only an index"; [ADR 042](./042-aggregate-objects-and-parent-links.md) Decision 11): Decision 1's unit, one `prov:Activity` per committed OCFL version, applies to file objects and aggregate objects. The versions of the derived collection snapshot carry no activity and no `provenance/<version>.jsonld`: the snapshot is an index, and every change already has its record on the object it changed. Where the decisions below name "library snapshots" as covered, ADR 042 governs.
 
 ## Context / Requirement Reference
 

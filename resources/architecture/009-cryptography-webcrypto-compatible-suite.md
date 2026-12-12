@@ -14,6 +14,8 @@ Accepted: 2026-09-16T22:24:57Z. Revised: 2026-09-22T04:34:37Z.
 
 Amended 2026-10-15 per [ADR 029](./029-filesquid-unified-product-and-distributions.md): the HKDF info labels are renamed from `imagesquid/v1/*` to `filesquid/v1/*`. The rename happened before any envelope was produced, so no ciphertext exists under the old labels.
 
+Amended: 2026-12-11 by [ADR 044](./044-second-cryptographic-suite-through-openssl.md) (owner decision C-072 in the [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md#owner-decisions)). This suite is no longer FileSquid's only one: archive-node builds use a second suite, `fsq-arch-2026a`, with hybrid post-quantum signatures through OpenSSL 3.5 or later. This ADR's suite, its vectors and its hosts (desktop, browser host, the ciphertext-only hosted service) are unchanged, and OpenSSL MUST NOT enter their dependency graphs.
+
 ## Context / Requirement Reference
 
 Hosted preservation MUST keep ordinary private plaintext and keys off the operator ([T-001](../product-vision.md#client-processing-and-hosted-mailbox), [FE-033](../product-vision.md#portable-preservation), [ADR 004](./004-axum-hosted-ciphertext-mailbox.md)). Browser unlock MUST work without a desktop ([ADR 008](./008-browser-wasm-scope.md), [U-22](../product-vision.md#one-api-hosts-and-distributions)). The vision still listed crypto algorithms as undecided. This ADR supplies the reviewed suite that works with [Web Cryptography](https://www.w3.org/TR/WebCryptoAPI/).
