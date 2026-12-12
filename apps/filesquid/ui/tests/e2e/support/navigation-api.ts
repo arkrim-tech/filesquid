@@ -10,7 +10,10 @@ import type { Page } from "@playwright/test";
 import { ApiError } from "../../../src/api/client";
 import { MemoryNavigationSource, type FixtureNode } from "../../../src/navigation/source";
 
-/** One library with collections (one holding folders), a virtual collection and a folder. */
+/**
+ * One library with two collections (one holding folders) and a virtual collection. A folder is
+ * listed only inside a collection (API-S-021), so the library's own level holds none.
+ */
 export const FAMILY: FixtureNode = {
   node: "r",
   kind: "repository",
@@ -32,11 +35,51 @@ export const FAMILY: FixtureNode = {
         },
         { node: "c2", kind: "collection", name: "Hobbies" },
         { node: "v1", kind: "virtual_collection", name: "Best of 2025" },
-        { node: "f9", kind: "folder", name: "inbox" },
       ],
     },
   ],
 };
+
+/** Most nodes of a fixture tree the check walks: what `MemoryNavigationSource` indexes. */
+const MAX_FIXTURE_NODES = 10_000;
+
+/**
+ * The folders of a fixture tree that are in no collection. The API lists a folder only inside
+ * a collection and gives it that collection's ID (API-S-021); the built UI refuses an answer
+ * in which a folder carries none, and then shows an empty tree. Pure.
+ *
+ * @param root - The repository node and everything below it.
+ * @returns The handles of the folders with no collection above them, in the order found.
+ */
+export function foldersOutsideCollections(root: FixtureNode): string[] {
+  const stray: string[] = [];
+  const stack = [{ item: root, inCollection: false }];
+  for (let guard = 0; guard < MAX_FIXTURE_NODES && stack.length > 0; guard += 1) {
+    const { item, inCollection } = stack.pop() as { item: FixtureNode; inCollection: boolean };
+    if (item.kind === "folder" && !inCollection) stray.push(item.node);
+    const below = inCollection || item.kind === "collection";
+    const children = [...(item.children ?? [])].reverse();
+    stack.push(...children.map((child) => ({ item: child, inCollection: below })));
+  }
+  return stray;
+}
+
+/**
+ * Refuse a fixture tree the API could not list, when a test sets it up, so the test stops with
+ * the reason and not later with an empty tree.
+ *
+ * @param root - The repository node and everything below it.
+ * @throws Error naming the folders that are in no collection.
+ */
+export function checkNavigationFixture(root: FixtureNode): void {
+  const stray = foldersOutsideCollections(root);
+  if (stray.length === 0) return;
+  throw new Error(
+    `navigation fixture: folder(s) ${stray.join(", ")} are in no collection. ` +
+      "The API lists a folder only inside a collection (API-S-021), and the built UI refuses " +
+      "the answer of a level that holds any other folder.",
+  );
+}
 
 /** One listing call as the page sent it. */
 export interface NavigationCall {
@@ -97,12 +140,14 @@ function checkRequest(method: string, query: URLSearchParams): void {
  * @param root - The tree to serve (default {@link FAMILY}).
  * @param pageSize - Page size used when the page sends no `limit` (default 200, the API's).
  * @returns What the fake saw, and the switch for the 503 answer.
+ * @throws Error when `root` holds a folder outside a collection ({@link checkNavigationFixture}).
  */
 export async function serveNavigation(
   page: Page,
   root: FixtureNode = FAMILY,
   pageSize = 200,
 ): Promise<NavigationApi> {
+  checkNavigationFixture(root);
   const api: NavigationApi = {
     source: new MemoryNavigationSource(root),
     calls: [],
