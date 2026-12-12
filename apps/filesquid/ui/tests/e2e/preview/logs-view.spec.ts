@@ -169,12 +169,15 @@ for (const scheme of SCHEMES) {
       const search = page.locator("fs-logs .search input");
       await expect(search).toHaveAttribute("placeholder", label(labels, "logsSearchPlaceholder"));
       await expectBox(page.locator("fs-logs .search"), { x: 264, y: 142, width: 206, height: 32 });
-      expect(await look(search)).toMatchObject({
-        size: "13px",
-        radius: "6px",
-        borderColour: rgbOf(c.control),
-        colour: rgbOf(c.body),
-      });
+      // Polled: the element declares a transition of this colour, which can still run at start.
+      await expect
+        .poll(() => look(search), { timeout: 5_000 })
+        .toMatchObject({
+          size: "13px",
+          radius: "6px",
+          borderColour: rgbOf(c.control),
+          colour: rgbOf(c.body),
+        });
       expect((await look(search)).borderWidth).toBe(await renderedBorder(page, "1.5px"));
       const chips = [
         ["range", "Last 24 hours"],
@@ -595,35 +598,40 @@ test.describe("behaviour", () => {
   }) => {
     const errors = trackErrors(page);
     const api = await open(page);
+    // A choice sends its query after the click returns, so each query is polled, not read once.
     await choose(page, "range", label(labels, "logsRangeHour"));
     await expect(page.locator('fs-logs button[data-chip="range"]')).toHaveText(
       label(labels, "logsRangeHour"),
     );
-    expect(pages(api).at(-1)?.from).toBe("2026-10-19T10:10:00.000Z");
+    await expect
+      .poll(() => pages(api).at(-1)?.from, { timeout: 5_000 })
+      .toBe("2026-10-19T10:10:00.000Z");
     await choose(page, "range", label(labels, "logsRangeDay"));
     await choose(page, "library", "Family archive");
-    expect(pages(api).at(-1)?.library).toBe(LIBRARY);
+    await expect.poll(() => pages(api).at(-1)?.library, { timeout: 5_000 }).toBe(LIBRARY);
     await expect(page.locator('fs-logs button[data-chip="library"]')).toHaveText(
       "Library: Family archive",
     );
     await expect(page.locator("fs-logs tbody tr[data-key]")).toHaveCount(14);
     await choose(page, "library", label(labels, "logsMenuAllLibraries"));
     await choose(page, "operation", "metadata.set");
-    expect(pages(api).at(-1)?.operation).toBe("metadata.set");
+    await expect.poll(() => pages(api).at(-1)?.operation, { timeout: 5_000 }).toBe("metadata.set");
     await expect(page.locator("fs-logs tbody tr[data-key]")).toHaveCount(1);
     await choose(page, "operation", label(labels, "logsMenuAllOperations"));
     await choose(page, "outcome", label(labels, "logsOutcomeFailed"));
-    expect(pages(api).at(-1)?.outcome).toBe("failed");
+    await expect.poll(() => pages(api).at(-1)?.outcome, { timeout: 5_000 }).toBe("failed");
     // The two failed operations and the refusal, whose outcome is failed too.
     await expect(page.locator("fs-logs tbody tr[data-key]")).toHaveCount(3);
     await choose(page, "outcome", label(labels, "logsOutcomeRefused"));
-    expect(pages(api).at(-1)?.operation).toBe("api.auth.denied");
+    await expect
+      .poll(() => pages(api).at(-1)?.operation, { timeout: 5_000 })
+      .toBe("api.auth.denied");
     await expect(page.locator("fs-logs tbody tr[data-key] .chip")).toHaveText(
       label(labels, "logsOutcomeRefused"),
     );
     await choose(page, "outcome", label(labels, "logsMenuAllOutcomes"));
     await choose(page, "level", label(labels, "logsLevelError"));
-    expect(pages(api).at(-1)?.level).toBe("error");
+    await expect.poll(() => pages(api).at(-1)?.level, { timeout: 5_000 }).toBe("error");
     await expect(page.locator("fs-logs tbody tr[data-key]")).toHaveCount(2);
     expect(errors).toEqual([]);
   });

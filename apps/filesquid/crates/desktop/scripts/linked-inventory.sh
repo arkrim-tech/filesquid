@@ -300,19 +300,24 @@ loading_chain() {
 # the run paths of the loader and then those inherited along its loading chain up to the
 # main executable; each run path is expanded relative to the image that declares it, so an
 # `@loader_path` run path means that image's folder. Prints nothing when none exists.
+resolve_rpath_in_image_macos() {
+  local name="$1" image="$2" rpath found
+  list_rpaths_macos "$image" | while IFS= read -r rpath; do
+    case "$rpath" in
+      @rpath/*) continue ;;
+    esac
+    found=$(resolve_install_name_macos "$rpath/${name#@rpath/}" "$image")
+    if [ -e "$found" ]; then
+      printf '%s\n' "$found"
+      break
+    fi
+  done
+}
+
 resolve_rpath_name_macos() {
-  local name="$1" loader="$2" image rpath candidate
+  local name="$1" loader="$2" image candidate
   loading_chain "$loader" | while IFS= read -r image; do
-    candidate=$(list_rpaths_macos "$image" | while IFS= read -r rpath; do
-      case "$rpath" in
-        @rpath/*) continue ;;
-      esac
-      found=$(resolve_install_name_macos "$rpath/${name#@rpath/}" "$image")
-      if [ -e "$found" ]; then
-        printf '%s\n' "$found"
-        break
-      fi
-    done)
+    candidate=$(resolve_rpath_in_image_macos "$name" "$image")
     if [ -n "$candidate" ]; then
       printf '%s\n' "$candidate"
       break
