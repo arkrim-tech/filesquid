@@ -610,3 +610,35 @@ fn a_statements_only_read_reports_a_malformed_aggregate_record() {
     let statements = ready(rig.store().load(&file())).expect("a file record still loads");
     assert!(statements.get("dcterms:title").is_none());
 }
+
+#[test]
+fn an_aggregate_record_whose_front_matter_is_not_closed_is_reported_not_read_as_empty() {
+    let rig = Rig::memory();
+    let text = folder().to_markdown();
+    let open = text.strip_suffix("---\n").expect("the closing line");
+    assert!(open.contains("schema: filesquid.aggregate.v1\n"));
+    assert_eq!(
+        AggregateRecord::from_markdown(open),
+        Err(AggregateError::Malformed(
+            "the front matter of an aggregate record is not closed"
+        ))
+    );
+    rig.seed(OBJECT, &[(RECORD, open.as_bytes())]);
+    let load = ready(rig.store().load(&aggregate()));
+    assert!(
+        matches!(
+            load,
+            Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+        ),
+        "not an empty record: {:?}",
+        load.map(|record| record.statements.len())
+    );
+    let save = ready(rig.store().save(&aggregate(), &Default::default()));
+    assert!(save.is_err(), "and never written over");
+    assert_eq!(rig.versions(OBJECT), ["v1"]);
+    assert_eq!(
+        AggregateRecord::from_markdown("---\ndcterms:\n  title: x\n"),
+        Err(AggregateError::UnsupportedSchema),
+        "an unclosed text of no schema is still not an aggregate record"
+    );
+}
