@@ -2,7 +2,7 @@
 
 [Filesquid.com](https://filesquid.com) looks to be a great Wix project that predates ours.
 
-Filesquid.tech is going to complete its MVP v.0.1.0 roadmap and then rebrand to a new name.
+[Filesquid.tech](https://filesquid.tech) is going to complete its MVP v.0.1.0 roadmap and then rebrand to a new name.
 
 -----
 
