@@ -15,7 +15,7 @@ Documentation-only task on branch `docs/adr-005-rusqlite-local-stores`. TDD-ENFO
 - [ADR index](../architecture/README.md): the ADR 005 status cell names the amendment.
 - [architecture.md](../architecture.md): the D-04 local database row names `rusqlite` with a bundled SQLite.
 - [PRD Technology Stack](../prd.md#technology-stack): one parenthetical naming `rusqlite` for local SQLite and SQLx as the planned PostgreSQL library.
-- [Rust briefing](../references/rust-language-dev-briefing.md): "SQLx (Postgres/SQLite)" now reads SQLx for PostgreSQL and `rusqlite` for local SQLite stores.
+- Rust briefing (removed from the repository on 2026-12-11): "SQLx (Postgres/SQLite)" now reads SQLx for PostgreSQL and `rusqlite` for local SQLite stores.
 - [DE-0.2 walkthrough](../../apps/filesquid/crates/desktop/resources/tasks/Task-DE-0.2-Walkthrough.md): its open note asking the owner to confirm `rusqlite` now records the resolution.
 
 ## Cascade check

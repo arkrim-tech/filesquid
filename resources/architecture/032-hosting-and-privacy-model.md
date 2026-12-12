@@ -14,6 +14,8 @@ Accepted: 2026-10-15. Amends [ADR 004](./004-axum-hosted-ciphertext-mailbox.md) 
 
 Note 2026-10-19 (owner decision, option 1a): the Decision 6 statements and their wording are unchanged, but the UI need not show them as permanent header text. The header MUST show a compact host indicator (icon and short host label) whose popover or tooltip carries the full statement, and the Settings page's Privacy section MUST show it as well ([UI-S-004 and UI-S-018](../../apps/filesquid/ui/resources/srs.md)).
 
+Amended: 2026-12-11 by [ADR 043](./043-archive-node-and-network-deployments.md) (owner decision C-097, verbatim to the question whether the archive node is a fourth host type in this ADR: "sure"). There are four host types. The fourth is the **archive node**: the headless `fsquid` command line on Linux, run by timers and SSH sessions for an organisation's deployment, which does not serve `filesquid-api` and has no UI. Its privacy statement joins Decision 6: the operator of an archive node can read open collections; restricted collections are sealed at the depositor, and the node never holds a key. The three existing host types and their statements are unchanged. The count of four leaves out the encrypted browser host, which stays on the roadmap, as the title's count of three did. The host table in Decision 1 and the statements in Decision 6 carry the archive node since that date.
+
 ## Context / Requirement Reference
 
 Under [ADR 025](./025-client-side-filesquid-engines.md) the engines ran only on clients (desktop and browser WebAssembly), never on a server, and the only server was the Axum ciphertext mailbox ([ADR 004](./004-axum-hosted-ciphertext-mailbox.md)). The owner now wants:
@@ -35,6 +37,7 @@ A server that runs the modules on plaintext is a second privacy posture. It MUST
 | **Owner-operated server** (`filesquid-server`, Axum) | Yes, native | Local filesystem or S3-compatible OCFL root chosen by the operator | Its users, within their permissions, **and the operator of that server** | FileSquid Release 1.0.0 |
 | **Hosted backup and sync** (`*.filesquid.tech`, paid) | **No.** Ciphertext storage and relay only | Encrypted hosted OCFL profile, one root per user ([ADR 010](./010-ocfl-1-1-dual-profile.md), [ADR 012](./012-s3-compatible-ciphertext-storage.md)) | Nobody at the service: it holds ciphertext and no keys | Before the ImageSquid release (plan phase F4) |
 | **Encrypted browser host** (roadmap) | Yes, as WebAssembly in the user's browser | Encrypted hosted OCFL profile; browser storage is a cache only | The owner, in their own browser after unlock | Roadmap (plan phase F5) |
+| **Archive node** (headless `fsquid` on Linux; added 2026-12-11 by [ADR 043](./043-archive-node-and-network-deployments.md)) | **No.** It does not serve `filesquid-api` and has no UI; the archive layer runs as short-lived commands started by timers and SSH sessions | The OCFL storage roots of an organisation's deployment on the node | The node's operator, for open collections. Restricted collections are sealed at the depositor, and the node never holds a key | Release 0.2.0 (plan phase AN1) |
 
 **2. Desktop.** The API runs in-process with no TCP listener ([ADR 002](./002-tauri2-desktop-shell.md), [ADR 030](./030-filesquid-api-and-transports.md)). Native media workers run out of process. The desktop MAY back up and sync to `*.filesquid.tech` by encrypting before upload.
 
@@ -63,6 +66,7 @@ A server that runs the modules on plaintext is a second privacy posture. It MUST
 - **Your own server:** "Your files are stored on a server run by *operator*. That operator can read them. Other users see only what they are permitted to."
 - **`*.filesquid.tech` backup and sync:** "Your files are encrypted on your device before upload. FileSquid's service stores ciphertext and never has your keys." This does not hide service metadata (account, sizes, timing) ([C-004](../product-vision.md#platforms-originals-and-service-limits)).
 - **Encrypted browser host:** "Your files are decrypted only in this browser."
+- **Archive node** (added 2026-12-11 by [ADR 043](./043-archive-node-and-network-deployments.md)): the operator of an archive node can read open collections; restricted collections are sealed at the depositor, and the node never holds a key. The node has no UI, so its documentation, `fsquid ocfl doctor` and every audit report carry the statement.
 
 Explicitly authorised sends (the owner's own AI provider, paid C2PA publication) remain scoped exceptions under [T-003](../product-vision.md#client-processing-and-hosted-mailbox) and never grant the service general keys.
 

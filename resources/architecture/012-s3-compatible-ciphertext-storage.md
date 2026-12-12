@@ -72,4 +72,4 @@ Resume tests kill the client and the acceptor at a part boundary, then continue 
 
 - [ADR 004](./004-axum-hosted-ciphertext-mailbox.md), [ADR 005](./005-sqlite-local-postgres-hosted.md), [ADR 009](./009-cryptography-webcrypto-compatible-suite.md), [ADR 010](./010-ocfl-1-1-dual-profile.md), [ADR 013](./013-cargo-svelte-workspaces.md), [ADR 016](./016-rust-ocfl-library.md), [ADR 025](./025-client-side-filesquid-engines.md)
 - [tus](https://github.com/tus/tus-resumable-upload-protocol/blob/main/protocol.md) optional front-door only
-- [Field media pipeline](../references/FileSquid%20field%20media%20pipeline.html) (the resume rules), [backup design report](../references/FileSquid%20backup%20design%20report.html) (how those rules land in phase F4) and [backup product vision](../references/FileSquid%20backup%20product%20vision.md) (the canvas for that release, under C-025)
+- Field media pipeline (removed from the repository on 2026-12-11) (the resume rules), backup design report (removed from the repository on 2026-12-11) (how those rules land in phase F4) and backup product vision (removed from the repository on 2026-12-11) (the canvas for that release, under C-025)
