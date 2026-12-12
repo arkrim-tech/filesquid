@@ -39,7 +39,7 @@ Not changed, and why:
 The orchestrator's decision is option 2. The details below were open and were settled in this task. Each is recorded in ADR 042 under Related Decisions / Notes as the owner's to confirm or change.
 
 1. **Place: `extensions/filesquid-snapshot/` of the storage root**, with the description `filesquid-snapshot.md` directly in the storage root. OCFL 1.1 sections 4.1, 4.4 and 4.5 were read on 2026-12-12 at `https://ocfl.io/1.1/spec/`: a storage root may hold an `extensions` directory of extension sub-directories and other files as direct children, and a validator must ignore storage-root files it does not understand. Not taken: beside the storage root (the library folder would hold more than the storage root, and object storage has no "beside"), and the host's data directory only (the profile is shared by three hosts and has none).
-2. **Form:** a manifest `snapshot.json` (schema `filesquid.snapshot.v3`, state `complete`, `rebuilding` or `stale`) and at most 4,096 shard files of JSON lines, chosen by the first three hexadecimal digits of the entity's identifier. Not taken: 65,536 shards (more files to list and write for no gain at 1,000,000 entities), one shard per parent, one file for the whole state.
+2. **Form:** a manifest `snapshot.json` (schema `filesquid.snapshot.v3`, state `complete`, `updating`, `rebuilding` or `stale`) and at most 4,096 shard files of JSON lines, chosen by the first three hexadecimal digits of the entity's UUID. An update of more than one shard sets the manifest to `updating` first and to `complete` last (added in review round 1). Not taken: 65,536 shards (more files to list and write for no gain at 1,000,000 entities), one shard per parent, one file for the whole state.
 3. **Bounds:** an entity line of at most 16 KiB and a shard of at most 4 MiB, half the engine's bound of 8 MiB. A virtual collection's entity holds its member count and not its list of up to 100,000 members, which alone could pass a shard's bound.
 4. **A full shard never refuses a command.** The manifest becomes `stale`, and a host reads the objects while the snapshot is not `complete`. Not taken: refusing the snapshot update and leaving the operation pending, which is what stopped libraries in the measurements.
 5. **Concurrent writers:** conditional writes through the storage backend, at most 8 attempts, then the conflict is reported and the operation stays pending.
@@ -56,7 +56,7 @@ ADR 042 → API-S-026, API-S-035, API-S-039, MD-S-012, OCFL-S-004, DE-S-009, DE-
 
 ## Checks
 
-Run from the repository root on 2026-12-12 with `TMPDIR=/dev/shm/adr042`. The change scope is `rust:` and not `docs`, because the SRS and plan files of four crates changed and every file inside a crate belongs to it.
+Run from the repository root on 2026-12-12, with `TMPDIR` set to a directory of this task on a memory-backed filesystem. The change scope is `rust:` and not `docs`, because the SRS and plan files of four crates changed and every file inside a crate belongs to it.
 
 ```text
 $ bash scripts/changed_scope.sh
@@ -64,7 +64,7 @@ changed_scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-meta
 rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-ocfl,filesquid-prov,filesquid-server
 ```
 
-The head-commit run this scope requires, the full suite. Its output is 21,391 lines and names build paths of the machine it ran on, so it is not copied whole. The first 93 lines (steps 0 to 9, with the documentation verifiers) and the last lines are copied as printed. Between them the Cargo steps printed 446 `test result:` lines, 446 of them `ok`, with 6250 tests passed and 0 failed in all (counted from the output with `grep`), and the `@filesquid/ui` suite printed the Vitest totals shown below. Playwright and the packaged desktop window suite were not run: the hook skips them unless `FILESQUID_E2E=1` or `FILESQUID_DESKTOP_E2E=1` is set, as its output says. No coverage report was made: no coverage tool is approved for this repository.
+The head-commit run this scope requires, the full suite. The complete output of the run on commit `5fdf61c` (the first commit of this branch, with a clean tree) is in [Task-docs-adr-042-snapshot-current-state-hook.txt](./Task-docs-adr-042-snapshot-current-state-hook.txt), added in review round 1. It is the output as printed, except that three path prefixes of the machine it ran on are replaced by `<CARGO_TARGET_DIR>`, `<repo>` and `<TMPDIR>` and terminal colour codes are removed, because a walkthrough may hold no absolute machine path. The excerpt below is from the run before that commit, on the same tree: its output is 21,391 lines, so it is not copied whole here. The first 93 lines (steps 0 to 9, with the documentation verifiers) and the last lines are copied as printed. Between them the Cargo steps printed 446 `test result:` lines, 446 of them `ok`, with 6250 tests passed and 0 failed in all (counted from the output with `grep`), and the `@filesquid/ui` suite printed the Vitest totals shown below. Playwright and the packaged desktop window suite were not run: the hook skips them unless `FILESQUID_E2E=1` or `FILESQUID_DESKTOP_E2E=1` is set, as its output says. No coverage report was made: no coverage tool is approved for this repository.
 
 ```text
 $ FULL=1 bash scripts/pre-commit.sh
