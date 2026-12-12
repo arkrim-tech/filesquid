@@ -74,6 +74,10 @@ The reviewer's review of head `be16cbc` had 4 findings.
 | P3 feature file: the step read "I read a aggregate record" | Fixed: the article comes from the example cell |
 | P3 `file_record.rs`: the message of the new error said what a sound record has, not what is wrong | Fixed: the message names the fault |
 
+## Review round 2 on pull request 226
+
+The review of head `b09e4d1` had 1 finding: P2, the walkthrough cites a failed `filesquid-c2pa` run and passing reruns without their raw output. Fixed: the section "The one failed hook run" below holds them.
+
 ## Notes for the owner
 
 Not changed here, because the task was limited to the two parts. Each was observed by running the reader on the text.
@@ -1907,6 +1911,69 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ### The full hook
 
 `FULL=1 bash scripts/pre-commit.sh` runs every suite of the workspace, the `wasm32` build checks of this crate among them, on the head commit. It passed on commit `541ff8e` with `Test scope: full`. `origin/main` (pull request 225, the checklist rule) was then merged without a conflict, before the first push, and the hook was run again on the head. That run's "Test scope:" line, with the head commit it was run on, is in the pull request description ([REVIEW.md](../../../../../../REVIEW.md) accepts either place).
+
+### The one failed hook run: `filesquid-c2pa`, `unit_fetch::failure_logs_carry_no_secrets`
+
+`FULL=1 bash scripts/pre-commit.sh` on head `be16cbc`, second run on this branch: exit 1. The part of its output for that test binary, and the hook's last lines:
+
+```text
+     Running tests/unit/fetch.rs (target/debug/deps/unit_fetch-73e0fbac011217d2)
+
+running 15 tests
+test bounded_body_keeps_nothing_of_an_overflowing_chunk ... ok
+test bounded_body_accepts_exactly_the_cap ... ok
+test bounded_fetch_rejects_a_fetcher_that_ignores_the_cap ... ok
+test bounded_fetch_returns_a_response_within_the_bound ... ok
+test default_bound_is_sixteen_mebibytes ... ok
+test caller_failures_pass_through_with_a_category ... ok
+test get_request_carries_purpose_and_bound ... ok
+test offline_and_too_large_have_categories ... ok
+test offline_fetcher_refuses_every_request ... ok
+test post_request_carries_body_and_content_type ... ok
+test redacted_origin_drops_userinfo_path_query_and_fragment ... ok
+test redacted_origin_hides_text_that_is_not_a_url ... ok
+test redacted_origin_rejects_control_and_whitespace_in_the_host ... ok
+test failure_logs_carry_no_secrets ... FAILED
+test streaming_fetcher_stops_reading_at_the_cap ... ok
+
+failures:
+
+---- failure_logs_carry_no_secrets stdout ----
+
+thread 'failure_logs_carry_no_secrets' (32560) panicked at crates/c2pa/tests/unit/fetch.rs:281:5:
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    failure_logs_carry_no_secrets
+
+test result: FAILED. 14 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p filesquid-c2pa --test unit_fetch`
+❌ Workspace tests failed (82s).
+🚨 VALIDATION FAILED (test scope: full): fix the lint or test failures listed above before committing.
+❌ pre-commit failed: Lint and Test Validation (test scope: full)
+```
+
+The assertion at `fetch.rs:281` is `log.contains("https://cdn.example.org")` with the captured log as its message, and the message is empty: nothing was captured.
+
+The same test binary was then run ten times, `cargo test -p filesquid-c2pa --test unit_fetch --locked` from `apps/filesquid/`, each run filtered to its result line. The ten lines:
+
+```text
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+```
+
+Only those lines of the ten reruns were kept; their full output was not saved. The full hook then passed on the same head `be16cbc` (`✅ All Pre-Commit Hooks Passed! Test scope: full (451s)`), as it had on `541ff8e` before the merge of `origin/main`, and again on `b09e4d1`. The cause was not investigated: the crate is outside this task.
 
 ## Coverage
 
