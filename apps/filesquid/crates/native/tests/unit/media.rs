@@ -465,7 +465,12 @@ fn the_pool_gives_a_bundled_worker_the_bundle_as_its_libvips_home() {
     let root = dir("bundled-home");
     let exe = bundled_executable(&root);
     std::fs::create_dir_all(exe.parent().expect("parent")).expect("bundle folders");
-    std::fs::copy("/bin/sh", &exe).expect("a stand-in worker executable");
+    std::fs::write(&exe, "#!/bin/sh\nexec /bin/sh \"$@\"\n").expect("a stand-in worker executable");
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755))
+            .expect("executable stand-in permissions");
+    }
     let seen = root.join("vipshome.txt");
     let script = format!(
         "printf '%s' \"$VIPSHOME\" > '{}'; printf '{{\"ok\":true,\"width\":1,\"height\":1}}'",

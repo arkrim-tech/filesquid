@@ -325,8 +325,13 @@ fn it_writes_the_overlay_that_puts_the_staged_libraries_in_the_app() {
         .and_then(serde_json::Value::as_object)
         .expect("bundle.macOS.files");
     assert_eq!(files.len(), 4, "{text}");
+    let canonical_out = std::fs::canonicalize(&out).expect("canonical out");
     for leaf in staged(&out) {
-        let source = out.join("Frameworks").join(&leaf).display().to_string();
+        let source = canonical_out
+            .join("Frameworks")
+            .join(&leaf)
+            .display()
+            .to_string();
         let key = format!("Frameworks/{leaf}");
         assert_eq!(
             files.get(&key).and_then(|v| v.as_str()),
