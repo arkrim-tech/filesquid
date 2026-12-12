@@ -642,3 +642,159 @@ fn an_aggregate_record_whose_front_matter_is_not_closed_is_reported_not_read_as_
         "an unclosed text of no schema is still not an aggregate record"
     );
 }
+
+#[test]
+fn an_aggregate_record_with_carriage_returns_or_a_byte_order_mark_is_not_read_as_plain() {
+    let text = folder().to_markdown();
+    let crlf = text.replace('\n', "\r\n");
+    let bom = format!("\u{feff}{text}");
+    for (name, broken) in [("CRLF", &crlf), ("BOM", &bom)] {
+        let parsed = AggregateRecord::from_markdown(broken);
+        assert!(
+            matches!(parsed, Err(AggregateError::Malformed(_))),
+            "{name}: {parsed:?}"
+        );
+        let rig = Rig::memory();
+        rig.seed(OBJECT, &[(RECORD, broken.as_bytes())]);
+        let load = ready(rig.store().load(&aggregate()));
+        assert!(
+            matches!(
+                load,
+                Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+            ),
+            "{name}: read as a plain record with {:?} statements",
+            load.map(|record| record.statements.len())
+        );
+        let save = ready(rig.store().save(&aggregate(), &Default::default()));
+        assert!(save.is_err(), "{name}: never written over");
+        assert_eq!(rig.versions(OBJECT), ["v1"], "{name}");
+    }
+}
+
+#[test]
+fn a_text_that_does_not_name_the_aggregate_schema_in_its_front_matter_is_not_an_aggregate_record() {
+    let plain = "---\ndcterms:\n  title: Harbour\n---\n";
+    let in_body = format!("{plain}\nschema: filesquid.aggregate.v1\n");
+    for text in [
+        "",
+        "no front matter",
+        plain,
+        &plain.replace('\n', "\r\n"),
+        &format!("\u{feff}{plain}"),
+        &in_body,
+        &file_record().to_markdown(),
+        &file_record().to_markdown().replace('\n', "\r\n"),
+    ] {
+        assert_eq!(
+            AggregateRecord::from_markdown(text),
+            Err(AggregateError::UnsupportedSchema),
+            "{text:?}"
+        );
+    }
+    let rig = Rig::memory();
+    let reference = FileRef::new(OBJECT, "metadata.md").unwrap();
+    rig.seed(OBJECT, &[("metadata.md", in_body.as_bytes())]);
+    let record = ready(rig.store().load(&reference)).expect("a plain metadata.md");
+    assert_eq!(record.get("dcterms:title").unwrap().value, "Harbour");
+}
+
+/// The shapes of a record that is almost an aggregate record (owner
+/// decision 2026-12-12: each is refused as malformed).
+fn near_misses() -> Vec<(&'static str, String)> {
+    let text = folder().to_markdown();
+    let schema = "schema: filesquid.aggregate.v1\n";
+    assert!(text.contains(schema));
+    let mixed = text.replacen('\n', "\u{0}", 1).replace('\n', "\r\n");
+    vec![
+        (
+            "white space after the schema line",
+            text.replace(schema, "schema: filesquid.aggregate.v1 \n"),
+        ),
+        ("a blank line before the opening line", format!("\n{text}")),
+        ("a space before the opening line", format!(" {text}")),
+        (
+            "carriage returns after the opening line",
+            mixed.replace('\u{0}', "\n"),
+        ),
+        (
+            "a carriage return on one header line",
+            text.replace("hidden: false\n", "hidden: false\r\n"),
+        ),
+        (
+            "the schema identifier in another letter case",
+            text.replace(schema, "schema: Filesquid.Aggregate.V1\n"),
+        ),
+        (
+            "the schema key in another letter case",
+            text.replace(schema, "Schema: filesquid.aggregate.v1\n"),
+        ),
+        (
+            "a line of four hyphens between two lines before the schema line",
+            text.replacen("---\n", "---\nexif:\n----\n", 1),
+        ),
+        (
+            "a line that only starts with three hyphens",
+            text.replacen("---\n", "---\nexif:\n---notes\n", 1),
+        ),
+        (
+            "white space and then a byte order mark",
+            format!(" \u{feff}{text}"),
+        ),
+        (
+            "a byte order mark and then white space",
+            format!("\u{feff}\n{text}"),
+        ),
+        (
+            "a closing line with trailing white space",
+            text.replace("\n---\n", "\n--- \n"),
+        ),
+    ]
+}
+
+#[test]
+fn a_near_miss_of_an_aggregate_record_is_malformed_and_never_read_as_another_record() {
+    for (name, broken) in near_misses() {
+        let parsed = AggregateRecord::from_markdown(&broken);
+        assert!(
+            matches!(parsed, Err(AggregateError::Malformed(_))),
+            "{name}: {parsed:?}"
+        );
+        let rig = Rig::memory();
+        rig.seed(OBJECT, &[(RECORD, broken.as_bytes())]);
+        let store = rig.store();
+        let read = ready(store.read_aggregate_record(&aggregate()));
+        assert!(
+            matches!(
+                read,
+                Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+            ),
+            "{name}: {:?}",
+            read.err()
+        );
+        let load = ready(store.load(&aggregate()));
+        assert!(
+            matches!(
+                load,
+                Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+            ),
+            "{name}: read as a plain record with {:?} statements",
+            load.map(|record| record.statements.len())
+        );
+        let write = ready(store.commit_aggregate_record_with(
+            &aggregate(),
+            &folder(),
+            &CommitOptions::default(),
+        ));
+        assert!(
+            matches!(
+                write,
+                Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+            ),
+            "{name}: {:?}",
+            write.err()
+        );
+        let save = ready(store.save(&aggregate(), &Default::default()));
+        assert!(save.is_err(), "{name}: never written over");
+        assert_eq!(rig.versions(OBJECT), ["v1"], "{name}");
+    }
+}
