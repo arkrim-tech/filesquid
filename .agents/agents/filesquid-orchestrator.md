@@ -101,8 +101,6 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   the rules and this block, and keep the role files' process rules too: merge origin/main by
   its own merge commit (never rebase or force-push), no owner email in any request, no model
   or tool names outside the attribution trailer, and stop only processes you started, by PID.
-- If `git config merge.mvp-progress.driver` is empty, register the mvp-progress merge driver
-  once with the two git config commands in the README.
 - Branch prefix feat/, fix/, docs/, refactor/, test/, chore/, build/, perf/ or style/.
   Use exactly the branch the orchestrator names. Rename a tool-generated branch before the
   first commit.
@@ -115,7 +113,11 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   own scripts by hand (an `IS-` task). Scratch files use a unique <task>- prefix. The
   logging verifier rejects a quoted ".log" literal.
 - `bash scripts/pre-commit.sh` passes before every push. Never --no-verify. Quality gates stay on this hook. Do not add a hosted workflow.
-- After ticking checklist boxes, run `python3 scripts/docs/update_mvp_progress.py`.
+- Tick your own checklist boxes and plan rows only. Do not run
+  `python3 scripts/docs/update_mvp_progress.py` in a task branch and do not edit the progress
+  block, its bar, the phase hours table or the Total Estimated Time bullet: the hook fails
+  when a task branch changes them (.agents/rules/task-workflow.md, "Derived progress parts").
+  If it does, run `python3 scripts/docs/check_derived_parts.py --restore`.
 - Conventional Commits. The attribution trailer your own session supplies is the only
   place a model or tool name may appear. No model identifiers in commits, pull request
   text or code.

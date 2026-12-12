@@ -64,7 +64,7 @@ It runs `cargo fetch --locked` and `npm ci` in both UI packages.
 
 When `python3` exists, it installs the community OCFL validator `ocfl-py` 2.1.0 with pip (it does not install `rocfl`). 
 
-It registers the MVP progress merge driver (below) in the clone's git config. It then pre-warms the Cargo target with `cargo build --workspace --tests --locked`, using the same shared-target lock and Cargo settings as the pre-commit hook. 
+It registers the MVP progress merge driver in the clone's git config; since 2026-12-12 no file is routed to that driver, so the setting has no effect. It then pre-warms the Cargo target with `cargo build --workspace --tests --locked`, using the same shared-target lock and Cargo settings as the pre-commit hook. 
 
 Every step logs to stdout with a UTC timestamp. Each install, download or build command (rustup, cargo, npm, pip) has a time limit (`FILESQUID_SETUP_STEP_TIMEOUT`, default 1800 seconds; `FILESQUID_SETUP_BUILD_TIMEOUT`, default 3600 seconds for the pre-warm) when a `timeout` or `gtimeout` program is installed. 
 
@@ -117,6 +117,16 @@ cargo test -p filesquid-api --locked --test features    # the BDD feature tests 
 cd ui
 npm test                                                # unit and UI tests (Vitest)
 npm run report                                          # writes the test report to tests/allure-report/
+```
+
+**Progress block, bar and hour totals.** The MVP progress block and its bar, the count under `## MVP` in the checklist, and the phase hours table and `Total Estimated Time` bullet of the implementation plan are derived from the task rows. A task branch leaves them alone, and the hook fails when it changes one ([task-workflow.md](./.agents/rules/task-workflow.md#derived-progress-parts)). They are redrawn on a branch named `docs/progress-<date>`, in a pull request of its own:
+
+```sh
+python3 scripts/docs/check_derived_parts.py             # the hook's check: untouched on a task branch, in step with the rows on docs/progress-<date>
+python3 scripts/docs/check_derived_parts.py --restore   # a task branch that changed them: put main's derived parts back, keep the rows
+python3 scripts/docs/update_mvp_progress.py             # docs/progress-<date> only: redraw the block, the bar, the count and the phase table (asks GitHub for the open pull requests through gh)
+python3 scripts/docs/update_mvp_progress.py --offline   # the same without asking GitHub; the recorded pull requests are kept
+python3 scripts/docs/update_mvp_progress.py --check     # fail if any of them is behind the rows
 ```
 
 # License
