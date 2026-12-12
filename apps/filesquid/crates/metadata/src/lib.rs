@@ -14,6 +14,7 @@
 
 #![deny(missing_docs)]
 
+pub mod aggregate;
 #[cfg(all(feature = "cli", not(target_arch = "wasm32")))]
 pub mod cli;
 pub mod csv;
@@ -22,6 +23,7 @@ pub mod fact;
 pub mod file_record;
 pub mod file_ref;
 pub mod import;
+pub mod item;
 pub mod json;
 pub mod markdown;
 pub mod namespace;
