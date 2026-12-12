@@ -95,6 +95,84 @@ fn a_file_record_without_a_parent_writes_an_empty_parent_and_no_is_part_of() {
     );
 }
 
+/// The three faults the owner named on 2026-12-12 ("treat those file
+/// records as malformed"), applied to `text`: a front matter that is never
+/// closed, carriage returns at every line end, and a byte order mark, alone
+/// and next to white space.
+fn faults_of(text: &str) -> Vec<(&'static str, String)> {
+    let open = text.strip_suffix("---\n").expect("the closing line");
+    vec![
+        ("an unclosed front matter", open.to_string()),
+        ("CRLF line endings", text.replace('\n', "\r\n")),
+        ("a byte order mark", format!("\u{feff}{text}")),
+        (
+            "white space and a byte order mark",
+            format!(" \u{feff}{text}"),
+        ),
+        (
+            "a byte order mark and white space",
+            format!("\u{feff}\n{text}"),
+        ),
+        (
+            "an unclosed front matter with CRLF line endings",
+            open.replace('\n', "\r\n"),
+        ),
+    ]
+}
+
+#[test]
+fn a_file_record_that_is_unclosed_or_has_crlf_or_a_byte_order_mark_is_malformed() {
+    let text = file_record().to_markdown();
+    assert!(text.contains("schema: filesquid.original.v2\n"));
+    for (name, broken) in faults_of(&text) {
+        let parsed = FileRecord::from_markdown(&broken);
+        assert!(
+            matches!(parsed, Err(RecordError::Malformed(_))),
+            "{name}: {parsed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_broken_text_that_names_no_file_record_schema_is_still_not_a_file_record() {
+    let plain = "---\ndcterms:\n  title: Harbour\n---\n";
+    let other = file_record()
+        .to_markdown()
+        .replace("filesquid.original.v2", "filesquid.original.v9");
+    let aggregate = AggregateRecord::new(ID, TYPE_FOLDER, "Letters")
+        .unwrap()
+        .to_markdown();
+    for text in [plain, &other, &aggregate] {
+        for (name, broken) in faults_of(text) {
+            assert_eq!(
+                FileRecord::from_markdown(&broken),
+                Err(RecordError::UnsupportedSchema),
+                "{name}: {broken:?}"
+            );
+        }
+    }
+    let in_body = format!("\u{feff}{plain}\nschema: filesquid.original.v2\n");
+    assert_eq!(
+        FileRecord::from_markdown(&in_body),
+        Err(RecordError::UnsupportedSchema),
+        "a schema line in the body does not make a file record"
+    );
+}
+
+#[test]
+fn a_broken_record_of_the_earlier_layout_is_still_reported_as_the_earlier_layout() {
+    let v1 = file_record()
+        .to_markdown()
+        .replace("filesquid.original.v2", "filesquid.original.v1");
+    for (name, broken) in faults_of(&v1) {
+        assert_eq!(
+            FileRecord::from_markdown(&broken),
+            Err(RecordError::EarlierLayout),
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn a_filesquid_original_v1_record_is_reported_as_an_earlier_layout() {
     let v2 = file_record().to_markdown();
