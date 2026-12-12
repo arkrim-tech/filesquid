@@ -262,6 +262,73 @@ Feature: Reusable filesquid-metadata engine
     When I validate rico:title with the CLI
     Then validate should succeed
 
+  # MD-S-015: parent link, item state and the aggregate record (ADR 042)
+  Scenario: A file record carries its parent link and item state under filesquid.original.v2
+    Given an imported file whose record I can change
+    When I move the file under a parent, hide it, delete it and place it
+    Then each of those changes should be one new OCFL version of the file's object
+    And the file record should open with the schema identifier filesquid.original.v2
+    And the parent link should read as dcterms:isPartOf
+
+  Scenario: A record of the earlier layout is reported and never written over
+    Given a file object whose record is a filesquid.original.v1 record
+    When I read its record and then save a record over it
+    Then both should be refused as an unsupported earlier layout
+    And the file object should still have one version
+
+  Scenario Outline: An aggregate of each built-in type keeps its record in its own object
+    When I commit an aggregate of type <type> titled Harbour
+    Then the aggregate object should hold only its record and pass the OCFL validator
+    And the aggregate record should read back with type <type> and the title Harbour
+
+    Examples:
+      | type               |
+      | library            |
+      | collection         |
+      | folder             |
+      | virtual-collection |
+
+  Scenario Outline: A malformed aggregate record is refused
+    When I make an aggregate record with <fault>
+    Then the aggregate record should be refused as <refusal>
+
+    Examples:
+      | fault                                              | refusal                  |
+      | a type name with an uppercase letter               | invalid type             |
+      | a type name of 65 bytes                            | invalid type             |
+      | a blank title                                      | invalid title            |
+      | a title of 1,025 bytes                             | invalid title            |
+      | a deleted time without a purge time                | incomplete deleted state |
+      | a parent link that disagrees with dcterms:isPartOf | parent link disagrees    |
+      | a duplicate member                                 | duplicate member         |
+      | 100,001 members                                    | too many members         |
+      | a retention period of 3,651 days                   | retention out of range   |
+      | an order key with a space                          | invalid order key        |
+
+  Scenario: A virtual collection keeps its members in order
+    When I commit a virtual collection that lists three members
+    Then the aggregate record should read back with the three members in that order
+    And the unchanged aggregate record should round-trip byte for byte
+
+  Scenario: Siblings are listed by order key, then name, then identifier
+    Given siblings with different, equal and absent order keys
+    When I sort the siblings in listing order
+    Then placed siblings should come first by key and the rest by name then identifier
+    And a key chosen between two neighbours should sort between them
+
+  Scenario: A moved head is rebased and a concurrent change of the same field is a conflict
+    Given a committed folder aggregate
+    When another writer commits an unrelated file while I hide the folder
+    Then my aggregate edit should be rebased onto the new head
+    When another writer retitles the folder while I retitle it
+    Then my aggregate edit should be reported as a conflict and the other title should stand
+
+  Scenario: The OriginalName scrub class withholds an aggregate's title
+    Given a committed folder aggregate
+    When I make the folder's outgoing copy with every identity class scrubbed
+    Then the outgoing copy should list the title as withheld by policy
+    And the store should refuse to save the outgoing aggregate copy
+
   Scenario: JSON sidecar does not replace metadata.md
     Given an OCFL object with a logical file and dcterms:title Harbour
     When I export the object's JSON sidecar
@@ -313,9 +380,10 @@ Feature: Reusable filesquid-metadata engine
   # Source
   # - resources/prd.md F-052
   # - resources/srs.md SRS-F-052
-  # - apps/filesquid/crates/metadata/resources/srs.md MD-S-007 extraction, MD-S-008 canonical metadata.md, MD-S-010 JSON sidecar import/export, MD-S-013 import record, MD-S-014 commit options
+  # - apps/filesquid/crates/metadata/resources/srs.md MD-S-007 extraction, MD-S-008 canonical metadata.md, MD-S-010 JSON sidecar import/export, MD-S-013 import record, MD-S-014 commit options, MD-S-015 parent link, item state and the aggregate record
   # - resources/architecture/027-filesquid-metadata-pluggable-stores.md (per-edit OCFL versioning)
   # - resources/architecture/022-dublin-core-descriptive-metadata.md (Sidecar JSON)
   # - resources/architecture/024-filesquid-metadata-engine.md
   # - resources/architecture/025-client-side-filesquid-engines.md
   # - resources/architecture/028-filesquid-ui-packages-and-panel-composition.md
+  # - resources/architecture/042-aggregate-objects-and-parent-links.md (aggregate objects, parent links, item state)

@@ -29,7 +29,11 @@ use attributes::Attributes;
 use time::is_rfc3339_utc;
 
 /// The versioned schema identifier at the top of every file record.
-pub const SCHEMA: &str = "filesquid.original.v1";
+pub const SCHEMA: &str = "filesquid.original.v2";
+
+/// The schema identifier of the earlier layout's file record. It is never
+/// written and is read only to be reported as unsupported (MD-S-015).
+pub const EARLIER_SCHEMA: &str = "filesquid.original.v1";
 
 /// Why an import entry was refused. Messages carry no stored value.
 #[derive(Debug, Error, PartialEq, Eq)]

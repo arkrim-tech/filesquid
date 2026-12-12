@@ -1,13 +1,15 @@
-//! The per-file metadata record `<file-uuid>.metadata.md` (MD-S-008, MD-S-013;
-//! [ADR 038](../../../../resources/architecture/038-import-file-record.md),
-//! [ADR 027](../../../../resources/architecture/027-filesquid-metadata-pluggable-stores.md)).
+//! The per-file metadata record `<file-uuid>.metadata.md` (MD-S-008, MD-S-013,
+//! MD-S-015; [ADR 038](../../../../resources/architecture/038-import-file-record.md),
+//! [ADR 027](../../../../resources/architecture/027-filesquid-metadata-pluggable-stores.md),
+//! [ADR 042](../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)).
 //!
 //! A [`FileRecord`] is THE metadata record of one file: the owner's exact
 //! original file name and its normalisation form, the display name (initially
-//! the original name), the extension, the format and media type, the
-//! descriptive statements ([`Record`]) and the append-only `import` section
-//! (a list of [`ImportEntry`]). It is pure data and builds for `wasm32`; the
-//! `ocfl` store persists it.
+//! the original name), the extension, the format and media type, the item
+//! state ([`ItemState`]: the parent link, the hidden flag, the deleted state
+//! and the listing order key), the descriptive statements ([`Record`]) and
+//! the append-only `import` section (a list of [`ImportEntry`]). It is pure
+//! data and builds for `wasm32`; the `ocfl` store persists it.
 //!
 //! The front matter opens with a versioned schema identifier, then one JSON
 //! value per header line (JSON is YAML, so binary names round-trip as
@@ -16,19 +18,35 @@
 //!
 //! ```text
 //! ---
-//! schema: filesquid.original.v1
+//! schema: filesquid.original.v2
 //! original_name: "Holiday 2023.JPG"
 //! name_normalization: "nfc"
 //! display_name: "Holiday 2023.JPG"
 //! extension: "JPG"
 //! format: null
 //! media_type: "image/jpeg"
+//! parent_id: "7b0c2f8e-1111-4222-8333-444455556666"
+//! hidden: false
+//! deleted_at: null
+//! purge_after: null
+//! order: null
 //! dcterms:
+//!   isPartOf: "urn:uuid:7b0c2f8e-1111-4222-8333-444455556666"
 //!   title: Harbour
 //! import:
 //!   - {"acquisition": {...}, ...}
 //! ---
 //! ```
+//!
+//! The record of the earlier layout, `filesquid.original.v1`, is never
+//! written and is read only to be reported as
+//! [`RecordError::EarlierLayout`] (MD-S-015; ADR 042 Decision 13).
+//!
+//! A non-empty `parent_id` is also written as the statement
+//! `dcterms:isPartOf` with the value `urn:uuid:<parent-id>`, first in the
+//! `dcterms` map. The record writes that statement itself from the parent
+//! link; a text or an edit in which the two disagree is refused
+//! ([`ItemError::ParentLinkDisagrees`]).
 //!
 //! [`FileRecord::check_extends`] is the append-only rule: a record may only
 //! add import entries, change statements and the display name.
@@ -46,10 +64,17 @@ use thiserror::Error;
 
 use crate::fact::{Fact, Reason};
 use crate::import::scrub::IdentityClass;
-use crate::import::{ByteStorage, ImportEntry, ImportError, ImportMethod, NameForm, SCHEMA};
+use crate::import::{
+    ByteStorage, ImportEntry, ImportError, ImportMethod, NameForm, EARLIER_SCHEMA, SCHEMA,
+};
+use crate::item::{ItemError, ItemState, ITEM_KEYS};
 use crate::markdown;
 use crate::raw::Raw;
 use crate::record::Record;
+use crate::MetadataNamespace;
+
+/// The Dublin Core term the parent link is also written as.
+pub(crate) const IS_PART_OF: &str = "isPartOf";
 
 /// Longest original or display name, in bytes (API-S-026).
 pub const MAX_NAME_BYTES: usize = 1024;
@@ -91,9 +116,16 @@ pub enum RecordError {
     /// An import entry failed validation.
     #[error("invalid import entry: {0}")]
     Import(#[from] ImportError),
-    /// The text is not a file record of schema `filesquid.original.v1`.
-    #[error("not a filesquid.original.v1 file record")]
+    /// The text is not a file record of schema `filesquid.original.v2`.
+    #[error("not a filesquid.original.v2 file record")]
     UnsupportedSchema,
+    /// The text is a `filesquid.original.v1` record: the earlier layout,
+    /// which is not supported, read or converted (ADR 042 Decision 13).
+    #[error("a filesquid.original.v1 file record of the earlier layout, which is not supported")]
+    EarlierLayout,
+    /// The parent link, the deleted state or the order key is invalid.
+    #[error("invalid item state: {0}")]
+    Item(#[from] ItemError),
     /// A header field is missing.
     #[error("the file record lacks `{0}`")]
     MissingField(&'static str),
@@ -213,9 +245,12 @@ pub struct FileRecord {
     format: Option<String>,
     /// The media type.
     media_type: Option<String>,
+    /// The parent link, hidden flag, deleted state and order key.
+    item: ItemState,
     /// The append-only import entries, oldest first.
     imports: Vec<ImportEntry>,
-    /// The descriptive statements and the Markdown body.
+    /// The descriptive statements and the Markdown body, without the
+    /// `dcterms:isPartOf` the parent link is written as.
     statements: Record,
     /// Whether this is an outgoing copy with the header's names withheld by
     /// policy; `original_name` and `display_name` are then empty.
@@ -289,12 +324,25 @@ impl FileRecord {
             extension,
             format,
             media_type,
+            item: ItemState::default(),
             imports: vec![first_import],
             statements: Record::default(),
             names_withheld: false,
         };
         record.validate()?;
         Ok(record)
+    }
+
+    /// The item state: the parent link, the hidden flag, the deleted state
+    /// and the listing order key (MD-S-015).
+    pub fn item(&self) -> &ItemState {
+        &self.item
+    }
+
+    /// The item state, for a move, a hide, a delete, a restore or a
+    /// placement. Each setter checks its value.
+    pub fn item_mut(&mut self) -> &mut ItemState {
+        &mut self.item
     }
 
     /// The owner's exact original file name; empty in an outgoing copy whose
@@ -420,7 +468,8 @@ impl FileRecord {
     }
 
     /// Check the record's own rules: names, an extension that is the
-    /// original name's, format, media type, at least one import entry, and
+    /// original name's, format, media type, the item state and its agreement
+    /// with any `dcterms:isPartOf` statement, at least one import entry, and
     /// every entry. The original name is withheld in the header and every
     /// entry, or nowhere. In an outgoing copy whose names are withheld, the name
     /// rules and the extension's match with the name are not checked.
@@ -458,6 +507,8 @@ impl FileRecord {
         {
             return Err(RecordError::InvalidMediaType);
         }
+        self.item.validate()?;
+        check_parent_statement(&self.item, &self.statements)?;
         if self.imports.is_empty() {
             return Err(RecordError::NoImport);
         }
@@ -549,21 +600,27 @@ impl FileRecord {
         }
     }
 
-    /// Render the record as `<file-uuid>.metadata.md` text.
+    /// Render the record as `<file-uuid>.metadata.md` text. The parent link
+    /// is written in the header and as `dcterms:isPartOf`.
     pub fn to_markdown(&self) -> String {
-        markdown::render(&self.statements, &self.header(), &self.import_block())
+        let statements = with_parent_statement(&self.item, &self.statements);
+        markdown::render(&statements, &self.header(), &self.import_block())
     }
 
     /// Parse the text of a `<file-uuid>.metadata.md`.
     ///
     /// # Errors
     ///
-    /// [`RecordError::UnsupportedSchema`] for text that is not a
-    /// `filesquid.original.v1` record, [`RecordError::MissingField`],
-    /// [`RecordError::Malformed`], or any validation failure.
+    /// [`RecordError::EarlierLayout`] for a `filesquid.original.v1` record,
+    /// [`RecordError::UnsupportedSchema`] for any other text that is not a
+    /// `filesquid.original.v2` record, [`RecordError::MissingField`],
+    /// [`RecordError::Malformed`], [`RecordError::Item`] (also when
+    /// `parent_id` and `dcterms:isPartOf` disagree), or any validation
+    /// failure.
     pub fn from_markdown(text: &str) -> Result<Self, RecordError> {
         let front = front_matter(text).ok_or(RecordError::UnsupportedSchema)?;
         let header = Header::read(front)?;
+        let statements = take_parent_statement(&header.item, markdown::from_markdown(text))?;
         let record = Self {
             original_name: header.original_name,
             name_normalization: header.name_normalization,
@@ -571,8 +628,9 @@ impl FileRecord {
             extension: header.extension,
             format: header.format,
             media_type: header.media_type,
+            item: header.item,
             imports: read_imports(front)?,
-            statements: markdown::from_markdown(text),
+            statements,
             names_withheld: header.names_withheld,
         };
         record.validate()?;
@@ -601,6 +659,7 @@ impl FileRecord {
         push_json(&mut out, "extension", &self.extension);
         push_json(&mut out, "format", &self.format);
         push_json(&mut out, "media_type", &self.media_type);
+        out.push_str(&self.item.header_lines());
         out
     }
 
@@ -627,6 +686,65 @@ fn import_facts(entry: &ImportEntry) -> ImportFacts {
         volume_name: entry.volume.name.as_value().cloned(),
         object_id: a.object_id.clone(),
         object_version: a.object_version.clone(),
+    }
+}
+
+/// `statements` as a record writes them: without any `dcterms:isPartOf` of
+/// their own and, for an item with a parent, with that statement first, so
+/// the parent link reads as Dublin Core (MD-S-015).
+pub(crate) fn with_parent_statement(item: &ItemState, statements: &Record) -> Record {
+    let mut out = Record {
+        statements: Vec::new(),
+        body: statements.body.clone(),
+    };
+    if let Some(parent) = item.is_part_of() {
+        out.insert(MetadataNamespace::Dcterms, IS_PART_OF, parent);
+    }
+    let others = statements.statements.iter().filter(|s| !is_parent(s));
+    out.statements.extend(others.cloned());
+    out
+}
+
+/// Whether `statement` is `dcterms:isPartOf`.
+fn is_parent(statement: &crate::record::Statement) -> bool {
+    statement.namespace == MetadataNamespace::Dcterms && statement.term == IS_PART_OF
+}
+
+/// The `dcterms:isPartOf` value among `statements`, if any.
+fn parent_statement(statements: &Record) -> Option<&str> {
+    let found = statements.statements.iter().find(|s| is_parent(s));
+    found.map(|s| s.value.as_str())
+}
+
+/// The statements read from a record's text, without the `dcterms:isPartOf`
+/// the record wrote for `item`'s parent link.
+///
+/// # Errors
+///
+/// [`ItemError::ParentLinkDisagrees`] when the text's statement and the
+/// header's `parent_id` name different parents, or only one names one.
+pub(crate) fn take_parent_statement(
+    item: &ItemState,
+    mut statements: Record,
+) -> Result<Record, ItemError> {
+    item.check_is_part_of(parent_statement(&statements))?;
+    statements.statements.retain(|s| !is_parent(s));
+    Ok(statements)
+}
+
+/// An edited record may hold no `dcterms:isPartOf` of its own, or the one
+/// that names `item`'s parent.
+///
+/// # Errors
+///
+/// [`ItemError::ParentLinkDisagrees`].
+pub(crate) fn check_parent_statement(
+    item: &ItemState,
+    statements: &Record,
+) -> Result<(), ItemError> {
+    match parent_statement(statements) {
+        None => Ok(()),
+        Some(value) => item.check_is_part_of(Some(value)),
     }
 }
 
@@ -664,6 +782,8 @@ struct Header {
     format: Option<String>,
     /// `media_type`.
     media_type: Option<String>,
+    /// The five item state lines.
+    item: ItemState,
     /// Whether `original_name` and `display_name` are withheld by policy.
     names_withheld: bool,
 }
@@ -673,8 +793,10 @@ impl Header {
     fn read(front: &str) -> Result<Self, RecordError> {
         let lines: Vec<&str> = front.lines().filter(|l| !l.starts_with(' ')).collect();
         let schema = lines.iter().find_map(|l| l.strip_prefix("schema: "));
-        if schema.map(str::trim) != Some(SCHEMA) {
-            return Err(RecordError::UnsupportedSchema);
+        match schema.map(str::trim) {
+            Some(SCHEMA) => {}
+            Some(EARLIER_SCHEMA) => return Err(RecordError::EarlierLayout),
+            _ => return Err(RecordError::UnsupportedSchema),
         }
         let value = |key: &'static str| -> Result<&str, RecordError> {
             let prefix = format!("{key}: ");
@@ -692,9 +814,27 @@ impl Header {
             extension: parse(value(HEADER_KEYS[3])?)?,
             format: parse(value(HEADER_KEYS[4])?)?,
             media_type: parse(value(HEADER_KEYS[5])?)?,
+            item: read_item(&value)?,
             names_withheld,
         })
     }
+}
+
+/// Read the five item state lines through `value`, which answers a header
+/// key's JSON text.
+pub(crate) fn read_item<'v>(
+    value: &impl Fn(&'static str) -> Result<&'v str, RecordError>,
+) -> Result<ItemState, RecordError> {
+    let lines = [
+        value(ITEM_KEYS[0])?,
+        value(ITEM_KEYS[1])?,
+        value(ITEM_KEYS[2])?,
+        value(ITEM_KEYS[3])?,
+        value(ITEM_KEYS[4])?,
+    ];
+    let state = ItemState::from_header(lines)
+        .ok_or(RecordError::Malformed("an item state value is not valid"))?;
+    Ok(state?)
 }
 
 /// The header's two names: both known, or both withheld by policy (an

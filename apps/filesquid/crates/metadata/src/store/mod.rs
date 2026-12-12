@@ -17,6 +17,7 @@ use std::error::Error;
 
 use thiserror::Error;
 
+use crate::aggregate::AggregateError;
 use crate::file_record::RecordError;
 use crate::file_ref::FileRef;
 use crate::namespace::RegistryError;
@@ -63,6 +64,11 @@ pub enum StoreError {
     /// was published.
     #[error("file record refused: {0}")]
     Record(#[from] RecordError),
+    /// The aggregate's record is missing or invalid, is an outgoing copy
+    /// with its title withheld, or the save would change its identifier
+    /// (MD-S-015); nothing was published.
+    #[error("aggregate record refused: {0}")]
+    Aggregate(#[from] AggregateError),
     /// The namespace registry record is invalid, or the save would drop a
     /// registration or change its IRI (MD-S-012); nothing was published.
     #[error("namespace registry refused: {0}")]
