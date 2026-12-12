@@ -1,4 +1,4 @@
-# Task AN-1.0: Walkthrough (first of two pull requests)
+# Task AN-1.0: Walkthrough
 
 Global Task AN-1.0, "Archive layer crate, its SRS and plan, and feature files" ([implementation plan](../implementation-plan.md#task-an-1.0)), branch `feat/an-1.0-archive-crate`. The work passed about 3,000 changed lines, so it is delivered in two pull requests, as the run's instructions allow:
 
@@ -581,6 +581,576 @@ Node health will be checked with `fsquid ocfl doctor`, which is not built yet.
 $ cargo run -q -p filesquid-cli --locked -- deposit
 `fsquid deposit` is not built yet. Run `fsquid archive help` for what is planned.
 [exit 2]
+```
+
+## Second pull request: plan rows and the remaining feature files
+
+Branch `feat/an-1.0-plan-and-features`. It adds:
+
+- the module rows `AR-1.1` to `AR-1.36` of the [archive plan](../../apps/filesquid/crates/archive/resources/plan.md), grouped under global Tasks AN-1.2 to AN-1.9, each with a description, dependencies, related requirements, related tests, proposed hours and an agent prompt. Every **Estimated Time** is proposed, not confirmed by the owner. No Release 0.3.0 row is written;
+- the rows `IO-N.1` to `IO-N.3` of global Task AN-1.1 in the [`ocfl` plan](../../apps/filesquid/crates/ocfl/resources/plan.md);
+- ten more feature files (155 scenarios with the first, as the harness counts them, outline rows included), each tagged with its `AR-S-` rows. `tests/unit/traceability.rs` now also fails when an SRS row has neither a scenario nor an entry in its `LATER` list (the 19 rows whose feature files are written with the archive network and the `sync` specification);
+- the dispatch lines of Tasks AN-1.1 to AN-1.9 in the implementation plan, and the ticks of Task AN-1.0 and of row AR-1.0.
+
+No code of the crate changed. The harness passes 44 steps (the 41 above and the three of the scenario "The archive help makes no forbidden claim", AR-S-063); every other scenario is skipped at its first unbound step, because the behaviour is not built.
+
+```text
+$ cargo test -p filesquid-archive --locked
+    Finished `test` profile [unoptimized] target(s) in 1.38s
+     Running unittests src/lib.rs (/root/.cargo-target-shared/debug/deps/filesquid_archive-8e9640b9d39888af)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/features.rs (/root/.cargo-target-shared/debug/deps/features-3059facf8b4f6093)
+Feature: The archive layer crate and its place in the build
+  Scenario: The crate holds exactly the eight modules of ADR 043
+   ✔  When I list the public modules of the archive layer crate
+   ✔  Then they should be "deposit, holdings, replicate, audit, restore, sync, crypto, hooks"
+   ✔  And every module should start with its documentation
+  Scenario: Only the fsquid crate depends on the archive layer, for Linux and macOS only
+   ✔  When I read the manifests of the workspace
+   ✔  Then only "filesquid-cli" should name "filesquid-archive" as a dependency
+   ✔  And that dependency should sit in the target table for Linux and macOS
+   ✔  And it should be optional behind the feature "archive"
+  Scenario Outline: A forbidden edge onto the archive layer fails the pre-commit check
+   ✔  Given a workspace in which "filesquid-ocfl" depends on the archive layer as a normal dependency
+   ✔  When the archive isolation check runs
+   ✔  Then it should fail and name "filesquid-ocfl"
+  Scenario Outline: A forbidden edge onto the archive layer fails the pre-commit check
+   ✔  Given a workspace in which "filesquid-api" depends on the archive layer as a build dependency
+   ✔  When the archive isolation check runs
+   ✔  Then it should fail and name "filesquid-api"
+  Scenario Outline: A forbidden edge onto the archive layer fails the pre-commit check
+   ✔  Given a workspace in which "filesquid-server" depends on the archive layer as an optional dependency
+   ✔  When the archive isolation check runs
+   ✔  Then it should fail and name "filesquid-server"
+  Scenario Outline: A forbidden edge onto the archive layer fails the pre-commit check
+   ✔  Given a workspace in which "filesquid-desktop" depends on the archive layer as a dev dependency
+   ✔  When the archive isolation check runs
+   ✔  Then it should fail and name "filesquid-desktop"
+  Scenario Outline: A forbidden edge onto the archive layer fails the pre-commit check
+   ✔  Given a workspace in which "filesquid-cli" depends on the archive layer as a dependency on every target
+   ✔  When the archive isolation check runs
+   ✔  Then it should fail and name "filesquid-cli"
+  Scenario: A wasm build of the archive layer is refused by the compiler
+   ✔  When I read the crate root
+   ✔  Then it should refuse to compile for a wasm target
+  Scenario: The engine is the only FileSquid crate the archive layer uses
+   ✔  When I read the archive layer's manifest
+   ✔  Then its only FileSquid dependency should be "filesquid-ocfl"
+  Scenario: The archive layer writes to a library only through the engine
+   ?  Given a library on a node
+      Step skipped: tests/features/archive_crate_F-068.feature:60:5
+  Scenario: The skeleton links no cryptography, network or database crate
+   ✔  When I read the archive layer's manifest
+   ✔  Then it should name no forbidden dependency
+   ✔  And it should declare no binary
+  Scenario: OpenSSL is linked only by native archive node builds
+   ?  Given an fsquid build without the archive node cryptography feature
+      Step skipped: tests/features/archive_crate_F-068.feature:75:5
+  Scenario: The archive layer names no listening socket
+   ✔  When I scan the archive layer's source
+   ✔  Then no listening-socket API should be named
+  Scenario: An archive command refuses to run as root
+   ?  Given an archive command started as root
+      Step skipped: tests/features/archive_crate_F-068.feature:88:5
+  Scenario: The archive commands run in their group and at the top level
+   ✔  Then the archive command group should be "archive" with the commands "deposit, sync"
+   ✔  And the group name should not be a command name
+   ✔  And the help should name both forms of each command
+  Scenario Outline: A command that is not built yet fails and says so
+   ✔  When I run the archive command "deposit"
+   ✔  Then it should fail with a message that says it is not built
+  Scenario Outline: A command that is not built yet fails and says so
+   ✔  When I run the archive command "sync"
+   ✔  Then it should fail with a message that says it is not built
+  Scenario: An unknown archive command is refused without repeating the input
+   ✔  When I run the archive command "replicate-now"
+   ✔  Then it should fail as an unknown archive command
+   ✔  And the message should not repeat "replicate-now"
+  Scenario: Every archive command has an operation in the API contract
+   ?  When I compare the archive commands with the archive operation group of the API contract
+      Step skipped: tests/features/archive_crate_F-068.feature:121:5
+  Scenario: An identity without the role is refused before anything is touched
+   ?  Given a register identity whose role does not allow the operation
+      Step skipped: tests/features/archive_crate_F-068.feature:128:5
+Feature: Deployment settings and the node health report
+  Scenario: Algorithms are named in configuration
+   ?  Given a node configuration that names the suite "fsq-arch-2026a" and the key exchange "mlkem768x25519-sha256"
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:17:5
+  Scenario Outline: A configuration the node cannot trust is refused
+   ?  Given a node configuration that holds an unknown key
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:24:5
+  Scenario Outline: A configuration the node cannot trust is refused
+   ?  Given a node configuration that names an unknown suite
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:24:5
+  Scenario Outline: A configuration the node cannot trust is refused
+   ?  Given a node configuration that is writable by a service account
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:24:5
+  Scenario Outline: Any node count is accepted
+   ?  Given a deployment of 1 nodes with no offline copy
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:37:5
+  Scenario Outline: Any node count is accepted
+   ?  Given a deployment of 2 nodes with no offline copy
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:37:5
+  Scenario Outline: Any node count is accepted
+   ?  Given a deployment of 3 nodes with an offline copy
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:37:5
+  Scenario Outline: Any node count is accepted
+   ?  Given a deployment of 5 nodes with no offline copy
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:37:5
+  Scenario Outline: The report states what the deployment lacks
+   ?  Given a deployment with one node
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:51:5
+  Scenario Outline: The report states what the deployment lacks
+   ?  Given a deployment with two nodes
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:51:5
+  Scenario Outline: The report states what the deployment lacks
+   ?  Given a deployment with no offline copy
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:51:5
+  Scenario Outline: The report states what the deployment lacks
+   ?  Given a deployment with only VPS nodes and no offline copy
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:51:5
+  Scenario: The reference deployment prints none of the lines
+   ?  Given three full-profile nodes in three jurisdictions with three operators and an offline copy
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:65:5
+  Scenario: Doctor passes on a node that is fit to run
+   ?  Given a node with OpenSSL 3.5, OpenSSH 10, rsync 3.2 and age 1.3 or later and a synchronised clock
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:72:5
+  Scenario Outline: Services refuse to start when a required check fails
+   ?  Given a node on which OpenSSL is older than 3.5
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:80:5
+  Scenario Outline: Services refuse to start when a required check fails
+   ?  Given a node on which OpenSSH does not offer the configured key exchange
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:80:5
+  Scenario Outline: Services refuse to start when a required check fails
+   ?  Given a node on which the clock is not synchronised
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:80:5
+  Scenario Outline: Services refuse to start when a required check fails
+   ?  Given a node on which a known-answer test of the active suite fails
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:80:5
+  Scenario: An OpenSSL release that is out of support is reported
+   ?  Given a node whose OpenSSL release is past its end of support
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:95:5
+  Scenario: A node without snapshots still works and says what is missing
+   ?  Given a VPS-profile node on a filesystem without snapshots
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:102:5
+  Scenario: Doctor fails when an account could delete from a storage root
+   ?  Given a node on which a service account can delete from a storage root
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:110:5
+  Scenario: A failed copy is moved to quarantine and never deleted
+   ?  Given an object that fails validation
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:117:5
+  Scenario: The report says what the operator can read
+   ?  When doctor runs on a node
+      Step skipped: tests/features/deployment_and_doctor_F-068.feature:124:5
+Feature: The node deployment kit and what the tool says about itself
+  Scenario: A single evaluation node is built from the kit alone
+   ?  Given a fresh Linux machine and the kit's single-node settings
+      Step skipped: tests/features/deployment_kit_and_claims_F-068.feature:13:5
+  Scenario Outline: The kit ships recommended settings for three cases
+   ?  When I list the kit's recommended settings
+      Step skipped: tests/features/deployment_kit_and_claims_F-068.feature:21:5
+  Scenario Outline: The kit ships recommended settings for three cases
+   ?  When I list the kit's recommended settings
+      Step skipped: tests/features/deployment_kit_and_claims_F-068.feature:21:5
+  Scenario Outline: The kit ships recommended settings for three cases
+   ?  When I list the kit's recommended settings
+      Step skipped: tests/features/deployment_kit_and_claims_F-068.feature:21:5
+  Scenario: The archive help makes no forbidden claim
+   ✔  When I read the archive command help
+   ✔  Then it should not say "the only", "the first", "certified" or "sovereign software"
+   ✔  And it should say what is not built yet
+  Scenario: A forbidden claim in shipped text fails the scan
+   ?  Given shipped text that says the software is "the first" of its kind
+      Step skipped: tests/features/deployment_kit_and_claims_F-068.feature:40:5
+Feature: Taking a deposit in
+  Scenario: A folder with a note, a signed hash list and a COMPLETE marker is one deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: Intake waits for the COMPLETE marker
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A source is confined to its own inbox
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A source is confined to its own inbox
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A source is confined to its own inbox
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A source is confined to its own inbox
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: A source supplies its own hierarchy and identifiers
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A faulty control file refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A faulty control file refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A faulty control file refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A faulty control file refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A faulty control file refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A faulty control file refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: A deposit passes every check in order before it touches a library
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: Any failed check refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: Any failed check refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: Any failed check refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: Any failed check refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: Any failed check refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: Any failed check refuses the whole deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: The sessions that delivered a deposit are recorded
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: A deposit with no session evidence is refused
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: The results of the hooks are part of the evidence
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A hook that cannot give a result fails the check
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A hook that cannot give a result fails the check
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario Outline: A hook that cannot give a result fails the check
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: The same path with different bytes becomes the next version
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: Identical bytes commit nothing and are still receipted
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: A deposit that omits a file deletes nothing
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+  Scenario: A deposit beyond a configured limit is refused whole
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_intake_F-069.feature:16:5
+Feature: The receipt and the record of a deposit
+  Scenario: Each committed version names the deposit that delivered it
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_receipt_F-069.feature:12:5
+  Scenario: A later deposit does not change an earlier version's deposit
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_receipt_F-069.feature:12:5
+  Scenario: A committed deposit is answered with a signed receipt
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_receipt_F-069.feature:12:5
+  Scenario: A deposit is not reported as received before its receipt is committed
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_receipt_F-069.feature:12:5
+  Scenario: The reference script deposits with standard tools alone
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_receipt_F-069.feature:12:5
+  Scenario: The node cannot tell which client was used
+   ?> Given a source enrolled in the register with its own inbox on the receiving node
+      Background step failed: tests/features/deposit_receipt_F-069.feature:12:5
+Feature: The library a deposit leaves on disk
+  Scenario: Each file becomes its own object with the bytes that were received
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario Outline: Nothing is stripped, rewritten or parsed
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario Outline: Nothing is stripped, rewritten or parsed
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario Outline: Nothing is stripped, rewritten or parsed
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario Outline: Nothing is stripped, rewritten or parsed
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario Outline: Nothing is stripped, rewritten or parsed
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario: Folders and the deposit are aggregate objects that hold only metadata
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario: Adding a file to a folder writes no version of the folder
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario Outline: A source cannot use a reserved aggregate type
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario Outline: A source cannot use a reserved aggregate type
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario: A deposit that reaches the depth limit exactly is accepted
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario: A deposit past the depth limit is refused whole with the reason stated
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario: A plain copy of a library validates and can be read without the tool
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario: The tool's own state is rebuilt from the libraries
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+  Scenario: The evidence of a deposit is stored with the files
+   ?> Given a node with one open collection in one library
+      Background step failed: tests/features/library_form_F-069.feature:14:5
+Feature: Crash safety, bounded work and the event log
+  Scenario: A command with nothing to do does nothing
+   ?  Given a node on which every deposit is committed and receipted
+      Step skipped: tests/features/node_safety_F-068.feature:14:5
+  Scenario: A power cut during a commit leaves every object valid
+   ?  Given a deposit that is being committed
+      Step skipped: tests/features/node_safety_F-068.feature:22:5
+  Scenario: An interrupted deposit is finished by running the command again
+   ?  Given a deposit whose commit was interrupted half way
+      Step skipped: tests/features/node_safety_F-068.feature:30:5
+  Scenario: A loop that reaches its cap stops with a stated reason
+   ?  Given a retry cap of 3 for a step that keeps failing
+      Step skipped: tests/features/node_safety_F-068.feature:38:5
+  Scenario: A hook that does not end is stopped at its time limit
+   ?  Given a hook that never exits
+      Step skipped: tests/features/node_safety_F-068.feature:47:5
+  Scenario: Every action is one chained event tied to an identity
+   ?  When a source's deposit is committed
+      Step skipped: tests/features/node_safety_F-068.feature:55:5
+  Scenario Outline: A damaged event log fails verification
+   ?  Given an event log in which one entry was removed
+      Step skipped: tests/features/node_safety_F-068.feature:63:5
+  Scenario Outline: A damaged event log fails verification
+   ?  Given an event log in which one entry was altered
+      Step skipped: tests/features/node_safety_F-068.feature:63:5
+  Scenario Outline: A damaged event log fails verification
+   ?  Given an event log in which one entry was reordered
+      Step skipped: tests/features/node_safety_F-068.feature:63:5
+  Scenario: Events carry opaque identifiers only
+   ?  When a deposit with a file named "SECRET-4410.pdf" is refused
+      Step skipped: tests/features/node_safety_F-068.feature:76:5
+  Scenario: A remote caller learns nothing from a refusal
+   ?  When a remote caller is refused for each possible cause
+      Step skipped: tests/features/node_safety_F-068.feature:82:5
+Feature: The register, jurisdictions, outside services and transport
+  Scenario: The register records who runs each node and who signs for each library
+   ?  Given a register with two nodes, one library and its two custodians
+      Step skipped: tests/features/register_and_services_F-068.feature:15:5
+  Scenario: The register is an object, so it replicates
+   ?  When the register is changed
+      Step skipped: tests/features/register_and_services_F-068.feature:23:5
+  Scenario Outline: An incomplete register is refused
+   ?  Given a register in which a library has one custodian
+      Step skipped: tests/features/register_and_services_F-068.feature:29:5
+  Scenario Outline: An incomplete register is refused
+   ?  Given a register in which a node has no jurisdiction
+      Step skipped: tests/features/register_and_services_F-068.feature:29:5
+  Scenario Outline: An incomplete register is refused
+   ?  Given a register in which a depositor with a restricted collection has two recovery custodians
+      Step skipped: tests/features/register_and_services_F-068.feature:29:5
+  Scenario Outline: An incomplete register is refused
+   ?  Given a register in which two recovery custodians of one depositor share an organisation
+      Step skipped: tests/features/register_and_services_F-068.feature:29:5
+  Scenario: A library is held where its list allows
+   ?  Given a node registered in "NL" and a library that may be held in "NL, DE"
+      Step skipped: tests/features/register_and_services_F-068.feature:43:5
+  Scenario: A library outside the node's jurisdiction is refused before any byte is written
+   ?  Given a node registered in "US" and a library that may be held in "NL, DE"
+      Step skipped: tests/features/register_and_services_F-068.feature:50:5
+  Scenario: Every outside service is listed with its jurisdiction
+   ?  Given a configuration that names two timestamp authorities, a certificate authority and a time source
+      Step skipped: tests/features/register_and_services_F-068.feature:59:5
+  Scenario: An endpoint that configuration does not name is never called
+   ?  Given a configuration that names no malware signature feed
+      Step skipped: tests/features/register_and_services_F-068.feature:66:5
+  Scenario: A session with the hybrid key exchange and a register certificate is accepted
+   ?  Given a source with a valid register certificate
+      Step skipped: tests/features/register_and_services_F-068.feature:73:5
+  Scenario Outline: Any other session is refused
+   ?  Given a source whose session negotiates a classical key exchange only
+      Step skipped: tests/features/register_and_services_F-068.feature:80:5
+  Scenario Outline: Any other session is refused
+   ?  Given a source whose session carries no register certificate
+      Step skipped: tests/features/register_and_services_F-068.feature:80:5
+  Scenario Outline: Any other session is refused
+   ?  Given a source whose session carries an expired register certificate
+      Step skipped: tests/features/register_and_services_F-068.feature:80:5
+  Scenario Outline: Any other session is refused
+   ?  Given a source whose session arrives from outside the deployment's tunnel
+      Step skipped: tests/features/register_and_services_F-068.feature:80:5
+Feature: Validation before publication, restore and offline verification
+  Scenario: A version is published only after a full validation
+   ?  Given a packaged version of an object
+      Step skipped: tests/features/restore_and_verify_F-071.feature:14:5
+  Scenario: A version that fails validation is never published
+   ?  Given a packaged version whose content does not match its inventory
+      Step skipped: tests/features/restore_and_verify_F-071.feature:22:5
+  Scenario Outline: Restore returns what was deposited under its original names
+   ?  Given a collection with two deposits made on different days
+      Step skipped: tests/features/restore_and_verify_F-071.feature:30:5
+  Scenario Outline: Restore returns what was deposited under its original names
+   ?  Given a collection with two deposits made on different days
+      Step skipped: tests/features/restore_and_verify_F-071.feature:30:5
+  Scenario Outline: Restore returns what was deposited under its original names
+   ?  Given a collection with two deposits made on different days
+      Step skipped: tests/features/restore_and_verify_F-071.feature:30:5
+  Scenario: Restore as of a date returns the versions of that date
+   ?  Given a file deposited on day 1 and deposited again with different bytes on day 3
+      Step skipped: tests/features/restore_and_verify_F-071.feature:45:5
+  Scenario: Restore as of a date before the first deposit returns nothing
+   ?  Given a collection whose first deposit was made on day 1
+      Step skipped: tests/features/restore_and_verify_F-071.feature:52:5
+  Scenario: Restore changes nothing in the library
+   ?  When I restore the whole collection
+      Step skipped: tests/features/restore_and_verify_F-071.feature:59:5
+  Scenario: A copy is verified on a machine with only public keys
+   ?  Given a plain copy of a library on a machine with no network, no database and no configuration
+      Step skipped: tests/features/restore_and_verify_F-071.feature:65:5
+  Scenario: A changed byte in a copy is found
+   ?  Given a plain copy of a library in which one content byte was changed
+      Step skipped: tests/features/restore_and_verify_F-071.feature:72:5
+Feature: Open and restricted collections
+  Scenario: Everything beneath a collection inherits its class
+   ?  Given a restricted collection
+      Step skipped: tests/features/restricted_collections_F-072.feature:13:5
+  Scenario: A descendant cannot state another class
+   ?  Given a restricted collection
+      Step skipped: tests/features/restricted_collections_F-072.feature:20:5
+  Scenario: Files sealed to an allowed recipient type are accepted
+   ?  Given a restricted collection whose register entry allows post-quantum age recipients
+      Step skipped: tests/features/restricted_collections_F-072.feature:27:5
+  Scenario Outline: Anything unsealed is refused for a restricted collection
+   ?  Given a restricted collection whose register entry allows post-quantum age recipients
+      Step skipped: tests/features/restricted_collections_F-072.feature:35:5
+  Scenario Outline: Anything unsealed is refused for a restricted collection
+   ?  Given a restricted collection whose register entry allows post-quantum age recipients
+      Step skipped: tests/features/restricted_collections_F-072.feature:35:5
+  Scenario Outline: Anything unsealed is refused for a restricted collection
+   ?  Given a restricted collection whose register entry allows post-quantum age recipients
+      Step skipped: tests/features/restricted_collections_F-072.feature:35:5
+  Scenario Outline: No command takes a decryption key
+   ?  When I give an archive command a decryption key as an argument
+      Step skipped: tests/features/restricted_collections_F-072.feature:48:5
+  Scenario Outline: No command takes a decryption key
+   ?  When I give an archive command a decryption key as a file
+      Step skipped: tests/features/restricted_collections_F-072.feature:48:5
+  Scenario Outline: No command takes a decryption key
+   ?  When I give an archive command a decryption key as an environment variable
+      Step skipped: tests/features/restricted_collections_F-072.feature:48:5
+Feature: The signature suite fsq-arch-2026a
+  Scenario: Every signature carries its suite identifier
+   ?  When the node signs a receipt
+      Step skipped: tests/features/signature_suite_F-070.feature:13:5
+  Scenario: Adding a suite changes no stored byte and keeps old signatures verifiable
+   ?  Given a library with receipts signed under "fsq-arch-2026a"
+      Step skipped: tests/features/signature_suite_F-070.feature:20:5
+  Scenario: An unknown suite identifier fails verification
+   ?  Given a receipt whose suite identifier is "fsq-arch-1999x"
+      Step skipped: tests/features/signature_suite_F-070.feature:28:5
+  Scenario: A hybrid signature verifies when both parts are valid over one digest
+   ?  Given a receipt signed with ML-DSA-65 and Ed25519 over the same SHA-512 digest
+      Step skipped: tests/features/signature_suite_F-070.feature:35:5
+  Scenario Outline: Neither part of a hybrid signature is accepted alone
+   ?  Given a receipt whose post-quantum signature is missing
+      Step skipped: tests/features/signature_suite_F-070.feature:42:5
+  Scenario Outline: Neither part of a hybrid signature is accepted alone
+   ?  Given a receipt whose classical signature is missing
+      Step skipped: tests/features/signature_suite_F-070.feature:42:5
+  Scenario Outline: Neither part of a hybrid signature is accepted alone
+   ?  Given a receipt whose post-quantum signature is invalid
+      Step skipped: tests/features/signature_suite_F-070.feature:42:5
+  Scenario Outline: Neither part of a hybrid signature is accepted alone
+   ?  Given a receipt whose classical signature is invalid
+      Step skipped: tests/features/signature_suite_F-070.feature:42:5
+  Scenario Outline: Neither part of a hybrid signature is accepted alone
+   ?  Given a receipt whose classical signature is made over a different digest
+      Step skipped: tests/features/signature_suite_F-070.feature:42:5
+  Scenario Outline: Neither part of a hybrid signature is accepted alone
+   ?  Given a receipt whose post-quantum signature is made by another identity
+      Step skipped: tests/features/signature_suite_F-070.feature:42:5
+[Summary]
+11 features
+155 scenarios (16 passed, 139 skipped)
+183 steps (44 passed, 139 skipped)
+archive features: 44 steps passed, 139 skipped (not built yet)
+     Running tests/unit/commands.rs (/root/.cargo-target-shared/debug/deps/unit_commands-fa9b028a8bb69799)
+
+running 7 tests
+test an_unknown_archive_command_is_an_error_that_repeats_no_input ... ok
+test the_group_is_archive_with_deposit_and_sync ... ok
+test a_command_that_is_not_built_fails_and_says_so ... ok
+test no_arguments_and_help_print_usage_and_succeed ... ok
+test the_group_name_is_not_a_command ... ok
+test usage_makes_no_claim_the_vision_forbids ... ok
+test usage_names_both_forms_of_each_command ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/unit/isolation.rs (/root/.cargo-target-shared/debug/deps/unit_isolation-abf4aaf0faa24f4e)
+
+running 7 tests
+test a_dependent_other_than_the_cli_is_reported ... ok
+test a_forbidden_dependency_is_reported ... ok
+test dev_dependencies_are_not_library_dependencies ... ok
+test a_listening_socket_is_reported ... ok
+test the_crate_refuses_a_wasm_build ... ok
+test the_manifest_keeps_the_dependency_rules ... ok
+test the_source_opens_no_socket ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/unit/modules.rs (/root/.cargo-target-shared/debug/deps/unit_modules-871c3990149a2011)
+
+running 5 tests
+test every_module_file_starts_with_module_documentation ... ok
+test every_module_is_public_and_reachable ... ok
+test the_crate_declares_no_module_beyond_the_eight ... ok
+test missing_documentation_and_unsafe_code_are_compile_errors ... ok
+test the_crate_names_its_eight_modules ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/unit/traceability.rs (/root/.cargo-target-shared/debug/deps/unit_traceability-8088140ae052160a)
+
+running 4 tests
+test every_feature_file_names_its_requirements ... ok
+test an_untagged_scenario_and_an_unknown_tag_are_found ... ok
+test every_scenario_is_tagged_with_a_row_of_the_srs ... ok
+test every_row_has_a_scenario_or_is_listed_as_later ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests filesquid_archive
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+[exit 0]
 ```
 
 ## Not run, and not claimed

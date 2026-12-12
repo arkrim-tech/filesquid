@@ -1,10 +1,21 @@
 //! Feature files and the crate SRS stay in step: every scenario is tagged
-//! with at least one `AR-S-` row, and every tag names a row of
-//! `resources/srs.md`.
+//! with at least one `AR-S-` row, every tag names a row of `resources/srs.md`,
+//! and every row either has a scenario or is listed in [`LATER`] with the
+//! reason. Adding a row therefore forces a scenario or an explicit entry.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
+
+/// Rows with no scenario yet: the `fsquid deposit` client, holdings lists and
+/// their sealing, replication, audit and repair, node rebuild and exit,
+/// recovery custodians, removal, and sync. Their feature files are written by
+/// the tasks that build the archive network and the `sync` specification.
+const LATER: &[&str] = &[
+    "AR-S-035", "AR-S-039", "AR-S-040", "AR-S-041", "AR-S-042", "AR-S-043", "AR-S-045", "AR-S-046",
+    "AR-S-047", "AR-S-049", "AR-S-051", "AR-S-054", "AR-S-055", "AR-S-056", "AR-S-057", "AR-S-058",
+    "AR-S-059", "AR-S-060", "AR-S-061",
+];
 
 /// Most feature files read (AGENTS.md section 22).
 const MAX_FEATURE_FILES: usize = 256;
@@ -88,9 +99,29 @@ fn every_scenario_is_tagged_with_a_row_of_the_srs() {
 }
 
 #[test]
+fn every_row_has_a_scenario_or_is_listed_as_later() {
+    let mut tagged = BTreeSet::new();
+    for (_, text) in feature_files() {
+        tagged.extend(tags_and_untagged(&text).0);
+    }
+    let later: BTreeSet<String> = LATER.iter().map(|id| id.to_string()).collect();
+    let both: Vec<&String> = tagged.intersection(&later).collect();
+    assert!(
+        both.is_empty(),
+        "listed as later but has a scenario: {both:?}"
+    );
+    let covered: BTreeSet<String> = tagged.union(&later).cloned().collect();
+    assert_eq!(
+        covered,
+        srs_rows(),
+        "rows without a scenario and not in LATER"
+    );
+}
+
+#[test]
 fn every_feature_file_names_its_requirements() {
     let files = feature_files();
-    assert!(!files.is_empty());
+    assert!(files.len() >= 11, "{}", files.len());
     for (name, text) in files {
         let parent = ["F-068", "F-069", "F-070", "F-071", "F-072", "F-073"]
             .iter()

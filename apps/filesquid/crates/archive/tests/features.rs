@@ -28,7 +28,7 @@ use scan::{
 };
 
 /// Steps that pass today. A lower count means a bound step no longer matches.
-const BOUND_STEPS: usize = 41;
+const BOUND_STEPS: usize = 44;
 
 /// Most workspace crates the manifest step reads (AGENTS.md section 22).
 const MAX_CRATES: usize = 64;
