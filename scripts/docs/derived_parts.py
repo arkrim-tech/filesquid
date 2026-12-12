@@ -153,6 +153,29 @@ def restore_plan(work: str, base: str) -> str:
     return "\n".join(lines)
 
 
+def task_blocks(plan: str) -> list:
+    """Split the plan into `## ` heading lines and task blocks.
+
+    Args:
+        plan: The full implementation plan Markdown.
+
+    Returns:
+        A list of line lists in plan order. A heading is a block of one line. A
+        task block starts at its `- [ ] **Task` row and holds every line up to
+        the next task row or heading, so a task's Status and Estimated Time
+        are read together whatever their order.
+    """
+    blocks = []
+    for line in plan.split("\n"):
+        if line.startswith("## "):
+            blocks.append([line])
+        elif TASK_ROW.match(line):
+            blocks.append([line])
+        elif blocks and not blocks[-1][0].startswith("## "):
+            blocks[-1].append(line)
+    return blocks
+
+
 def phase_hours(plan: str) -> dict:
     """Sum the estimated hours of each phase's global tasks.
 
@@ -169,18 +192,15 @@ def phase_hours(plan: str) -> dict:
     """
     hours = {}
     phase = None
-    superseded = False
-    for line in plan.split("\n"):
-        heading = PHASE_HEADING.match(line)
-        if line.startswith("## "):
+    for block in task_blocks(plan):
+        heading = PHASE_HEADING.match(block[0])
+        if block[0].startswith("## "):
             phase = heading.group(1) if heading else None
             if phase:
                 hours.setdefault(phase, None)
-        elif TASK_ROW.match(line):
-            superseded = False
-        elif line.startswith(STATUS_SUPERSEDED):
-            superseded = True
-        estimate = ESTIMATE.match(line)
+            continue
+        estimate = next((ESTIMATE.match(line) for line in block if ESTIMATE.match(line)), None)
+        superseded = any(line.startswith(STATUS_SUPERSEDED) for line in block)
         if estimate and phase and not superseded:
             hours[phase] = (hours[phase] or 0) + int(estimate.group(1))
     return hours

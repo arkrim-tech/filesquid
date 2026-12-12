@@ -119,13 +119,13 @@ npm test                                                # unit and UI tests (Vit
 npm run report                                          # writes the test report to tests/allure-report/
 ```
 
-**Progress block, bar and hour totals.** The MVP progress block and its bar, the count under `## MVP` in the checklist, and the phase hours table and `Total Estimated Time` bullet of the implementation plan are derived from the task rows. A task branch leaves them alone, and the hook fails when it changes one ([task-workflow.md](./.agents/rules/task-workflow.md#derived-progress-parts)). They are redrawn on a branch named `docs/progress-<date>`, in a pull request of its own:
+**Progress block, bar and hour totals.** The MVP progress block and its bar, the count under `## MVP` in the checklist, and the phase hours table of the implementation plan are derived from the task rows. The `Total Estimated Time` bullet under that table is protected the same way but is written by hand. A task branch leaves these alone, and the hook fails when it changes one ([task-workflow.md](./.agents/rules/task-workflow.md#derived-progress-parts)). The block, bar, count and phase table are redrawn on a regeneration branch, in a pull request of its own. A regeneration branch is any branch named `docs/progress-` followed by any non-empty suffix, by convention the date (`docs/progress-2026-12-12`):
 
 ```sh
 python3 scripts/docs/check_derived_parts.py             # the hook's check: untouched on a task branch, in step with the rows on docs/progress-<date>
 python3 scripts/docs/check_derived_parts.py --restore   # a task branch that changed them: put main's derived parts back, keep the rows
 python3 scripts/docs/update_mvp_progress.py             # docs/progress-<date> only: redraw the block, the bar, the count and the phase table (asks GitHub for the open pull requests through gh)
-python3 scripts/docs/update_mvp_progress.py --offline   # the same without asking GitHub; the recorded pull requests are kept
+python3 scripts/docs/update_mvp_progress.py --offline   # the same without asking GitHub; the recorded pull requests and timestamp are kept, and it is refused when the block records no timestamp
 python3 scripts/docs/update_mvp_progress.py --check     # fail if any of them is behind the rows
 ```
 

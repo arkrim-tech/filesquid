@@ -10,7 +10,8 @@ Purpose:
     fails when a derived part differs, so two open pull requests no longer
     conflict on lines that neither of them owns.
 
-    A regeneration branch, named `docs/progress-<anything>`, is the one place
+    A regeneration branch, named `docs/progress-` plus any non-empty suffix
+    (by convention the date, `docs/progress-2026-12-12`), is the one place
     that redraws them. On it this check runs
     `update_mvp_progress.py --check` instead: every derived part must match
     the rows.
@@ -83,10 +84,32 @@ def read_base_commit():
     return out.strip(), None
 
 
-def read_base_file(base: str, path: str) -> str:
-    """Return a file's text at the base commit, or "" when it did not exist there."""
-    out, _cause = run_git("show", f"{base}:{path}")
-    return out if out is not None else ""
+class GitFailure(Exception):
+    """A git command that the check needs did not answer."""
+
+
+def read_base_file(base: str, path: str):
+    """Return a file's text at the base commit, or None when it did not exist there.
+
+    Args:
+        base: The base commit.
+        path: Repository-relative path.
+
+    Returns:
+        The text, or None when the base commit's tree has no such file.
+
+    Raises:
+        GitFailure: git could not list the base tree or show the file.
+    """
+    listed, cause = run_git("ls-tree", "--name-only", base, "--", path)
+    if listed is None:
+        raise GitFailure(cause)
+    if not listed.strip():
+        return None
+    out, cause = run_git("show", f"{base}:{path}")
+    if out is None:
+        raise GitFailure(cause)
+    return out
 
 
 def read_work_file(path: str) -> str:
@@ -101,10 +124,21 @@ def write_work_file(path: str, text: str):
 
 
 def find_edited_parts(base: str) -> list:
-    """Return the name of every derived part the working tree changed since `base`."""
-    edited = derived_parts.changed_checklist_parts(read_base_file(base, CHECKLIST), read_work_file(CHECKLIST))
-    edited += derived_parts.changed_plan_parts(read_base_file(base, PLAN), read_work_file(PLAN))
-    if read_base_file(base, SVG) != read_work_file(SVG):
+    """Return the name of every derived part the working tree changed since `base`.
+
+    A file the base commit does not have has no derived part to protect and is
+    skipped, so the check never reports something `--restore` cannot put back.
+
+    Raises:
+        GitFailure: git could not read the base commit.
+    """
+    edited = []
+    base_checklist, base_plan, base_svg = (read_base_file(base, path) for path in (CHECKLIST, PLAN, SVG))
+    if base_checklist is not None:
+        edited += derived_parts.changed_checklist_parts(base_checklist, read_work_file(CHECKLIST))
+    if base_plan is not None:
+        edited += derived_parts.changed_plan_parts(base_plan, read_work_file(PLAN))
+    if base_svg is not None and base_svg != read_work_file(SVG):
         edited.append(f"the progress bar {SVG}")
     return edited
 
@@ -116,13 +150,20 @@ def restore_derived_parts(base: str) -> list:
         base: The commit the branch shares with `origin/main`.
 
     Returns:
-        The paths that were rewritten.
+        The paths that were rewritten. A file the base commit does not have is
+        left as it is.
+
+    Raises:
+        GitFailure: git could not read the base commit; nothing is written.
     """
-    wanted = {
-        CHECKLIST: derived_parts.restore_checklist(read_work_file(CHECKLIST), read_base_file(base, CHECKLIST)),
-        PLAN: derived_parts.restore_plan(read_work_file(PLAN), read_base_file(base, PLAN)),
-        SVG: read_base_file(base, SVG) or read_work_file(SVG),
-    }
+    base_checklist, base_plan, base_svg = (read_base_file(base, path) for path in (CHECKLIST, PLAN, SVG))
+    wanted = {}
+    if base_checklist is not None:
+        wanted[CHECKLIST] = derived_parts.restore_checklist(read_work_file(CHECKLIST), base_checklist)
+    if base_plan is not None:
+        wanted[PLAN] = derived_parts.restore_plan(read_work_file(PLAN), base_plan)
+    if base_svg is not None:
+        wanted[SVG] = base_svg
     written = [path for path, text in wanted.items() if text != read_work_file(path)]
     for path in written:
         write_work_file(path, wanted[path])
@@ -161,11 +202,15 @@ def main(argv: list) -> int:
     if base is None:
         print(cause)
         return 1
-    if restoring:
-        for path in restore_derived_parts(base):
-            print(f"Restored the derived parts of {path}")
-        return 0
-    return report_edited_parts(branch, find_edited_parts(base))
+    try:
+        if restoring:
+            for path in restore_derived_parts(base):
+                print(f"Restored the derived parts of {path}")
+            return 0
+        return report_edited_parts(branch, find_edited_parts(base))
+    except GitFailure as failure:
+        print(f"cannot read the base commit {base}: {failure}")
+        return 1
 
 
 if __name__ == "__main__":

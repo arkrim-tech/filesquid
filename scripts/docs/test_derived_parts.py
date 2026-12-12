@@ -112,6 +112,13 @@ class PhaseHoursTests(unittest.TestCase):
         changed = PLAN.replace("**Estimated Time:** 10 hours", "**Estimated Time:** 14 hours")
         self.assertIn("| Phase N1: Network | not estimated |", parts.render_phase_table(changed))
 
+    def test_a_superseded_status_after_the_estimate_still_leaves_the_task_out(self):
+        reordered = PLAN.replace(
+            "  - **Status:** **Superseded** by Task 0.2.\n  - **Estimated Time:** 99 hours",
+            "  - **Estimated Time:** 99 hours\n  - **Status:** **Superseded** by Task 0.2.",
+        )
+        self.assertEqual(parts.phase_hours(reordered), {"Phase F0": 40, "Phase N1": None})
+
     def test_a_plan_without_the_table_is_returned_unchanged(self):
         self.assertEqual(parts.render_phase_table("# Plan\n\nNo table.\n"), "# Plan\n\nNo table.\n")
 
@@ -189,7 +196,8 @@ class CheckScriptTests(unittest.TestCase):
     def setUp(self):
         self.repo = pathlib.Path(tempfile.mkdtemp(prefix="derived-parts-"))
         self.addCleanup(shutil.rmtree, self.repo, True)
-        self.env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+        self.env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         self.write(PLAN_PATH, PLAN)
         self.write(CHECKLIST, CHECKLIST_TEXT)
         self.write("apps/filesquid/crates/core/resources/plan.md", MODULE_PLAN)
@@ -276,6 +284,8 @@ class CheckScriptTests(unittest.TestCase):
         self.git("checkout", "-q", "feat/co-0.3-row")
         self.git("merge", "-q", "--no-edit", "main")
         self.script("check_derived_parts.py", expect=0)
+        self.assertIn("- [x] [CO-0.1]", self.read(CHECKLIST))
+        self.assertIn("- [x] [CO-0.3]", self.read(CHECKLIST))
 
     def test_regeneration_branch_fails_while_the_parts_are_stale(self):
         self.git("checkout", "-q", "-b", "docs/progress-2026-12-12")
@@ -290,6 +300,23 @@ class CheckScriptTests(unittest.TestCase):
         self.regenerate()
         self.script("check_derived_parts.py", expect=0)
         self.assertIn("| Phase F0: Foundation | 44 |", self.read(PLAN_PATH))
+
+    def test_a_bar_the_base_does_not_have_is_not_reported(self):
+        self.git("rm", "-q", SVG)
+        self.git("commit", "-q", "-m", "base without the bar")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "-b", "feat/co-0.1-row")
+        self.write(SVG, "<svg/>\n")
+        self.script("check_derived_parts.py", expect=0)
+        self.script("check_derived_parts.py", "--restore", expect=0)
+        self.assertEqual(self.read(SVG), "<svg/>\n")
+
+    def test_offline_write_is_refused_without_a_recorded_timestamp(self):
+        self.write(CHECKLIST, self.read(CHECKLIST).replace("<!-- generated-at: 2026-01-01T00:00:00Z -->\n", ""))
+        before = self.read(CHECKLIST)
+        done = self.script("update_mvp_progress.py", "--offline", expect=1)
+        self.assertIn("without --offline", done.stdout)
+        self.assertEqual(self.read(CHECKLIST), before)
 
     def test_missing_origin_main_fails_with_the_fix(self):
         self.git("checkout", "-q", "-b", "feat/co-0.1-row")

@@ -502,19 +502,32 @@ def expected_outputs(checklist: str, checking: bool):
     return (replace_block(checklist, block), render_svg(tasks, percent_done(tasks))), []
 
 
+def recorded_stamp(checklist: str):
+    """Return the timestamp recorded in the checklist's progress block, or None when it has none."""
+    block = checklist[checklist.index(START):] if START in checklist else ""
+    return mvp_queue.parse_recorded(block)[1]
+
+
 def main(argv: list) -> int:
     """Compute MVP progress and write or check the checklist block, the SVG and the phase table.
 
     Args:
         argv: Command-line arguments; `--check` compares instead of writing, and
             `--offline` writes without asking GitHub for the open pull requests
-            (the recorded ones and the recorded timestamp are kept).
+            (the recorded ones and the recorded timestamp are kept; it is refused
+            when the block records no valid timestamp).
 
     Returns:
         The process exit code.
     """
     checking = "--check" in argv
-    outputs, problems = expected_outputs(CHECKLIST.read_text(encoding="utf-8"), checking or "--offline" in argv)
+    offline = "--offline" in argv
+    checklist = CHECKLIST.read_text(encoding="utf-8")
+    if offline and not checking and recorded_stamp(checklist) is None:
+        print("--offline keeps the recorded pull requests and timestamp, and the progress block records no valid "
+              "timestamp. Run python3 scripts/docs/update_mvp_progress.py without --offline once.")
+        return 1
+    outputs, problems = expected_outputs(checklist, checking or offline)
     if problems:
         print("\n".join(problems))
         return 1

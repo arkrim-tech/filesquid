@@ -20,13 +20,13 @@ Almost every pull request went `dirty` on GitHub as soon as another merged. Each
 
 Not derived, and still edited in the task branch: task rows, ticks, each row's **Estimated Time**, the `(N of M done)` counts of the sections after `## MVP`, and the ordinal numbers of the checklist's global rows. The last two are hand-kept and can still collide when two branches add a global task; see "Left open".
 
-The phase table can be computed because every cell on `main` already equals the sum of its phase's task estimates with superseded tasks left out. `update_mvp_progress.py --check` passed on `main` with the new computation and no change to the table.
+The phase table can be computed because every cell on `main` already equals the sum of its phase's task estimates with superseded tasks left out. With the table computation added and before the block's wording was changed, `update_mvp_progress.py --check` passed on the checklist and plan of `main` (`f78a82a`) with no change to the table. After the wording change the same command reports the checklist stale, as the run under "Test output" shows; that is expected until the first regeneration, and `derived_parts.render_phase_table` still returns the plan of `main` (`9421f87`) unchanged.
 
 ## What changed
 
 - `scripts/docs/derived_parts.py` (new): pure functions that name, compare, restore and compute the derived parts.
-- `scripts/docs/check_derived_parts.py` (new): the check. On a task branch it compares the working tree with the commit shared with `origin/main` and fails when a derived part differs. On a branch named `docs/progress-<anything>` it runs `update_mvp_progress.py --check` instead. `--restore` puts the base's derived parts back and keeps the rows.
-- `scripts/docs/update_mvp_progress.py`: also writes and checks the phase hours table; `--offline` writes without asking GitHub; the block's own explanatory sentence now describes the new procedure (it appears at the first regeneration).
+- `scripts/docs/check_derived_parts.py` (new): the check. On a task branch it compares the working tree with the commit shared with `origin/main` and fails when a derived part differs. On a regeneration branch, which is any branch named `docs/progress-` followed by a non-empty suffix (by convention the date), it runs `update_mvp_progress.py --check` instead. `--restore` puts the base's derived parts back and keeps the rows.
+- `scripts/docs/update_mvp_progress.py`: also writes and checks the phase hours table; `--offline` writes without asking GitHub and is refused when the block records no timestamp; the block's own explanatory sentence now describes the new procedure (it appears at the first regeneration).
 - `scripts/verify_docs.sh`: the step "MVP progress bar" became "Derived progress parts" and runs the new check.
 - `.gitattributes`: the two `merge=mvp-progress` lines are removed. A driver that redraws the block during a merge would make every task branch fail the new check after merging `main`. With ordinary text merge a task branch, which no longer changes the block, takes `main`'s copy.
 - `scripts/docs/merge_mvp_progress.py` and its tests are kept, unrouted, with a status note; the tests carry their own routing fixture. `scripts/setup-dev-environment.sh` still registers the driver in the clone's git config, which now has no effect. Removing the script, its tests and that registration is a follow-up, not done here to keep this change small.
@@ -55,7 +55,7 @@ A branch that already redrew the block (#213 on 2026-12-12) fails the new check 
 
 ## Test output
 
-Tests were written first and failed on the missing modules; then:
+Tests were written first and failed on the missing modules; then (27 tests after the first review round):
 
 ```
 $ python3 -m unittest discover -s scripts/docs -p 'test_derived_parts.py' -v
@@ -69,15 +69,18 @@ test_an_edited_phase_table_is_reported (test_derived_parts.ChangedPartsTests.tes
 test_an_edited_progress_block_is_reported (test_derived_parts.ChangedPartsTests.test_an_edited_progress_block_is_reported) ... ok
 test_an_edited_total_is_reported (test_derived_parts.ChangedPartsTests.test_an_edited_total_is_reported) ... ok
 test_ticking_a_row_changes_no_derived_part (test_derived_parts.ChangedPartsTests.test_ticking_a_row_changes_no_derived_part) ... ok
+test_a_bar_the_base_does_not_have_is_not_reported (test_derived_parts.CheckScriptTests.test_a_bar_the_base_does_not_have_is_not_reported) ... ok
 test_feature_branch_passes_after_merging_a_regenerated_main (test_derived_parts.CheckScriptTests.test_feature_branch_passes_after_merging_a_regenerated_main) ... ok
 test_feature_branch_that_only_ticks_a_row_passes (test_derived_parts.CheckScriptTests.test_feature_branch_that_only_ticks_a_row_passes) ... ok
 test_feature_branch_that_regenerates_fails_and_names_the_parts (test_derived_parts.CheckScriptTests.test_feature_branch_that_regenerates_fails_and_names_the_parts) ... ok
 test_missing_origin_main_fails_with_the_fix (test_derived_parts.CheckScriptTests.test_missing_origin_main_fails_with_the_fix) ... ok
+test_offline_write_is_refused_without_a_recorded_timestamp (test_derived_parts.CheckScriptTests.test_offline_write_is_refused_without_a_recorded_timestamp) ... ok
 test_regeneration_branch_fails_while_the_parts_are_stale (test_derived_parts.CheckScriptTests.test_regeneration_branch_fails_while_the_parts_are_stale) ... ok
 test_regeneration_branch_passes_once_regenerated (test_derived_parts.CheckScriptTests.test_regeneration_branch_passes_once_regenerated) ... ok
 test_restore_makes_a_regenerated_feature_branch_pass_and_keeps_its_tick (test_derived_parts.CheckScriptTests.test_restore_makes_a_regenerated_feature_branch_pass_and_keeps_its_tick) ... ok
 test_a_phase_with_no_numeric_estimate_keeps_its_cell (test_derived_parts.PhaseHoursTests.test_a_phase_with_no_numeric_estimate_keeps_its_cell) ... ok
 test_a_plan_without_the_table_is_returned_unchanged (test_derived_parts.PhaseHoursTests.test_a_plan_without_the_table_is_returned_unchanged) ... ok
+test_a_superseded_status_after_the_estimate_still_leaves_the_task_out (test_derived_parts.PhaseHoursTests.test_a_superseded_status_after_the_estimate_still_leaves_the_task_out) ... ok
 test_sums_estimates_per_phase_and_leaves_out_superseded_tasks (test_derived_parts.PhaseHoursTests.test_sums_estimates_per_phase_and_leaves_out_superseded_tasks) ... ok
 test_table_cell_follows_a_changed_estimate (test_derived_parts.PhaseHoursTests.test_table_cell_follows_a_changed_estimate) ... ok
 test_table_is_unchanged_when_it_already_matches (test_derived_parts.PhaseHoursTests.test_table_is_unchanged_when_it_already_matches) ... ok
@@ -85,7 +88,7 @@ test_restore_checklist_keeps_ticks_and_takes_the_base_block_and_count (test_deri
 test_restore_plan_keeps_estimates_and_takes_the_base_table_and_total (test_derived_parts.RestoreTests.test_restore_plan_keeps_estimates_and_takes_the_base_table_and_total) ... ok
 
 ----------------------------------------------------------------------
-Ran 24 tests in 2.018s
+Ran 27 tests in 2.579s
 
 OK
 
@@ -123,5 +126,20 @@ Restored the derived parts of resources/implementation-plan-checklist.md
 $ python3 scripts/docs/check_derived_parts.py; echo "exit $?"
 exit 0
 ```
+
+## Coverage
+
+Line coverage of the two new modules from `test_derived_parts.py`, measured with Coverage.py 7.18.0 installed outside the repository (it is not a project dependency), with the script runs that the tests start as subprocesses included:
+
+```
+Name                                  Stmts   Miss  Cover   Missing
+-------------------------------------------------------------------
+scripts/docs/check_derived_parts.py     106     11    90%   64-67, 106, 111, 196-197, 211-213
+scripts/docs/derived_parts.py           105      2    98%   47, 54
+-------------------------------------------------------------------
+TOTAL                                   211     13    94%
+```
+
+The lines not reached are error paths (git missing or timing out, a failed `git show`, a detached head that git cannot name) and the two empty-document returns. `update_mvp_progress.py` and the merge driver keep their existing tests (`test_mvp_queue.py`, `test_merge_mvp_progress.py`); the whole `scripts/docs` suite is 81 tests and passes.
 
 The pre-commit summary line (`Test scope:`) for the head commit is in the pull request description.

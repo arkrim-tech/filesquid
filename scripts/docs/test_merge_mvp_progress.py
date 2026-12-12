@@ -4,7 +4,7 @@
 Purpose:
     Each test builds a throwaway git repository under the system temporary
     directory (`TMPDIR` is honoured), with a small synthetic implementation
-    plan, module plans, checklist and the three scripts copied in. Two branches
+    plan, module plans, checklist and the four scripts copied in. Two branches
     tick boxes and regenerate the progress block offline, then they are merged
     with real `git merge` runs. The repository is deleted on every exit path
     (`addCleanup`), and git runs with the global and system configuration
