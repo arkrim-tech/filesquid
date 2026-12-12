@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Git merge driver for the generated MVP progress block and its SVG bar.
 
+Status (2026-12-12):
+    Not routed. `.gitattributes` no longer sends the checklist and the bar to
+    this driver, because a task branch no longer redraws the progress block
+    (`check_derived_parts.py`), so the two files merge as ordinary text. A
+    driver that redrew the block during a merge would now make a task branch
+    fail that check. The script and its tests are kept so that the routing can
+    be restored; the Purpose below describes the earlier workflow.
+
 Purpose:
     Every task pull request ticks checklist boxes and commits a regenerated
     progress block (`resources/implementation-plan-checklist.md`) and bar

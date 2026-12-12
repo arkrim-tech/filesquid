@@ -1,6 +1,6 @@
-# The generated MVP progress block and its bar are merged by
-# scripts/docs/merge_mvp_progress.py once a clone registers the driver (README,
-# "Setup Development Environment"). Without that git config, git falls back to
-# its normal text merge for these files.
-resources/implementation-plan-checklist.md merge=mvp-progress
-resources/assets/mvp-progress.svg merge=mvp-progress
+# The checklist and the progress bar are merged by git's ordinary text merge.
+# Their generated parts are redrawn only on a regeneration branch
+# (docs/progress-<date>), so a task branch never changes them and takes main's
+# copy in a merge (.agents/rules/task-workflow.md, "Derived progress parts").
+# Until 2026-12-12 both files were routed to the merge driver
+# scripts/docs/merge_mvp_progress.py, which redrew the block on every merge.

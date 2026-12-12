@@ -4,7 +4,7 @@
 Purpose:
     Each test builds a throwaway git repository under the system temporary
     directory (`TMPDIR` is honoured), with a small synthetic implementation
-    plan, module plans, checklist and the three scripts copied in. Two branches
+    plan, module plans, checklist and the four scripts copied in. Two branches
     tick boxes and regenerate the progress block offline, then they are merged
     with real `git merge` runs. The repository is deleted on every exit path
     (`addCleanup`), and git runs with the global and system configuration
@@ -27,10 +27,13 @@ sys.path.insert(0, str(HERE))
 import merge_mvp_progress as driver  # noqa: E402
 
 GIT_TIMEOUT_SECONDS = 60
-SCRIPTS = ("update_mvp_progress.py", "mvp_queue.py", "merge_mvp_progress.py")
+SCRIPTS = ("update_mvp_progress.py", "mvp_queue.py", "merge_mvp_progress.py", "derived_parts.py")
 CHECKLIST = "resources/implementation-plan-checklist.md"
 SVG = "resources/assets/mvp-progress.svg"
 DRIVER_COMMAND = "python3 scripts/docs/merge_mvp_progress.py %O %A %B %L %P"
+# The repository no longer routes these files to the driver (since 2026-12-12 a task
+# branch does not redraw the block), so the tests carry the routing themselves.
+ATTRIBUTES = f"{CHECKLIST} merge=mvp-progress\n{SVG} merge=mvp-progress\n"
 
 PLAN = """# Implementation Plan
 
@@ -147,7 +150,7 @@ class Repo:
         self.write("apps/filesquid/ui/resources/plan.md", UI_PLAN)
         self.write(CHECKLIST, CHECKLIST_TEXT)
         self.write(SVG, "")
-        self.write(".gitattributes", (HERE.parents[1] / ".gitattributes").read_text(encoding="utf-8"))
+        self.write(".gitattributes", ATTRIBUTES)
         self.regenerate()
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "base")

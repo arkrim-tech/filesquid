@@ -23,9 +23,18 @@ Purpose:
     hidden tick record (`tick_record`) that the git merge driver
     `merge_mvp_progress.py` uses to merge two bars without the checklist.
 
+    It also recomputes the hours column of the `| Phase | Hours |` table of
+    the implementation plan from the tasks' estimates
+    (`derived_parts.render_phase_table`).
+
+    These are the derived parts. They are redrawn on a regeneration branch
+    (`docs/progress-<date>`) only; a task branch leaves them alone, and
+    `check_derived_parts.py` enforces that.
+
 Usage:
-    python3 scripts/docs/update_mvp_progress.py          # rewrite both files
-    python3 scripts/docs/update_mvp_progress.py --check  # fail if either is stale
+    python3 scripts/docs/update_mvp_progress.py            # rewrite the three files
+    python3 scripts/docs/update_mvp_progress.py --offline  # the same, without asking GitHub
+    python3 scripts/docs/update_mvp_progress.py --check    # fail if any of them is stale
 
 Returns:
     Exit code 0 when the files were written or are current, 1 when `--check`
@@ -41,6 +50,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from xml.sax.saxutils import escape, unescape
 
+import derived_parts
 import mvp_queue
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -294,12 +304,10 @@ def render_summary(tasks: list, queue_md: str, under_way: int) -> str:
         "lists the open tasks being worked on (global tasks with at least one module row ticked, including "
         "those whose module rows are all ticked but whose own box is still open, and tasks with an open "
         "pull request); the count of tasks under way is the number of distinct open tasks listed there. Up next lists the next five new module tasks whose listed "
-        "dependencies are done or in progress. Regenerate with "
-        "`python3 scripts/docs/update_mvp_progress.py` after ticking boxes or opening a pull request; "
-        "the check run by `scripts/verify_docs.sh` does not call GitHub and uses the pull requests recorded "
-        "in the block. In a clone that registers the `mvp-progress` git merge driver (see the README), "
-        "merging two pull requests that both redraw it merges their ticks and redraws it when it can, "
-        "and otherwise leaves a conflict.\n\n"
+        "dependencies are done or in progress. This block is redrawn with "
+        "`python3 scripts/docs/update_mvp_progress.py` on a `docs/progress-<date>` branch only, after task "
+        "pull requests merge, so it can be behind the ticks below; a task branch does not change it "
+        "(`.agents/rules/task-workflow.md`, Derived progress parts).\n\n"
         f"{queue_md}\n"
         f"{END}"
     )
@@ -494,21 +502,37 @@ def expected_outputs(checklist: str, checking: bool):
     return (replace_block(checklist, block), render_svg(tasks, percent_done(tasks))), []
 
 
+def recorded_stamp(checklist: str):
+    """Return the timestamp recorded in the checklist's progress block, or None when it has none."""
+    block = checklist[checklist.index(START):] if START in checklist else ""
+    return mvp_queue.parse_recorded(block)[1]
+
+
 def main(argv: list) -> int:
-    """Compute MVP progress and write or check the checklist block and the SVG.
+    """Compute MVP progress and write or check the checklist block, the SVG and the phase table.
 
     Args:
-        argv: Command-line arguments; `--check` compares instead of writing.
+        argv: Command-line arguments; `--check` compares instead of writing, and
+            `--offline` writes without asking GitHub for the open pull requests
+            (the recorded ones and the recorded timestamp are kept; it is refused
+            when the block records no valid timestamp).
 
     Returns:
         The process exit code.
     """
     checking = "--check" in argv
-    outputs, problems = expected_outputs(CHECKLIST.read_text(encoding="utf-8"), checking)
+    offline = "--offline" in argv
+    checklist = CHECKLIST.read_text(encoding="utf-8")
+    if offline and not checking and recorded_stamp(checklist) is None:
+        print("--offline keeps the recorded pull requests and timestamp, and the progress block records no valid "
+              "timestamp. Run python3 scripts/docs/update_mvp_progress.py without --offline once.")
+        return 1
+    outputs, problems = expected_outputs(checklist, checking or offline)
     if problems:
         print("\n".join(problems))
         return 1
     wanted = dict(zip((CHECKLIST, SVG), outputs))
+    wanted[PLAN] = derived_parts.render_phase_table(PLAN.read_text(encoding="utf-8"))
     stale = [path for path, text in wanted.items() if not path.exists() or path.read_text(encoding="utf-8") != text]
     if checking:
         for path in stale:

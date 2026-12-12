@@ -101,8 +101,6 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   the rules and this block, and keep the role files' process rules too: merge origin/main by
   its own merge commit (never rebase or force-push), no owner email in any request, no model
   or tool names outside the attribution trailer, and stop only processes you started, by PID.
-- If `git config merge.mvp-progress.driver` is empty, register the mvp-progress merge driver
-  once with the two git config commands in the README.
 - Branch prefix feat/, fix/, docs/, refactor/, test/, chore/, build/, perf/ or style/.
   Use exactly the branch the orchestrator names. Rename a tool-generated branch before the
   first commit.
@@ -115,7 +113,11 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   own scripts by hand (an `IS-` task). Scratch files use a unique <task>- prefix. The
   logging verifier rejects a quoted ".log" literal.
 - `bash scripts/pre-commit.sh` passes before every push. Never --no-verify. Quality gates stay on this hook. Do not add a hosted workflow.
-- After ticking checklist boxes, run `python3 scripts/docs/update_mvp_progress.py`.
+- Tick your own checklist boxes and plan rows only. Do not run
+  `python3 scripts/docs/update_mvp_progress.py` in a task branch and do not edit the progress
+  block, its bar, the phase hours table or the Total Estimated Time bullet: the hook fails
+  when a task branch changes them (.agents/rules/task-workflow.md, "Derived progress parts").
+  If it does, run `python3 scripts/docs/check_derived_parts.py --restore`.
 - Conventional Commits. The attribution trailer your own session supplies is the only
   place a model or tool name may appear. No model identifiers in commits, pull request
   text or code.
@@ -183,6 +185,7 @@ Read a lane's hand-back from its session record. The hand-back is the message th
   - The other merge conditions in [pr-review-loop.md](../../.agents/rules/pr-review-loop.md#merge-conditions) also hold.
 - Merge with a merge commit, and pass the expected head SHA when the host supports it.
 - When several PRs are ready together, merge them back to back, then send each remaining open PR's agent one "merge origin/main" notice.
+- After a batch of task PRs that ticked boxes or changed estimates has merged, and at most once per check-in, dispatch one docs worktree worker to open the regeneration pull request: branch `docs/progress-<date>` from the latest `origin/main`, run `python3 scripts/docs/update_mvp_progress.py`, bring the `Total Estimated Time` bullet in line with the phase table, and change nothing else ([task-workflow.md](../../.agents/rules/task-workflow.md#derived-progress-parts)). Keep one such pull request open at a time. It runs the review loop like any other pull request.
 - If a merge commit carries code changes beyond conflict resolution, have the agent push a normal commit on top before you merge.
 - If the host refuses branch deletion, leave the merged task branch and do not retry.
 - **Never self-merge** a PR that changes `.agents/rules/`, `AGENTS.md`, a gate under `scripts/` (`pre-commit.sh`, `changed_scope.sh`, `verify_*.sh`, `lib/`) or `.agents/agents/`, that adds or amends an ADR, or anything the owner said they will approve. Send the owner the link instead.
