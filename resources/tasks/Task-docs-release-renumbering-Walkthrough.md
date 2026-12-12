@@ -19,7 +19,7 @@ Two owner decisions of 2026-12-11 gave "Release 0.2.0" and "Release 0.3.0" two m
 | 1.0.0 | Rest of phase F3R | Task FS-3.5 | 1.0.0 |
 | 1.1.0 (planned) | Content Credentials, with ImageSquid | Task FS-C.3 | 1.1.0 |
 
-The numbers 0.4.0, 0.5.0 and 0.6.0 were given to the owner as an example. They are the orchestrator's proposed numbering under the owner's option A, to be confirmed by the owner at merge.
+The numbers 0.4.0, 0.5.0 and 0.6.0 were given to the owner as an example, and the owner confirmed them on 2026-12-12, verbatim: "confirm 0.4.0, 0.5.0, 0.6.0 numbering".
 
 ## What changed
 
@@ -58,7 +58,6 @@ No script under `scripts/` prints a release number, so no generator or verifier 
 
 ## Left open
 
-- The owner confirms the numbers 0.4.0, 0.5.0 and 0.6.0 at merge.
 - The "Current milestone" section of `.agents/rules/pr-review-loop.md` is the owner's to update.
 - Hours for phases AN1 and AN2 are not estimated.
 
