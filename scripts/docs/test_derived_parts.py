@@ -13,6 +13,8 @@ Purpose:
 Run with `python3 -m unittest discover -s scripts/docs -p 'test_*.py'` from the
 repository root; `scripts/verify_docs.sh` runs them as part of the docs gate.
 """
+import contextlib
+import io
 import os
 import pathlib
 import shutil
@@ -20,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -188,6 +191,54 @@ class BranchModeTests(unittest.TestCase):
     def test_other_branch_names(self):
         for name in ("feat/api-f2.36-aggregates", "docs/progress", "docs/release-notes", "main", "HEAD", "fix/progress-bar"):
             self.assertFalse(check.is_regeneration_branch(name), name)
+
+
+class GitFailureTests(unittest.TestCase):
+    """When git cannot read the base commit, the check and the restore stop and write nothing."""
+
+    def fake_git(self, failing: str):
+        """Return a `run_git` stand-in whose `failing` subcommand fails and whose others answer."""
+        answers = {"rev-parse": "feat/co-0.1-row\n", "merge-base": "abc123\n", "ls-tree": "listed\n", "show": "text\n"}
+
+        def run_git(*args: str):
+            if args[0] == failing:
+                return None, f"git {args[0]} exited 128: simulated failure"
+            return answers[args[0]], None
+
+        return run_git
+
+    def run_main(self, failing: str, *argv: str):
+        """Run `check.main` with git faked; return (exit code, printed text, paths written)."""
+        written = []
+        printed = io.StringIO()
+        with mock.patch.object(check, "run_git", self.fake_git(failing)), \
+                mock.patch.object(check, "write_work_file", lambda path, text: written.append(path)), \
+                contextlib.redirect_stdout(printed):
+            code = check.main(list(argv))
+        return code, printed.getvalue(), written
+
+    def test_check_fails_when_the_base_tree_cannot_be_listed(self):
+        code, printed, _written = self.run_main("ls-tree")
+        self.assertEqual(code, 1)
+        self.assertIn("cannot read the base commit abc123", printed)
+
+    def test_check_fails_when_a_base_file_cannot_be_shown(self):
+        code, printed, _written = self.run_main("show")
+        self.assertEqual(code, 1)
+        self.assertIn("simulated failure", printed)
+
+    def test_restore_fails_and_writes_nothing_when_the_base_tree_cannot_be_listed(self):
+        code, _printed, written = self.run_main("ls-tree", "--restore")
+        self.assertEqual((code, written), (1, []))
+
+    def test_restore_fails_and_writes_nothing_when_a_base_file_cannot_be_shown(self):
+        code, _printed, written = self.run_main("show", "--restore")
+        self.assertEqual((code, written), (1, []))
+
+    def test_check_fails_when_the_branch_cannot_be_named(self):
+        code, printed, _written = self.run_main("rev-parse")
+        self.assertEqual(code, 1)
+        self.assertIn("simulated failure", printed)
 
 
 class CheckScriptTests(unittest.TestCase):

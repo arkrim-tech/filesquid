@@ -20,7 +20,7 @@ Almost every pull request went `dirty` on GitHub as soon as another merged. Each
 
 Not derived, and still edited in the task branch: task rows, ticks, each row's **Estimated Time**, the `(N of M done)` counts of the sections after `## MVP`, and the ordinal numbers of the checklist's global rows. The last two are hand-kept and can still collide when two branches add a global task; see "Left open".
 
-The phase table can be computed because every cell on `main` already equals the sum of its phase's task estimates with superseded tasks left out. With the table computation added and before the block's wording was changed, `update_mvp_progress.py --check` passed on the checklist and plan of `main` (`f78a82a`) with no change to the table. After the wording change the same command reports the checklist stale, as the run under "Test output" shows; that is expected until the first regeneration, and `derived_parts.render_phase_table` still returns the plan of `main` (`9421f87`) unchanged.
+The phase table can be computed because every cell on `main` already equals the sum of its phase's task estimates with superseded tasks left out. With the table computation added and before the block's wording was changed, `update_mvp_progress.py --check` passed on this branch with no change to the table; that run was not kept. What is kept, under "Test output", is the table computation run on the plan of three `main` commits, each of which it leaves unchanged. After the wording change `--check` reports the checklist stale on this branch, as the run under "Test output" shows; that is expected until the first regeneration. No test in the gate compares the repository's own plan with its table, because that test would fail on every task branch that changes an estimate.
 
 ## What changed
 
@@ -55,7 +55,7 @@ A branch that already redrew the block (#213 on 2026-12-12) fails the new check 
 
 ## Test output
 
-Tests were written first and failed on the missing modules; then (27 tests after the first review round):
+Tests were written first and failed on the missing modules. After the second review round `test_derived_parts.py` has 32 tests and the whole `scripts/docs` suite 86:
 
 ```
 $ python3 -m unittest discover -s scripts/docs -p 'test_derived_parts.py' -v
@@ -78,6 +78,11 @@ test_offline_write_is_refused_without_a_recorded_timestamp (test_derived_parts.C
 test_regeneration_branch_fails_while_the_parts_are_stale (test_derived_parts.CheckScriptTests.test_regeneration_branch_fails_while_the_parts_are_stale) ... ok
 test_regeneration_branch_passes_once_regenerated (test_derived_parts.CheckScriptTests.test_regeneration_branch_passes_once_regenerated) ... ok
 test_restore_makes_a_regenerated_feature_branch_pass_and_keeps_its_tick (test_derived_parts.CheckScriptTests.test_restore_makes_a_regenerated_feature_branch_pass_and_keeps_its_tick) ... ok
+test_check_fails_when_a_base_file_cannot_be_shown (test_derived_parts.GitFailureTests.test_check_fails_when_a_base_file_cannot_be_shown) ... ok
+test_check_fails_when_the_base_tree_cannot_be_listed (test_derived_parts.GitFailureTests.test_check_fails_when_the_base_tree_cannot_be_listed) ... ok
+test_check_fails_when_the_branch_cannot_be_named (test_derived_parts.GitFailureTests.test_check_fails_when_the_branch_cannot_be_named) ... ok
+test_restore_fails_and_writes_nothing_when_a_base_file_cannot_be_shown (test_derived_parts.GitFailureTests.test_restore_fails_and_writes_nothing_when_a_base_file_cannot_be_shown) ... ok
+test_restore_fails_and_writes_nothing_when_the_base_tree_cannot_be_listed (test_derived_parts.GitFailureTests.test_restore_fails_and_writes_nothing_when_the_base_tree_cannot_be_listed) ... ok
 test_a_phase_with_no_numeric_estimate_keeps_its_cell (test_derived_parts.PhaseHoursTests.test_a_phase_with_no_numeric_estimate_keeps_its_cell) ... ok
 test_a_plan_without_the_table_is_returned_unchanged (test_derived_parts.PhaseHoursTests.test_a_plan_without_the_table_is_returned_unchanged) ... ok
 test_a_superseded_status_after_the_estimate_still_leaves_the_task_out (test_derived_parts.PhaseHoursTests.test_a_superseded_status_after_the_estimate_still_leaves_the_task_out) ... ok
@@ -88,7 +93,14 @@ test_restore_checklist_keeps_ticks_and_takes_the_base_block_and_count (test_deri
 test_restore_plan_keeps_estimates_and_takes_the_base_table_and_total (test_derived_parts.RestoreTests.test_restore_plan_keeps_estimates_and_takes_the_base_table_and_total) ... ok
 
 ----------------------------------------------------------------------
-Ran 27 tests in 2.579s
+Ran 32 tests in 2.587s
+
+OK
+
+$ python3 -m unittest discover -s scripts/docs -p 'test_*.py'   # the whole scripts/docs suite
+......................................................................................
+----------------------------------------------------------------------
+Ran 86 tests in 7.621s
 
 OK
 
@@ -100,7 +112,16 @@ resources/implementation-plan-checklist.md is stale: run python3 scripts/docs/up
 exit 1
 ```
 
-The regeneration branch and the restore, tried locally on a branch that was not pushed:
+The phase table computation on the plan of three `main` commits (`f78a82a`, where the work started; `9421f87`, the commit this branch starts from; `7e44f23`, `main` when this was run):
+
+```
+$ for rev in f78a82a 9421f87 7e44f23; do git show $rev:resources/implementation-plan.md | python3 -c "import sys; sys.path.insert(0, 'scripts/docs'); import derived_parts as d; plan = sys.stdin.read(); print('$rev', 'phase table unchanged by render_phase_table:', d.render_phase_table(plan) == plan, d.phase_hours(plan))"; done
+f78a82a phase table unchanged by render_phase_table: True {'Phase F0': 266, 'Phase F1': 178, 'Phase F2': 878, 'Phase F3': 87, 'Phase AN1': None, 'Phase AN2': None, 'Phase F4': 272, 'Phase F3R': 381, 'Phase F5': 120, 'Phase C': 221, 'Phase I1': 112, 'Phase I2': 146, 'Phase I3': 46, 'Phase I4': 70, 'Phase I5': 48, 'Phase I6': 82, 'Phase I7': 94, 'Phase A': 184, 'Phase L': 98, 'Phase V': 52}
+9421f87 phase table unchanged by render_phase_table: True {'Phase F0': 266, 'Phase F1': 178, 'Phase F2': 878, 'Phase F3': 91, 'Phase AN1': None, 'Phase AN2': None, 'Phase F4': 272, 'Phase F3R': 381, 'Phase F5': 120, 'Phase C': 221, 'Phase I1': 112, 'Phase I2': 146, 'Phase I3': 46, 'Phase I4': 70, 'Phase I5': 48, 'Phase I6': 82, 'Phase I7': 94, 'Phase A': 184, 'Phase L': 98, 'Phase V': 52}
+7e44f23 phase table unchanged by render_phase_table: True {'Phase F0': 266, 'Phase F1': 178, 'Phase F2': 878, 'Phase F3': 93, 'Phase AN1': None, 'Phase AN2': None, 'Phase F4': 272, 'Phase F3R': 381, 'Phase F5': 120, 'Phase C': 221, 'Phase I1': 112, 'Phase I2': 146, 'Phase I3': 46, 'Phase I4': 70, 'Phase I5': 48, 'Phase I6': 82, 'Phase I7': 94, 'Phase A': 184, 'Phase L': 98, 'Phase V': 52}
+```
+
+The regeneration branch and the restore, tried locally on a branch that was not pushed (run before the first review round):
 
 ```
 $ git checkout -q -b docs/progress-trial   # a local trial of the regeneration branch, not pushed
@@ -134,12 +155,12 @@ Line coverage of the two new modules from `test_derived_parts.py`, measured with
 ```
 Name                                  Stmts   Miss  Cover   Missing
 -------------------------------------------------------------------
-scripts/docs/check_derived_parts.py     106     11    90%   64-67, 106, 111, 196-197, 211-213
+scripts/docs/check_derived_parts.py     106      4    96%   64-67
 scripts/docs/derived_parts.py           105      2    98%   47, 54
 -------------------------------------------------------------------
-TOTAL                                   211     13    94%
+TOTAL                                   211      6    97%
 ```
 
-The lines not reached are error paths (git missing or timing out, a failed `git show`, a detached head that git cannot name) and the two empty-document returns. `update_mvp_progress.py` and the merge driver keep their existing tests (`test_mvp_queue.py`, `test_merge_mvp_progress.py`); the whole `scripts/docs` suite is 81 tests and passes.
+The lines not reached are git being missing or timing out and the two empty-document returns. `update_mvp_progress.py` and the merge driver keep their existing tests (`test_mvp_queue.py`, `test_merge_mvp_progress.py`), which are part of the 86.
 
 The pre-commit summary line (`Test scope:`) for the head commit is in the pull request description.
