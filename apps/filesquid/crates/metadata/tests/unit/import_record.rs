@@ -549,11 +549,23 @@ mod file_record {
     #[test]
     fn a_missing_header_field_or_a_broken_entry_is_refused() {
         let text = record().to_markdown();
-        let no_name = text.replace("original_name:", "orig_name:");
+        let no_name: String = text
+            .lines()
+            .filter(|line| !line.starts_with("original_name:"))
+            .map(|line| format!("{line}\n"))
+            .collect();
         assert!(matches!(
             FileRecord::from_markdown(&no_name),
             Err(RecordError::MissingField("original_name"))
         ));
+        let renamed = text.replace("original_name:", "orig_name:");
+        assert!(
+            matches!(
+                FileRecord::from_markdown(&renamed),
+                Err(RecordError::Malformed(_))
+            ),
+            "a line under a key the format does not have is refused, not skipped"
+        );
         let broken = text.replace("\n  - {", "\n  - {broken");
         assert!(matches!(
             FileRecord::from_markdown(&broken),

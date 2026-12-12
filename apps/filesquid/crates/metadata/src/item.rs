@@ -1,5 +1,5 @@
 //! The state a file or an aggregate keeps in its own record (MD-S-015;
-//! [ADR 042](../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)
+//! [ADR 042](../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)
 //! Decisions 3 and 8): its parent link, its hidden flag, its own deleted
 //! state and its listing order key.
 //!
@@ -31,7 +31,7 @@ use std::cmp::Ordering;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::import::time::is_rfc3339_utc;
+use crate::import::time::{cmp_rfc3339_utc, is_rfc3339_utc};
 
 /// Longest listing order key, in bytes.
 pub const MAX_ORDER_KEY_BYTES: usize = 64;
@@ -65,6 +65,10 @@ pub enum ItemError {
     /// `purge_after` is not an RFC 3339 UTC time.
     #[error("`purge_after` must be an RFC 3339 UTC time")]
     InvalidPurgeAfter,
+    /// `purge_after` is earlier than `deleted_at`: the item could be purged
+    /// before it was deleted.
+    #[error("`purge_after` must not be earlier than `deleted_at`")]
+    PurgeBeforeDeletion,
     /// The order key is not 1 to 64 bytes of `[0-9A-Za-z]`.
     #[error("the order key must be 1 to 64 bytes of digits and ASCII letters")]
     InvalidOrderKey,
@@ -154,7 +158,9 @@ impl ItemState {
     /// # Errors
     ///
     /// [`ItemError::InvalidDeletedAt`] or [`ItemError::InvalidPurgeAfter`]
-    /// for a value that is not an RFC 3339 UTC time; nothing changes.
+    /// for a value that is not an RFC 3339 UTC time;
+    /// [`ItemError::PurgeBeforeDeletion`] when `purge_after` is earlier
+    /// than `deleted_at`. Nothing changes.
     pub fn set_deleted(&mut self, deleted_at: &str, purge_after: &str) -> Result<(), ItemError> {
         let deleted = Deleted {
             deleted_at: deleted_at.to_string(),
@@ -189,7 +195,7 @@ impl ItemState {
     }
 
     /// Check the state's shape: the parent identifier, the two deleted
-    /// times and the order key.
+    /// times and their order, and the order key.
     ///
     /// # Errors
     ///
@@ -308,7 +314,9 @@ fn json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".to_string())
 }
 
-/// Both times of a deleted state are RFC 3339 UTC.
+/// Both times of a deleted state are RFC 3339 UTC, and the purge time is
+/// not earlier than the deletion time (owner decision 2026-12-12); the two
+/// may be equal.
 fn check_deleted(deleted: &Deleted) -> Result<(), ItemError> {
     if !is_rfc3339_utc(&deleted.deleted_at) {
         return Err(ItemError::InvalidDeletedAt);
@@ -316,21 +324,24 @@ fn check_deleted(deleted: &Deleted) -> Result<(), ItemError> {
     if !is_rfc3339_utc(&deleted.purge_after) {
         return Err(ItemError::InvalidPurgeAfter);
     }
+    if cmp_rfc3339_utc(&deleted.purge_after, &deleted.deleted_at) == Ordering::Less {
+        return Err(ItemError::PurgeBeforeDeletion);
+    }
     Ok(())
 }
 
-/// Whether `text` is a canonical UUID v4: `8-4-4-4-12` hexadecimal digits
-/// with version 4 and the RFC 4122 variant.
+/// Whether `text` is a canonical UUID v4: `8-4-4-4-12` lowercase
+/// hexadecimal digits with version 4 and the RFC 4122 variant. An uppercase
+/// digit is refused: the stored string is lowercase
+/// ([ADR 021](../../../../../resources/architecture/021-uuid-v4-identifiers.md)).
 pub fn is_uuid_v4(text: &str) -> bool {
     let bytes = text.as_bytes();
     let shape = bytes.len() == 36
         && bytes.iter().enumerate().all(|(i, b)| match i {
             8 | 13 | 18 | 23 => *b == b'-',
-            _ => b.is_ascii_hexdigit(),
+            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(b),
         });
-    shape
-        && bytes[14] == b'4'
-        && matches!(bytes[19].to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b')
+    shape && bytes[14] == b'4' && matches!(bytes[19], b'8' | b'9' | b'a' | b'b')
 }
 
 /// Whether `key` is a listing order key: 1 to 64 bytes of `[0-9A-Za-z]`.

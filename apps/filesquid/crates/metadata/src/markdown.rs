@@ -138,6 +138,94 @@ pub fn from_markdown(text: &str) -> Record {
     record
 }
 
+/// Check that every top-level line of the front matter `front` of a file
+/// or aggregate record is one the record's format knows, and is given once:
+/// a `key: <value>` line whose key is in `keys`, the opening line of a
+/// namespace map (`dcterms:`, `exif:`, `schema:`, `schemaorg:` or an
+/// extension prefix), or the opening line `list:` of the record's own list.
+/// Any other line would be read without complaint and left out when the
+/// record is written again, so it is refused (owner decision 2026-12-12).
+/// The two spellings of the Schema.org map, `schema:` and `schemaorg:`,
+/// count as one map. Indented and blank lines belong to a map or a list and
+/// are not looked at here. The loop is bounded by the lines of one record.
+///
+/// # Errors
+///
+/// What is wrong with the first line that is refused.
+pub(crate) fn check_top_level_lines(
+    front: &str,
+    keys: &[&str],
+    list: &str,
+) -> Result<(), &'static str> {
+    let mut seen = std::collections::HashSet::new();
+    let top_level = front
+        .lines()
+        .filter(|line| !line.starts_with(' ') && !line.trim().is_empty());
+    for line in top_level {
+        let name = top_level_name(line, keys, list)?;
+        if !seen.insert(name) {
+            return Err("a top-level field or map is given twice");
+        }
+    }
+    Ok(())
+}
+
+/// Check that the map `map` of the front matter `front` gives `term` at
+/// most once. Reading keeps one value per term, the last, so a second line
+/// would replace the first without a trace; for a term the record checks,
+/// such as `dcterms:isPartOf`, the value that is checked would then not be
+/// the only one the text holds. The loop is bounded by the lines of one
+/// record.
+///
+/// # Errors
+///
+/// A message when the term is given twice.
+pub(crate) fn check_term_given_once(
+    front: &str,
+    map: &str,
+    term: &str,
+) -> Result<(), &'static str> {
+    let mut inside = false;
+    let mut found = false;
+    for line in front.lines().filter(|line| !line.trim().is_empty()) {
+        if !line.starts_with(' ') {
+            inside = line.strip_suffix(':') == Some(map);
+            continue;
+        }
+        let key = line.trim().split_once(':').map(|(key, _)| key.trim());
+        if !inside || key != Some(term) {
+            continue;
+        }
+        if found {
+            return Err("a term the record checks is given twice in its map");
+        }
+        found = true;
+    }
+    Ok(())
+}
+
+/// The name of the top-level line `line`: the key of a known header line,
+/// or the opening line of a known map or of the record's list.
+fn top_level_name<'a>(line: &'a str, keys: &[&str], list: &str) -> Result<&'a str, &'static str> {
+    if let Some((key, _)) = line.split_once(": ") {
+        if keys.contains(&key) {
+            return Ok(key);
+        }
+        return Err("an unknown header field");
+    }
+    let name = line
+        .strip_suffix(':')
+        .ok_or("a top-level line is not a field or a map")?;
+    // A map is named with its colon, so the map `schema:` of Schema.org
+    // statements (MD-S-008) is not taken for the header line `schema: <id>`.
+    match map_namespace(name) {
+        Some(MetadataNamespace::SchemaOrg) => Ok("schemaorg:"),
+        Some(_) => Ok(line),
+        None if name == list => Ok(line),
+        None => Err("an unknown top-level map"),
+    }
+}
+
 /// The namespace of the top-level map `key`: a built-in map, or an extension
 /// map for any key that could be a registered prefix. The record is read
 /// without the registry, so a map is kept as it was written; registration

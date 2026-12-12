@@ -304,6 +304,22 @@ Feature: Reusable filesquid-metadata engine
       | 100,001 members                                    | too many members         |
       | a retention period of 3,651 days                   | retention out of range   |
       | an order key with a space                          | invalid order key        |
+      | an identifier in uppercase                         | invalid identifier       |
+      | a member in uppercase                              | invalid member           |
+      | a folder with a retention line                     | retention not allowed    |
+      | a folder with a member list                        | members not allowed      |
+      | a virtual collection without its member list       | missing field            |
+      | a purge time before the deletion time              | purge before deletion    |
+      | a header field the format does not have            | malformed                |
+
+  Scenario: A file record with a header field the format does not have is refused
+    When I read a file record with a header field the format does not have
+    Then the file record should be refused as malformed
+
+  Scenario: An aggregate record is kept only in the object its identifier names
+    When I commit an aggregate record whose identifier names another object
+    Then the save should be refused as bound to another object
+    And the aggregate object should not exist
 
   Scenario: A virtual collection keeps its members in order
     When I commit a virtual collection that lists three members
@@ -316,7 +332,7 @@ Feature: Reusable filesquid-metadata engine
     Then placed siblings should come first by key and the rest by name then identifier
     And a key chosen between two neighbours should sort between them
 
-  Scenario: A moved head is rebased and a concurrent change of the same field is a conflict
+  Scenario: A moved head is rebased and a concurrent change of the same record is a conflict
     Given a committed folder aggregate
     When another writer commits an unrelated file while I hide the folder
     Then my aggregate edit should be rebased onto the new head

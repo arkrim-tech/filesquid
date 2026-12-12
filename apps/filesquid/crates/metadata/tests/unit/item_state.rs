@@ -38,6 +38,8 @@ fn a_parent_is_a_uuid_v4_or_empty_and_reads_as_is_part_of() {
         "7b0c2f8e-1111-4222-c333-444455556666",
         "urn:uuid:7b0c2f8e-1111-4222-8333-444455556666",
         "7b0c2f8e11114222833344445555666",
+        "7B0C2F8E-1111-4222-8333-444455556666",
+        "7b0c2f8e-1111-4222-B333-444455556666",
     ] {
         assert_eq!(
             item.set_parent_id(Some(bad)),
@@ -195,4 +197,38 @@ fn siblings_are_ordered_by_key_then_name_then_identifier() {
     items.sort_by(compare_siblings);
     let ids: Vec<&str> = items.iter().map(|s| s.identifier).collect();
     assert_eq!(ids, ["3", "4", "5", "9", "1"]);
+}
+
+#[test]
+fn a_purge_time_earlier_than_the_deletion_time_is_refused() {
+    let mut item = ItemState::default();
+    assert_eq!(
+        item.set_deleted("2026-12-11T10:00:00Z", "2026-12-10T10:00:00Z"),
+        Err(ItemError::PurgeBeforeDeletion),
+        "an item cannot be purged before it was deleted"
+    );
+    assert_eq!(item.deleted(), None, "a refused state changes nothing");
+    assert_eq!(
+        item.set_deleted("2026-12-11T10:00:00.5Z", "2026-12-11T10:00:00Z"),
+        Err(ItemError::PurgeBeforeDeletion),
+        "half a second earlier"
+    );
+    assert_eq!(
+        item.set_deleted("2026-12-11T10:00:00.25Z", "2026-12-11T10:00:00.125Z"),
+        Err(ItemError::PurgeBeforeDeletion),
+        "fractions compare as numbers, not by length"
+    );
+    for (deleted_at, purge_after) in [
+        ("2026-12-11T10:00:00Z", "2026-12-11T10:00:00Z"),
+        ("2026-12-11T10:00:00.50Z", "2026-12-11T10:00:00.5Z"),
+        ("2026-12-11T10:00:00Z", "2026-12-11T10:00:00.001Z"),
+        ("2026-12-11T10:00:00.9Z", "2026-12-11T10:00:01Z"),
+        ("2026-12-31T23:59:59Z", "2027-01-01T00:00:00Z"),
+    ] {
+        assert_eq!(
+            item.set_deleted(deleted_at, purge_after),
+            Ok(()),
+            "{deleted_at} then {purge_after}"
+        );
+    }
 }

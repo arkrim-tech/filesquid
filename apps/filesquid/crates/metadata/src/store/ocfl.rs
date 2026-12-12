@@ -373,7 +373,9 @@ where
     /// # Errors
     ///
     /// [`StoreError::Aggregate`] when the record is not a valid
-    /// `filesquid.aggregate.v1` record, otherwise as
+    /// `filesquid.aggregate.v1` record, or names another identifier than
+    /// the one of `file`'s object
+    /// ([`AggregateError::BoundToOtherObject`]); otherwise as
     /// [`read_record`](Self::read_record).
     pub async fn read_aggregate_record(
         &self,
@@ -382,7 +384,9 @@ where
         let Some(text) = self.read_text(file).await? else {
             return Ok(None);
         };
-        Ok(Some(AggregateRecord::from_markdown(&text)?))
+        let record = AggregateRecord::from_markdown(&text)?;
+        check_aggregate_object(file, &record)?;
+        Ok(Some(record))
     }
 
     /// Commit `record`, an aggregate's whole record, at `file`'s record
@@ -392,13 +396,17 @@ where
     /// placement or a change of a virtual collection's members is such a
     /// save. `None` when the record is unchanged. A moved head is rebased;
     /// a concurrent change of the same record is a
-    /// [`StoreError::Conflict`], and nothing is overwritten.
+    /// [`StoreError::Conflict`], and nothing is overwritten. The record's
+    /// identifier must be the one of `file`'s object, `urn:uuid:<identifier>`
+    /// (ADR 042 Decision 1), on the first save as on every later one.
     ///
     /// # Errors
     ///
     /// [`StoreError::Aggregate`] for an invalid record, an outgoing copy
     /// with its title withheld ([`AggregateError::TitleWithheld`]), a
-    /// changed identifier, or a path that holds another kind of record;
+    /// changed identifier, an identifier that is not the object's
+    /// ([`AggregateError::BoundToOtherObject`]), or a path that holds
+    /// another kind of record;
     /// otherwise as [`commit_record_with`](Self::commit_record_with).
     /// Nothing is published on any error.
     pub async fn commit_aggregate_record_with(
@@ -408,7 +416,7 @@ where
         options: &CommitOptions<'_>,
     ) -> Result<Option<CommitReceipt>, StoreError> {
         let base = self.read_aggregate_record(file).await?;
-        let bytes = aggregate_record_bytes(base.as_ref(), record)?;
+        let bytes = aggregate_record_bytes(file, base.as_ref(), record)?;
         self.commit_bytes(file, &bytes, options, true).await
     }
 
@@ -532,13 +540,18 @@ where
     ///
     /// # Errors
     ///
-    /// [`StoreError::InvalidPath`], or [`StoreError::Backend`] for a version
-    /// the object lacks, a record that is not UTF-8 (so a later save never
+    /// [`StoreError::InvalidPath`]; [`StoreError::Aggregate`] with
+    /// [`AggregateError::BoundToOtherObject`] for an aggregate record that
+    /// names another object than `file`'s; or [`StoreError::Backend`] for a
+    /// version the object lacks, a record that is not UTF-8 (so a later save never
     /// overwrites it with a lossy copy) or larger than [`MAX_RECORD_BYTES`],
     /// or a read failure.
     pub async fn read_record(&self, file: &FileRef) -> Result<Record, StoreError> {
-        let text = self.read_text(file).await?;
-        Ok(text.map_or_else(Record::default, |text| from_markdown(&text)))
+        let Some(text) = self.read_text(file).await? else {
+            return Ok(Record::default());
+        };
+        check_object_if_aggregate(file, &text)?;
+        Ok(from_markdown(&text))
     }
 
     /// The text of the record of the pinned version of `file`, or of the
@@ -712,6 +725,7 @@ fn aggregate_statements_bytes(
 ) -> Result<Vec<u8>, StoreError> {
     match AggregateRecord::from_markdown(text) {
         Ok(existing) => {
+            check_aggregate_object(file, &existing)?;
             refuse_title_withheld(&existing)?;
             let edited = existing.with_statements(record.clone());
             edited.validate()?;
@@ -725,10 +739,11 @@ fn aggregate_statements_bytes(
     }
 }
 
-/// The bytes of a save of the whole aggregate record `next` over `base`:
-/// not an outgoing copy with its title withheld, valid, and keeping the
-/// identifier of `base`.
+/// The bytes of a save of the whole aggregate record `next` over `base` in
+/// the object of `file`: not an outgoing copy with its title withheld,
+/// valid, keeping the identifier of `base`, and naming `file`'s object.
 fn aggregate_record_bytes(
+    file: &FileRef,
     base: Option<&AggregateRecord>,
     next: &AggregateRecord,
 ) -> Result<Vec<u8>, StoreError> {
@@ -737,7 +752,29 @@ fn aggregate_record_bytes(
     if let Some(base) = base {
         next.check_extends(base)?;
     }
+    check_aggregate_object(file, next)?;
     Ok(next.to_markdown().into_bytes())
+}
+
+/// [`check_aggregate_object`] for a statements-only read: `text` is checked
+/// when it is a valid aggregate record, and any other text (a file record,
+/// a plain `metadata.md`) is left to its own reader.
+fn check_object_if_aggregate(file: &FileRef, text: &str) -> Result<(), StoreError> {
+    match AggregateRecord::from_markdown(text) {
+        Ok(record) => check_aggregate_object(file, &record),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Refuse an aggregate record whose identifier is not the one of the object
+/// of `file` (ADR 042 Decision 1): saved, it would describe another
+/// aggregate than the object it is in.
+fn check_aggregate_object(file: &FileRef, record: &AggregateRecord) -> Result<(), StoreError> {
+    let bound = record.check_object(file.object_id());
+    if bound.is_err() {
+        tracing::warn!("refused an aggregate record that names another object than its own");
+    }
+    Ok(bound?)
 }
 
 /// Refuse an outgoing copy whose title is withheld by policy (MD-S-015): it

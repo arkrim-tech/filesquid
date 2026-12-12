@@ -297,7 +297,7 @@ fn an_outgoing_copy_with_its_title_withheld_is_not_saved() {
 }
 
 #[test]
-fn a_save_cannot_change_the_identifier_or_replace_another_kind_of_record() {
+fn a_save_cannot_change_the_identifier_and_an_aggregate_is_not_read_as_a_file() {
     let rig = Rig::memory();
     commit(&rig, &folder());
     let other = AggregateRecord::new(PARENT, TYPE_FOLDER, "Letters").unwrap();
@@ -471,4 +471,110 @@ fn a_collection_can_be_saved_where_no_record_was() {
     let collection = AggregateRecord::new(ID, TYPE_COLLECTION, "Harbour").unwrap();
     assert_eq!(commit(&rig, &collection).as_deref(), Some("v1"));
     assert_eq!(read(&rig).kind(), TYPE_COLLECTION);
+}
+
+#[test]
+fn a_save_cannot_replace_another_kind_of_record() {
+    let rig = Rig::memory();
+    let text = file_record().to_markdown();
+    rig.seed(OBJECT, &[(RECORD, text.as_bytes())]);
+    let result = ready(rig.store().commit_aggregate_record_with(
+        &aggregate(),
+        &folder(),
+        &CommitOptions::default(),
+    ));
+    assert!(
+        matches!(
+            result,
+            Err(StoreError::Aggregate(AggregateError::UnsupportedSchema))
+        ),
+        "{:?}",
+        result.err()
+    );
+    assert_eq!(rig.versions(OBJECT), ["v1"], "the file record stands");
+    let stored = rig.snapshot(&format!("{}/", object_root(OBJECT)));
+    let key = format!("{}/v1/content/{RECORD}", object_root(OBJECT));
+    assert_eq!(stored.get(&key).map(Vec::as_slice), Some(text.as_bytes()));
+}
+
+#[test]
+fn a_first_save_binds_the_records_identifier_to_its_object() {
+    let rig = Rig::memory();
+    let other = AggregateRecord::new(PARENT, TYPE_FOLDER, "Letters").unwrap();
+    let result = ready(rig.store().commit_aggregate_record_with(
+        &aggregate(),
+        &other,
+        &CommitOptions::default(),
+    ));
+    assert!(
+        matches!(
+            result,
+            Err(StoreError::Aggregate(AggregateError::BoundToOtherObject))
+        ),
+        "{:?}",
+        result.err()
+    );
+    assert!(!rig.storage_has_object(OBJECT), "nothing was published");
+    assert_eq!(commit(&rig, &folder()).as_deref(), Some("v1"));
+}
+
+#[test]
+fn a_stored_record_that_names_another_object_is_refused_on_read_and_never_extended() {
+    let rig = Rig::memory();
+    let other = AggregateRecord::new(PARENT, TYPE_FOLDER, "Letters").unwrap();
+    rig.seed(OBJECT, &[(RECORD, other.to_markdown().as_bytes())]);
+    let read = ready(rig.store().read_aggregate_record(&aggregate()));
+    assert!(
+        matches!(
+            read,
+            Err(StoreError::Aggregate(AggregateError::BoundToOtherObject))
+        ),
+        "{:?}",
+        read.err()
+    );
+    let load = ready(rig.store().load(&aggregate()));
+    assert!(
+        matches!(
+            load,
+            Err(StoreError::Aggregate(AggregateError::BoundToOtherObject))
+        ),
+        "the statements-only read checks it too: {:?}",
+        load.err()
+    );
+    for record in [&other, &folder()] {
+        let write = ready(rig.store().commit_aggregate_record_with(
+            &aggregate(),
+            record,
+            &CommitOptions::default(),
+        ));
+        assert!(
+            matches!(
+                write,
+                Err(StoreError::Aggregate(AggregateError::BoundToOtherObject))
+            ),
+            "{:?}",
+            write.err()
+        );
+    }
+    assert_eq!(rig.versions(OBJECT), ["v1"]);
+}
+
+#[test]
+fn a_concurrent_change_of_another_field_of_the_same_record_is_a_conflict() {
+    let rig = Rig::memory();
+    commit(&rig, &folder());
+    let mut theirs = folder();
+    theirs.set_title("Postcards").unwrap();
+    let store = racing_store(&rig, RECORD, theirs.to_markdown().into_bytes());
+    let mut ours = folder();
+    ours.item_mut().set_hidden(true);
+    let result =
+        ready(store.commit_aggregate_record_with(&aggregate(), &ours, &CommitOptions::default()));
+    assert!(
+        matches!(result, Err(StoreError::Conflict { .. })),
+        "per record, not per field: {:?}",
+        result.err()
+    );
+    assert_eq!(read(&rig), theirs, "nothing is merged or overwritten");
+    assert_eq!(rig.versions(OBJECT), ["v1", "v2"]);
 }
