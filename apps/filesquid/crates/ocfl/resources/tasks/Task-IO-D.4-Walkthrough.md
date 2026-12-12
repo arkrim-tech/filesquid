@@ -540,9 +540,9 @@ SHA-256: 2269b4d3ded6151b8a62179fa24c47502cf3af7d913ceaeb2997d7698074aeb8  (<tar
 
 The arm64 binary was not run on arm64 hardware. It was run once by hand under user-mode emulation (`qemu-aarch64` 8.2.2 with Ubuntu's arm64 C library): `fsquid --version` printed `fsquid 0.1.0`, and `fsquid ocfl validate --root` on the fixture storage root ended with `12 objects, 0 invalid`, exit code 0. The script does not use the emulator.
 
-The SHA-256 values above are those of the working tree at the time of the run, before the commit; they are not release checksums.
+The SHA-256 values above are those of this branch at the time of the run; they are not release checksums.
 
-REPRODUCIBILITY
+Repeatability was checked once, on this one machine: the feature commit was built by the script from two checkouts at different paths, each with its own Cargo target directory (the second one cold), and both x86-64 binaries had the same SHA-256, `fd886923286393e8d0bcd53bb1ea996db2f483f87eeafbbd8e82385f34d313da`. It was not checked across machines, operating system versions or C compiler versions, and the arm64 binary was built once only.
 
 The script was not run on macOS or Windows.
 
