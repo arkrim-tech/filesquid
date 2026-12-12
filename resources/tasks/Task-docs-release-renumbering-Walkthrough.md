@@ -23,7 +23,7 @@ The numbers 0.4.0, 0.5.0 and 0.6.0 were given to the owner as an example. They a
 
 ## What changed
 
-- **Merges.** `origin/main` was merged into the branch twice, each time by its own merge commit: at `eb851e9`, and at `d3aa253` after pull requests 209, 210 and 211 merged. Both sides' rows, ticks and decisions are kept. `resources/filesquid-orchestrator-status.md` stays deleted, as the branch left it. Phase F2 is 878 hours (786, plus 90 on the branch, plus 2 net on `main`), Task FS-2.10 is 93, the MVP about 1,269, phases F0 to F3 about 1,409 and the total about 3,097.
+- **Merges.** `origin/main` was merged into the branch twice, each time by its own merge commit: `a6de531` merged `main` at `eb851e9`, and `731f528` merged `main` at `d3aa253`, after pull requests 209, 210 and 211 merged. Both sides' rows, ticks and decisions are kept. `resources/filesquid-orchestrator-status.md` stays deleted, as the branch left it. Phase F2 is 878 hours (786, plus 90 on the branch, plus 2 net on `main`), Task FS-2.10 is 93, the MVP about 1,269, phases F0 to F3 about 1,409 and the total about 3,097.
 - **Task ID collision.** Both sides added a row named UI-F2.23 on 2026-12-11. The row merged on `main` (preview style assertions, Task FS-2.10) keeps the ID. This branch's row (the deletion warning on the built remove control, Task FS-2.12) is now **UI-F2.24** in the UI plan, the implementation plan and the checklist. [Task-docs-filesquid-network-Walkthrough.md](./Task-docs-filesquid-network-Walkthrough.md) was written before the rename and has a note at its top.
 - **Quoted decisions.** Two owner decisions of 2026-12-11 that `main` quotes say "a Release 0.2.0 row" (UI-F2.23 and IS-F0.2). The quotes are unchanged, with a note beside each that this is Release 0.4.0 since the renumbering.
 - **Renumbering.** Every "Release 0.2.0", "Release 0.3.0" and "Release 0.4.0" that came from `main` moved two numbers later. Every one that came from this branch names an archive network release and is unchanged.
@@ -52,7 +52,7 @@ The numbers 0.4.0, 0.5.0 and 0.6.0 were given to the owner as an example. They a
 | `apps/imagesquid/resources/plan.md` | 5 | Renumbered (the IS-F0.2 row that `main` added) |
 | `.agents/kb/semantic-versioning.md` | 1 | Unchanged: "Release 0.2.0" is an example of the naming form |
 | `.agents/rules/pr-review-loop.md` | 5 | **Not changed.** Only the owner edits its "Current milestone" section, so its second table still shows the earlier numbers until the owner updates it |
-| `Task-docs-semantic-versioning-releases-Walkthrough.md`, `Task-docs-plan-rows-2026-12-11-Walkthrough.md`, `Task-API-F2.27-Walkthrough.md`, `Task-FS-2.4-Walkthrough.md`, `Task-FS-2.5-Walkthrough.md` | 5, 1, 1, 1 | Not changed: walkthroughs keep the wording of their day, in which Release 0.2.0 is the backup release |
+| `Task-docs-semantic-versioning-releases-Walkthrough.md`, `Task-docs-plan-rows-2026-12-11-Walkthrough.md`, `Task-API-F2.27-Walkthrough.md`, `Task-FS-2.4-Walkthrough.md`, `Task-FS-2.5-Walkthrough.md` | 5, 6, 1, 1, 1 | Not changed: walkthroughs keep the wording of their day, in which Release 0.2.0 is the backup release |
 
 No script under `scripts/` prints a release number, so no generator or verifier changed.
 
