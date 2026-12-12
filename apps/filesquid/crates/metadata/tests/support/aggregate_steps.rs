@@ -361,6 +361,11 @@ fn layout_fault(fault: &str) -> Result<AggregateRecord, AggregateError> {
         "a header field the format does not have" => AggregateRecord::from_markdown(
             &text.replace("order: null\n", "order: null\ncolour: \"red\"\n"),
         ),
+        "no closing line and a near miss of one before the schema line" => {
+            let near = text.replacen("---\n", "---\nexif:\n--- \n", 1);
+            let open = near.strip_suffix("---\n").expect("the closing line");
+            AggregateRecord::from_markdown(open)
+        }
         other => panic!("unknown fault: {other}"),
     }
 }
@@ -405,6 +410,47 @@ fn read_file_record_with_unknown_field(world: &mut MetadataWorld) {
         Ok(_) => "accepted",
     };
     world.aggregates.refusal = Some(refusal.to_string());
+}
+
+/// `text` with the fault the scenario names: one of the three the owner
+/// decided on 2026-12-12 for the file record.
+fn with_fault(text: &str, fault: &str) -> String {
+    match fault {
+        "a front matter that is never closed" => {
+            let open = text.strip_suffix("---\n").expect("the closing line");
+            open.to_string()
+        }
+        "CRLF line endings" => text.replace('\n', "\r\n"),
+        "a byte order mark" => format!("\u{feff}{text}"),
+        other => panic!("no such fault: {other}"),
+    }
+}
+
+/// How the file record reader refuses `text`, in the words of the feature.
+fn file_record_refusal(text: &str) -> &'static str {
+    match FileRecord::from_markdown(text) {
+        Err(RecordError::Malformed(_)) => "malformed",
+        Err(RecordError::UnsupportedSchema) => "an unsupported schema",
+        Err(_) => "another refusal",
+        Ok(_) => "accepted",
+    }
+}
+
+#[when(expr = "I read a file record written with {}")]
+fn read_broken_file_record(world: &mut MetadataWorld, fault: String) {
+    let text = with_fault(&file_record().to_markdown(), &fault);
+    world.aggregates.refusal = Some(file_record_refusal(&text).to_string());
+}
+
+#[when(expr = "I read {} with {} as a file record")]
+fn read_other_text_as_file_record(world: &mut MetadataWorld, text: String, fault: String) {
+    let text = match text.as_str() {
+        "a plain metadata.md" => "---\ndcterms:\n  title: Harbour\n---\n".to_string(),
+        "an aggregate record" => folder().to_markdown(),
+        other => panic!("no such text: {other}"),
+    };
+    let broken = with_fault(&text, &fault);
+    world.aggregates.refusal = Some(file_record_refusal(&broken).to_string());
 }
 
 #[then(expr = "the file record should be refused as {}")]

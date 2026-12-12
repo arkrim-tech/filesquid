@@ -42,6 +42,13 @@
 //! written and is read only to be reported as
 //! [`RecordError::EarlierLayout`] (MD-S-015; ADR 042 Decision 13).
 //!
+//! A text that names the schema `filesquid.original.v2` in the front matter
+//! it opens, but never closes that front matter, ends its lines with a
+//! carriage return and a line feed or starts with a byte order mark, is a
+//! file record that is [`RecordError::Malformed`]; it is not reported as
+//! [`RecordError::UnsupportedSchema`] (owner decision 2026-12-12, verbatim:
+//! "treat those file records as malformed"; MD-S-015).
+//!
 //! A non-empty `parent_id` is also written as the statement
 //! `dcterms:isPartOf` with the value `urn:uuid:<parent-id>`, first in the
 //! `dcterms` map. The record writes that statement itself from the parent
@@ -617,9 +624,14 @@ impl FileRecord {
     /// [`RecordError::Malformed`] (also for a top-level line the format
     /// does not have, or has twice), [`RecordError::Item`] (also when
     /// `parent_id` and `dcterms:isPartOf` disagree), or any validation
-    /// failure.
+    /// failure. A text that opens a front matter and names the schema
+    /// `filesquid.original.v2` in it, but never closes the front matter,
+    /// ends its lines with a carriage return and a line feed or starts with
+    /// a byte order mark, is a file record that is
+    /// [`RecordError::Malformed`], not an unsupported schema (owner
+    /// decision 2026-12-12, MD-S-015).
     pub fn from_markdown(text: &str) -> Result<Self, RecordError> {
-        let front = front_matter(text).ok_or(RecordError::UnsupportedSchema)?;
+        let front = front_matter(text).ok_or_else(|| unreadable(text))?;
         let header = Header::read(front)?;
         let statements = take_parent_statement(&header.item, markdown::from_markdown(text))?;
         let record = Self {
@@ -772,6 +784,53 @@ fn front_matter(text: &str) -> Option<&str> {
     let rest = text.trim_start().strip_prefix("---")?;
     let rest = rest.strip_prefix('\n')?;
     rest.split_once("\n---").map(|(front, _)| front)
+}
+
+/// Why a text in which [`front_matter`] finds no front matter is not read
+/// (owner decision 2026-12-12, verbatim: "treat those file records as
+/// malformed"; MD-S-015).
+///
+/// - A text that names the schema `filesquid.original.v2`
+///   ([`named_schema`]) is a file record that is broken:
+///   [`RecordError::Malformed`]. Its front matter is never closed, or its
+///   lines end in a carriage return and a line feed, or it starts with a
+///   byte order mark. The record is written with line feeds, a closed front
+///   matter and no byte order mark, so none of these is an unchanged record.
+/// - A text that names `filesquid.original.v1` the same way is still the
+///   earlier layout: [`RecordError::EarlierLayout`].
+/// - Any other text is not a file record: [`RecordError::UnsupportedSchema`].
+///   That is an empty text, a text without a front matter, a plain
+///   `metadata.md`, an aggregate record, and a text whose schema line names
+///   another identifier, each of them broken in the same ways or not.
+fn unreadable(text: &str) -> RecordError {
+    match named_schema(text) {
+        Some(SCHEMA) => RecordError::Malformed(
+            "the front matter of the file record is not opened or not closed, or the record has carriage returns or a byte order mark",
+        ),
+        Some(EARLIER_SCHEMA) => RecordError::EarlierLayout,
+        _ => RecordError::UnsupportedSchema,
+    }
+}
+
+/// The schema identifier a text names in the front matter it opens, when
+/// [`front_matter`] cannot read that front matter: after any leading white
+/// space and byte order marks, the first line is `---`, and a top-level
+/// line `schema: <identifier>` stands before the next line that starts
+/// with `---`, or before the end of the text when there is none. Lines are
+/// compared without their trailing white space, so a carriage return hides
+/// neither line; the identifier is read as [`Header::read`] reads it. A
+/// schema line in the body does not count. The search is bounded by the
+/// lines of the text.
+fn named_schema(text: &str) -> Option<&str> {
+    let text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let mut lines = text.lines().map(str::trim_end);
+    if lines.next() != Some("---") {
+        return None;
+    }
+    lines
+        .take_while(|line| !line.starts_with("---"))
+        .find_map(|line| line.strip_prefix("schema: "))
+        .map(str::trim)
 }
 
 /// The parsed header lines.
