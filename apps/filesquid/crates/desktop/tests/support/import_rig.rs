@@ -31,6 +31,7 @@ use filesquid_native::catalog::{
 use filesquid_native::import::index::ImportIndex;
 use filesquid_native::import::items::open_import_stores;
 use filesquid_native::import::job::IMPORT_FILE_OPERATION;
+use filesquid_native::import::space::{VolumeBytes, VolumeSpace};
 use filesquid_native::import::worker::{ImportServices, ImportWorker};
 use filesquid_native::workers::history_backfill::open_jobs;
 use filesquid_native::{
@@ -58,6 +59,22 @@ pub const FOLDER: &str = "trips";
 
 /// Longest wait for the worker to import the expected files.
 const IMPORT_WAIT: Duration = Duration::from_secs(30);
+
+/// The staging volume of every rig: 100 GiB with half of it free, whatever the machine's own
+/// disk holds, so no import test depends on the free space of the temp directory's volume
+/// (Task DE-F3.7). The reserve rule itself is tested in `filesquid-native`.
+#[derive(Debug)]
+struct RoomyVolume;
+
+impl VolumeSpace for RoomyVolume {
+    fn read(&self, _dir: &Path) -> Option<VolumeBytes> {
+        const TOTAL: u64 = 100 * 1024 * 1024 * 1024;
+        Some(VolumeBytes {
+            free: TOTAL / 2,
+            total: TOTAL,
+        })
+    }
+}
 
 /// Rig counter, so concurrent tests get separate scratch directories.
 static RIGS: AtomicU32 = AtomicU32::new(0);
@@ -533,6 +550,7 @@ async fn start(dir: &Path, dialog: &Arc<ScriptedDialog>, gate: &Arc<Gate>, creat
             build: import_build(),
             actor: "owner".into(),
             staging_dir: data.clone(),
+            volume: Arc::new(RoomyVolume),
             stop: stop.clone(),
             retry_unit: Duration::from_millis(1),
             recover: true,

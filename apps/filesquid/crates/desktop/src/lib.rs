@@ -930,6 +930,7 @@ fn start_imports(
         build: import_build(),
         actor: Principal::Owner.actor().to_string(),
         staging_dir: data_dir.to_path_buf(),
+        volume: Arc::new(filesquid_native::import::space::HostVolume),
         stop: stop.clone(),
         retry_unit: filesquid_native::import::job::RETRY_UNIT,
         recover: recovered,

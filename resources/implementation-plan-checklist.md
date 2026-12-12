@@ -1,14 +1,13 @@
 # Implementation Plan Checklist: FileSquid
 
 <!-- mvp-progress:start -->
-![MVP progress: 91% complete](./assets/mvp-progress.svg)
+![MVP progress: 92% complete](./assets/mvp-progress.svg)
 
-**MVP progress: 91%**, about 1162 of 1271 estimated hours. 25 of 28 tasks are done and 2 more are under way. Each segment of the bar is one task below, as wide as its estimated hours in the implementation plan; an open task fills by the share of its module rows that are ticked. Below the bar, In progress lists the open tasks being worked on (global tasks with at least one module row ticked, including those whose module rows are all ticked but whose own box is still open, and tasks with an open pull request); the count of tasks under way is the number of distinct open tasks listed there. Up next lists the next five new module tasks whose listed dependencies are done or in progress. Regenerate with `python3 scripts/docs/update_mvp_progress.py` after ticking boxes or opening a pull request; the check run by `scripts/verify_docs.sh` does not call GitHub and uses the pull requests recorded in the block. In a clone that registers the `mvp-progress` git merge driver (see the README), merging two pull requests that both redraw it merges their ticks and redraws it when it can, and otherwise leaves a conflict.
+**MVP progress: 92%**, about 1167 of 1275 estimated hours. 25 of 28 tasks are done and 1 more are under way. Each segment of the bar is one task below, as wide as its estimated hours in the implementation plan; an open task fills by the share of its module rows that are ticked. Below the bar, In progress lists the open tasks being worked on (global tasks with at least one module row ticked, including those whose module rows are all ticked but whose own box is still open, and tasks with an open pull request); the count of tasks under way is the number of distinct open tasks listed there. Up next lists the next five new module tasks whose listed dependencies are done or in progress. Regenerate with `python3 scripts/docs/update_mvp_progress.py` after ticking boxes or opening a pull request; the check run by `scripts/verify_docs.sh` does not call GitHub and uses the pull requests recorded in the block. In a clone that registers the `mvp-progress` git merge driver (see the README), merging two pull requests that both redraw it merges their ticks and redraws it when it can, and otherwise leaves a conflict.
 
 **In progress**
 
-- [API-F2.36](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Aggregate objects, parent links and the derived snapshot in the profile (part of [Task FS-2.12](./implementation-plan.md#task-fs-2.12); [PR #213](https://github.com/arkrim-tech/filesquid/pull/213))
-- [Task FS-3.1](./implementation-plan.md#task-fs-3.1) macOS desktop installer (early access): 3 of 4 module rows ticked
+- [Task FS-3.1](./implementation-plan.md#task-fs-3.1) macOS desktop installer (early access): 4 of 5 module rows ticked
     - [DE-F3.1](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) macOS early-access DMG and the FileSquid overlay
 
 **Up next** (the next 5 new module tasks, once their listed dependencies are done or in progress)
@@ -16,9 +15,9 @@
 - [MD-0.11](../apps/filesquid/crates/metadata/resources/plan.md#phase-f2-aggregate-record-and-parent-link-global-task-fs-212) Parent link, item state and the aggregate record (part of [Task FS-2.12](./implementation-plan.md#task-fs-2.12))
 - [API-F2.37](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Library commands and routes on the aggregate layout (part of [Task FS-2.12](./implementation-plan.md#task-fs-2.12))
 
-Generated 2026-12-12T01:08:56Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
-<!-- generated-at: 2026-12-12T01:08:56Z -->
-<!-- in-progress-prs: API-F2.36=#213 -->
+Generated 2026-12-12T01:34:48Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
+<!-- generated-at: 2026-12-12T01:34:48Z -->
+<!-- in-progress-prs: none -->
 <!-- mvp-progress:end -->
 
 This is a short, ordered view of [implementation-plan.md](./implementation-plan.md). Each numbered item is a global task in the order the dev team expects to finish it, and the nested items are the module tasks it dispatches, taken from each module's `resources/plan.md`. Task codes link to the full task description. A box is ticked when the matching box is ticked in the source plan.
@@ -184,6 +183,7 @@ FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by ga
     - [ ] [DE-F3.1](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) macOS early-access DMG and the FileSquid overlay
     - [x] [DE-F3.5](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Fix the flaky import retry test
     - [x] [DE-F3.6](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Fix the flaky event resync scenario
+    - [x] [DE-F3.7](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Import tests independent of the temp volume's free space
     - [x] [API-F2.36](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Fix the flaky Recent row-facts test
 28. [ ] [Task FS-3.9](./implementation-plan.md#task-fs-3.9) FileSquid MVP gate (macOS desktop)
 

@@ -17,6 +17,7 @@ use super::host::Build;
 use super::items::SqliteJobItems;
 use super::job::{close_finished, run_import_job, ImportContext};
 use super::plans::SqliteImportPlans;
+use super::space::VolumeSpace;
 use crate::HostFiles;
 use filesquid_api::jobs::{Job, JobError, JobRunner, JobState, Jobs};
 use filesquid_api::journal::{JournalEntry, Level, Outcome};
@@ -67,6 +68,9 @@ pub struct ImportServices {
     pub actor: String,
     /// The folder whose volume holds the destination's staging.
     pub staging_dir: PathBuf,
+    /// Reads the free space and capacity of that volume: `HostVolume` in a host (Task
+    /// DE-F3.7).
+    pub volume: Arc<dyn VolumeSpace>,
     /// Set at quit.
     pub stop: Arc<AtomicBool>,
     /// The first retry's wait.
@@ -313,6 +317,7 @@ fn run_one(
         build: &services.build,
         actor: &services.actor,
         staging_dir: &services.staging_dir,
+        volume: services.volume.as_ref(),
         stop: &services.stop,
         retry_unit: services.retry_unit,
     };
