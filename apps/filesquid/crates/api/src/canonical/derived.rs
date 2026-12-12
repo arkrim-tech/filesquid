@@ -129,11 +129,15 @@ struct Stored {
 /// # Errors
 /// [`CanonicalError::InvalidIdentifier`] when the identifier cannot name a path segment.
 pub fn entity_path(kind: &EntryKind, id: &str) -> Result<String, CanonicalError> {
-    let dir = match kind {
-        EntryKind::Aggregate(name) if name == TYPE_LIBRARY => return Ok(LIBRARY_ENTITY.into()),
-        EntryKind::Aggregate(_) => AGGREGATE_ENTITIES,
-        EntryKind::File => FILE_ENTITIES,
-    };
+    match kind {
+        EntryKind::Aggregate(name) if name == TYPE_LIBRARY => Ok(LIBRARY_ENTITY.into()),
+        EntryKind::Aggregate(_) => entity_file(AGGREGATE_ENTITIES, id),
+        EntryKind::File => entity_file(FILE_ENTITIES, id),
+    }
+}
+
+/// The logical path `<dir>/<id>.json` of an entity file.
+fn entity_file(dir: &str, id: &str) -> Result<String, CanonicalError> {
     let file = format!("{}.json", segment(id)?);
     Ok(format!("{dir}/{}", segment(&file)?))
 }
@@ -312,8 +316,8 @@ impl LibraryIndex {
     }
 
     /// The entity files to write and remove so the snapshot follows the objects `changed`
-    /// names: the entity of each one the index holds, and no entity for one it no longer
-    /// holds.
+    /// names: the entity of each one the index holds, and no entity, of a file or of an
+    /// aggregate, for one it no longer holds.
     ///
     /// # Errors
     /// As [`DerivedEntity::encode`] and [`entity_path`].
@@ -326,9 +330,8 @@ impl LibraryIndex {
                     delta.puts.insert(path, entity.encode()?);
                 }
                 None => {
-                    let gone = EntryKind::Aggregate(String::new());
-                    delta.removes.insert(entity_path(&gone, id)?);
-                    delta.removes.insert(entity_path(&EntryKind::File, id)?);
+                    delta.removes.insert(entity_file(AGGREGATE_ENTITIES, id)?);
+                    delta.removes.insert(entity_file(FILE_ENTITIES, id)?);
                 }
             }
         }

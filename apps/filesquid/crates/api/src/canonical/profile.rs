@@ -50,7 +50,7 @@ use filesquid_metadata::store::ocfl::{CommitOptions, OcflStore};
 use filesquid_metadata::store::StoreError;
 use filesquid_ocfl::change::{ChangeError, ChangeModel, StagingArea, VersionMeta};
 use filesquid_ocfl::inventory::User;
-use filesquid_ocfl::read::{Object, ReadError};
+use filesquid_ocfl::read::{LogicalFile, Object, ReadError};
 use filesquid_ocfl::storage::StorageBackend;
 use filesquid_ocfl::write::{Clock, CommitReceipt, VersionReservations};
 use filesquid_ocfl::VersionNum;
@@ -128,6 +128,16 @@ pub struct PendingOperation {
     pub operation_id: Option<String>,
     /// The UUIDs of the objects whose snapshot entity is behind, ordered.
     pub objects: Vec<String>,
+}
+
+/// What an entity file of the stored snapshot larger than its read bound reads as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TooLarge {
+    /// The read is refused, with a fixed reason.
+    Refused,
+    /// The file is not read and stands for no bytes, which no derived entity equals: a
+    /// rebuild replaces or removes it.
+    Unread,
 }
 
 /// What a rebuild of the snapshot found and did.
@@ -501,6 +511,15 @@ where
     /// larger than [`MAX_ENTITY_BYTES`] or that does not match its digest, or a storage
     /// failure.
     pub async fn read_derived(&self) -> Result<Option<DerivedSnapshot>, ProfileError> {
+        self.stored_entities(TooLarge::Refused).await
+    }
+
+    /// [`read_derived`](Self::read_derived), with `too_large` saying what an entity file over
+    /// [`MAX_ENTITY_BYTES`] reads as.
+    async fn stored_entities(
+        &self,
+        too_large: TooLarge,
+    ) -> Result<Option<DerivedSnapshot>, ProfileError> {
         if !has_object(self.storage, SNAPSHOT_ROOT).await? {
             return Ok(None);
         }
@@ -516,10 +535,27 @@ where
         }
         let mut files = BTreeMap::new();
         for file in entities() {
-            let bytes = read_small(&object, self.storage, file, MAX_ENTITY_BYTES).await?;
+            let unread = too_large == TooLarge::Unread && self.over_bound(&object, file).await?;
+            let bytes = match unread {
+                true => Vec::new(),
+                false => read_small(&object, self.storage, file, MAX_ENTITY_BYTES).await?,
+            };
             files.insert(file.path.clone(), bytes);
         }
         Ok(Some(DerivedSnapshot { version, files }))
+    }
+
+    /// Whether the stored content of `file` of `object` is larger than [`MAX_ENTITY_BYTES`].
+    /// Reads the content's size, never its bytes.
+    async fn over_bound(
+        &self,
+        object: &Object<'_, B>,
+        file: &LogicalFile,
+    ) -> Result<bool, ProfileError> {
+        let key = object.content_key(file).map_err(CanonicalError::from)?;
+        let meta = self.storage.head(&key).await;
+        let meta = meta.map_err(|e| CanonicalError::from(ReadError::Storage(e)))?;
+        Ok(meta.size > MAX_ENTITY_BYTES)
     }
 
     /// The operations whose object versions the snapshot does not show yet, oldest first:
@@ -569,10 +605,11 @@ where
     }
 
     /// Rebuild the snapshot from the file and aggregate objects alone. Where the stored
-    /// snapshot differs from what the objects derive (an entity that is missing, altered or
-    /// of no object, or no snapshot at all), the objects win: one snapshot version brings it
-    /// back, and the rebuild is journaled once through `guard`. A snapshot that already
-    /// agrees is left as it is and nothing is journaled.
+    /// snapshot differs from what the objects derive (an entity that is missing, altered,
+    /// larger than its read bound or of no object, or no snapshot at all), the objects win:
+    /// one snapshot version brings it back, and the rebuild is journaled once through
+    /// `guard`. A snapshot that already agrees is left as it is and nothing is journaled. An
+    /// entity over the read bound is replaced without being read.
     ///
     /// # Errors
     /// [`ProfileError::LayoutUnsupported`] for a snapshot-only root, journaled once; as
@@ -582,7 +619,7 @@ where
         self.check_layout(guard).await?;
         let index = self.read_objects().await?.index;
         let wanted = index.snapshot_files()?;
-        let stored = self.read_derived().await?;
+        let stored = self.stored_entities(TooLarge::Unread).await?;
         let stored = stored.map(|snapshot| snapshot.files).unwrap_or_default();
         let delta = difference(&wanted, &stored);
         if delta.is_empty() {

@@ -1,5 +1,5 @@
-//! The storage rig of the aggregate-layout tests (Task API-F2.36; API-S-039): an in-memory
-//! storage root, staging and leases, a journal that keeps what the profile records, and the
+//! The storage rig of the aggregate-layout tests (Task API-F2.36; API-S-039): a storage root,
+//! staging and leases, in memory or (for the measurements) on the filesystem backend, a journal that keeps what the profile records, and the
 //! helpers that write a library, its aggregates and its files through the profile. Shared by
 //! `tests/unit/aggregate_profile.rs` and the steps of
 //! `aggregate_objects_and_derived_snapshot_API-S-039.feature`.
@@ -18,8 +18,8 @@ pub use filesquid_api::canonical::refusal::{
 };
 pub use filesquid_api::canonical::{
     commit_file_original, commit_snapshot, create_storage_root, file_object_id, file_object_root,
-    new_upload_record, operation_message, read_file_original, ItemKind, OperationRecord,
-    OwnerReadable, SnapshotDelta, UploadInput, SNAPSHOT_ROOT,
+    new_upload_record, operation_message, read_file_original, CanonicalError, ItemKind,
+    OperationRecord, OwnerReadable, SnapshotDelta, UploadInput, SNAPSHOT_ROOT,
 };
 pub use filesquid_api::history::{commit_meta, CommitOperation, CommitRecorder, ProvenanceContext};
 pub use filesquid_api::journal::{JournalEntry, Outcome};
@@ -34,7 +34,7 @@ pub use filesquid_metadata::store::ocfl::CommitOptions;
 pub use filesquid_ocfl::change::{ChangeModel, StagingArea, VersionMeta};
 pub use filesquid_ocfl::read::Object;
 pub use filesquid_ocfl::storage::{
-    complete_immediately, read_verified, MemoryBackend, StorageBackend, StorageKey,
+    complete_immediately, read_verified, FsBackend, MemoryBackend, StorageBackend, StorageKey,
 };
 pub use filesquid_ocfl::write::{Clock, CommitReceipt, LeaseConfig, LeaseStore, SystemClock};
 pub use std::collections::{BTreeMap, BTreeSet};
@@ -47,7 +47,7 @@ pub const DELETED_AT: &str = "2026-12-12T10:00:00Z";
 pub const PURGE_AFTER: &str = "2027-01-11T10:00:00Z";
 pub const BYTES: &[u8] = b"jpeg bytes";
 
-pub type Leases = LeaseStore<MemoryBackend, SystemClock>;
+pub type Leases<B = MemoryBackend> = LeaseStore<B, SystemClock>;
 
 /// Drive a backend future that never waits.
 pub fn ready<F: std::future::Future>(future: F) -> F::Output {
@@ -82,10 +82,10 @@ impl Recorded {
 }
 
 /// A library storage root, a staging backend outside it, a lease store and a journal.
-pub struct Rig {
-    pub root: MemoryBackend,
-    pub staging: MemoryBackend,
-    pub leases: Leases,
+pub struct Rig<B = MemoryBackend> {
+    pub root: B,
+    pub staging: B,
+    pub leases: Leases<B>,
     pub journal: Recorded,
 }
 
@@ -94,7 +94,7 @@ pub fn elsewhere(id: &str) -> bool {
     id == OTHER_LIBRARY_AGGREGATE
 }
 
-impl Rig {
+impl Rig<MemoryBackend> {
     /// An empty storage root with its declaration.
     pub fn new() -> Self {
         let root = MemoryBackend::new();
@@ -113,9 +113,32 @@ impl Rig {
             journal: Recorded::default(),
         }
     }
+}
 
+impl Rig<FsBackend> {
+    /// An empty storage root with its declaration in the new directory `dir`, on the
+    /// filesystem backend the desktop host uses, with staging and leases beside it.
+    pub fn on_disk(dir: &std::path::Path) -> Self {
+        let backend = |name: &str| {
+            let scratch = dir.join(format!("{name}-scratch"));
+            FsBackend::new(dir.join(name), scratch).expect("backend")
+        };
+        let root = backend("root");
+        ready(create_storage_root(&root)).expect("root");
+        let config = LeaseConfig::default();
+        let leases = LeaseStore::new(backend("leases"), "leases", SystemClock, config);
+        Self {
+            root,
+            staging: backend("staging"),
+            leases: leases.expect("leases"),
+            journal: Recorded::default(),
+        }
+    }
+}
+
+impl<B: StorageBackend> Rig<B> {
     /// The profile of the library over this rig's storage.
-    pub fn profile(&self) -> Profile<'_, MemoryBackend, Leases, MemoryBackend, TestClock> {
+    pub fn profile(&self) -> Profile<'_, B, Leases<B>, B, TestClock> {
         Profile {
             storage: &self.root,
             reservations: &self.leases,
@@ -168,7 +191,7 @@ impl Rig {
     }
 
     /// Every stored key of `backend` with its bytes.
-    pub fn dump(backend: &MemoryBackend) -> BTreeMap<String, Vec<u8>> {
+    pub fn dump(backend: &B) -> BTreeMap<String, Vec<u8>> {
         let mut out = BTreeMap::new();
         let mut after = None;
         for _ in 0..1_000 {
@@ -238,8 +261,8 @@ pub fn aggregate(id: &str, kind: &str, title: &str, parent: Option<&str>) -> Agg
 
 /// Write `item` through the profile under `operation_id`: its object version, the index
 /// and the snapshot.
-pub fn write(
-    rig: &Rig,
+pub fn write<B: StorageBackend>(
+    rig: &Rig<B>,
     index: &mut LibraryIndex,
     item: &ItemRecord,
     operation_id: &str,
@@ -255,8 +278,8 @@ pub fn write(
 }
 
 /// [`write`] for a change that must publish a version.
-pub fn write_ok(
-    rig: &Rig,
+pub fn write_ok<B: StorageBackend>(
+    rig: &Rig<B>,
     index: &mut LibraryIndex,
     item: &ItemRecord,
     operation_id: &str,
@@ -267,7 +290,7 @@ pub fn write_ok(
 }
 
 /// The versions of every object of the storage root but the snapshot, by object root.
-pub fn object_versions(rig: &Rig) -> BTreeMap<String, usize> {
+pub fn object_versions<B: StorageBackend>(rig: &Rig<B>) -> BTreeMap<String, usize> {
     RigKeys::object_roots(rig)
         .into_iter()
         .filter(|root| root != SNAPSHOT_ROOT)
@@ -287,7 +310,7 @@ pub fn message(operation_id: &str) -> String {
 }
 
 /// A collection, a folder in it and a virtual collection, written through the profile.
-pub fn organised(rig: &Rig) -> (LibraryIndex, String, String, String) {
+pub fn organised<B: StorageBackend>(rig: &Rig<B>) -> (LibraryIndex, String, String, String) {
     let mut index = rig.library();
     let (collection, folder, list) = (uuid(1, 1), uuid(2, 1), uuid(3, 1));
     let items = [
@@ -329,8 +352,8 @@ pub fn upload_record(file: &FileId, name: &str, parent: Option<&str>) -> FileRec
 /// Commit the first version of a file named `name` in `parent` under `operation_id`, after
 /// the parent check, and put it in the index: the object half of an upload or an import.
 /// Answers the file and the identifiers whose snapshot entity changed.
-pub fn commit_upload(
-    rig: &Rig,
+pub fn commit_upload<B: StorageBackend>(
+    rig: &Rig<B>,
     index: &mut LibraryIndex,
     (n, name): (u32, &str),
     parent: &str,
@@ -356,7 +379,13 @@ pub fn commit_upload(
 
 /// Upload a file named `name` into `parent`: the parent check, the file object's first
 /// version, the index and the snapshot.
-pub fn upload(rig: &Rig, index: &mut LibraryIndex, n: u32, name: &str, parent: &str) -> FileId {
+pub fn upload<B: StorageBackend>(
+    rig: &Rig<B>,
+    index: &mut LibraryIndex,
+    n: u32,
+    name: &str,
+    parent: &str,
+) -> FileId {
     let (file, changed) = commit_upload(rig, index, (n, name), parent, "op-upload");
     let stamp = rig.guard("op-upload").stamp(None);
     ready(rig.profile().sync_snapshot(index, &changed, &stamp)).expect("snapshot");
@@ -364,7 +393,7 @@ pub fn upload(rig: &Rig, index: &mut LibraryIndex, n: u32, name: &str, parent: &
 }
 
 /// The record at the head of `file`'s object.
-pub fn file_record(rig: &Rig, file: &FileId) -> FileRecord {
+pub fn file_record<B: StorageBackend>(rig: &Rig<B>, file: &FileId) -> FileRecord {
     ready(read_file_original(&rig.root, &OwnerReadable, file))
         .expect("read")
         .expect("an original")
@@ -380,7 +409,7 @@ pub fn file_item(file: &FileId, record: FileRecord) -> ItemRecord {
 }
 
 /// The aggregate record at the head of `id`'s object.
-pub fn aggregate_record(rig: &Rig, id: &str) -> AggregateRecord {
+pub fn aggregate_record<B: StorageBackend>(rig: &Rig<B>, id: &str) -> AggregateRecord {
     ready(rig.profile().read_aggregate(id))
         .expect("read")
         .expect("an aggregate")
@@ -388,7 +417,7 @@ pub fn aggregate_record(rig: &Rig, id: &str) -> AggregateRecord {
 }
 
 /// The derived entity of `id` in the snapshot.
-pub fn derived(rig: &Rig, kind: &EntryKind, id: &str) -> DerivedEntity {
+pub fn derived<B: StorageBackend>(rig: &Rig<B>, kind: &EntryKind, id: &str) -> DerivedEntity {
     let files = rig.snapshot_files();
     let path = entity_path(kind, id).expect("path");
     let bytes = files
@@ -409,7 +438,7 @@ pub struct RigKeys;
 
 impl RigKeys {
     /// The object roots of the storage root: every directory holding an object declaration.
-    pub fn object_roots(rig: &Rig) -> Vec<String> {
+    pub fn object_roots<B: StorageBackend>(rig: &Rig<B>) -> Vec<String> {
         Rig::dump(&rig.root)
             .keys()
             .filter_map(|key| key.strip_suffix("/0=ocfl_object_1.1"))
@@ -419,8 +448,8 @@ impl RigKeys {
 }
 
 /// What a refused write must leave: no staged key, no new version, one journal entry.
-pub fn assert_refused(
-    rig: &Rig,
+pub fn assert_refused<B: StorageBackend>(
+    rig: &Rig<B>,
     result: Result<Option<CommitReceipt>, ProfileError>,
     refusal: ParentRefusal,
     before: &BTreeMap<String, Vec<u8>>,
@@ -442,7 +471,7 @@ pub fn assert_refused(
 }
 
 /// The change model of the rig's snapshot object.
-pub fn snapshot_model(rig: &Rig) -> ChangeModel<'_, MemoryBackend, Leases, MemoryBackend> {
+pub fn snapshot_model<B: StorageBackend>(rig: &Rig<B>) -> ChangeModel<'_, B, Leases<B>, B> {
     let area = StagingArea::new(&rig.staging, "test/snapshot").expect("staging");
     let id = derived_snapshot_id(&LibraryId::new(LIB).unwrap());
     ChangeModel::new(&rig.root, &rig.leases, "desktop", SNAPSHOT_ROOT, id, area)

@@ -794,6 +794,65 @@ fn a_crash_between_the_object_and_the_snapshot_resumes_once_under_the_same_opera
     assert_eq!(rig.versions(SNAPSHOT_ROOT), snapshot_versions + 1);
 }
 
+/// Commit `delta` to the rig's snapshot object as another writer would.
+fn alter_snapshot(rig: &Rig, delta: &SnapshotDelta) {
+    let model = snapshot_model(rig);
+    let meta = VersionMeta::new("2026-12-12T00:00:02Z");
+    let commit = commit_snapshot(&model, &OwnerReadable, delta, meta);
+    ready(commit).unwrap().unwrap();
+}
+
+/// The fixed reason of a decode failure.
+fn decode_reason<T: std::fmt::Debug>(result: Result<T, ProfileError>) -> String {
+    match result {
+        Err(ProfileError::Canonical(CanonicalError::Decode { reason, .. })) => reason,
+        other => panic!("not a decode failure: {other:?}"),
+    }
+}
+
+#[test]
+fn an_entity_file_over_the_read_bound_is_refused_unread_and_replaced_by_a_rebuild() {
+    let rig = Rig::new();
+    organised(&rig);
+    let before = rig.snapshot_files();
+    let mut delta = SnapshotDelta::default();
+    let stray = format!("files/{}.json", uuid(4, 404));
+    delta.puts.insert(stray, vec![b' '; (1 << 20) + 1]);
+    delta
+        .puts
+        .insert("library.json".into(), vec![b' '; (1 << 20) + 1]);
+    alter_snapshot(&rig, &delta);
+    let reason = decode_reason(ready(rig.profile().read_derived()));
+    assert_eq!(reason, "the file is larger than its read bound");
+    let rebuilt = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild"))).unwrap();
+    assert!(rebuilt.disagreed);
+    assert_eq!(rig.snapshot_files(), before);
+    assert_eq!(rig.journal.take().len(), 1);
+}
+
+#[test]
+fn a_snapshot_entity_that_does_not_match_its_digest_is_refused_with_a_fixed_reason() {
+    let rig = Rig::new();
+    organised(&rig);
+    let stored = Rig::dump(&rig.root);
+    let is_library = |key: &&String| key.starts_with("snapshot/") && key.ends_with("/library.json");
+    let key = stored
+        .keys()
+        .find(is_library)
+        .expect("the library entity's content");
+    let key = StorageKey::new(key).unwrap();
+    ready(
+        rig.root
+            .put(&key, b"{\"schema\": 2, \"title\": \"Private\"}"),
+    )
+    .unwrap();
+    let reason = decode_reason(ready(rig.profile().read_derived()));
+    assert_eq!(reason, "content does not match its digest");
+    assert!(!reason.contains("Private"));
+    let rebuild = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild")));
+    assert_eq!(decode_reason(rebuild), "content does not match its digest");
+}
+
 /// A storage root in the earlier layout: a snapshot object and no library aggregate.
 fn snapshot_only_rig() -> Rig {
     let rig = Rig::new();
