@@ -1,21 +1,26 @@
 # Implementation Plan Checklist: FileSquid
 
 <!-- mvp-progress:start -->
-![MVP progress: 92% complete](./assets/mvp-progress.svg)
+![MVP progress: 93% complete](./assets/mvp-progress.svg)
 
-**MVP progress: 92%**, about 1167 of 1275 estimated hours. 25 of 28 tasks are done and 1 more are under way. Each segment of the bar is one task below, as wide as its estimated hours in the implementation plan; an open task fills by the share of its module rows that are ticked. Below the bar, In progress lists the open tasks being worked on (global tasks with at least one module row ticked, including those whose module rows are all ticked but whose own box is still open, and tasks with an open pull request); the count of tasks under way is the number of distinct open tasks listed there. Up next lists the next five new module tasks whose listed dependencies are done or in progress. This block is redrawn with `python3 scripts/docs/update_mvp_progress.py` on a `docs/progress-<date>` branch only, after task pull requests merge, so it can be behind the ticks below; a task branch does not change it (`.agents/rules/task-workflow.md`, Derived progress parts).
+**MVP progress: 93%**, about 1185 of 1275 estimated hours. 25 of 28 tasks are done and 2 more are under way. Each segment of the bar is one task below, as wide as its estimated hours in the implementation plan; an open task fills by the share of its module rows that are ticked. Below the bar, In progress lists the open tasks being worked on (global tasks with at least one module row ticked, including those whose module rows are all ticked but whose own box is still open, and tasks with an open pull request); the count of tasks under way is the number of distinct open tasks listed there. Up next lists the next five new module tasks whose listed dependencies are done or in progress. This block is redrawn with `python3 scripts/docs/update_mvp_progress.py` on a `docs/progress-<date>` branch only, after task pull requests merge, so it can be behind the ticks below; a task branch does not change it (`.agents/rules/task-workflow.md`, Derived progress parts).
 
 **In progress**
 
+- [Task FS-2.12](./implementation-plan.md#task-fs-2.12) Aggregate objects and parent links: 1 of 5 module rows ticked
+    - [API-F2.36](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Aggregate objects, parent links and the derived snapshot in the profile
+    - [API-F2.37](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Library commands and routes on the aggregate layout
+    - [DE-1.10](../apps/filesquid/crates/desktop/resources/plan.md#phases-f2-i1-and-f5-library-import-gallery-organize-and-setup-global-tasks-1116) Catalog index and reconcile from file and aggregate objects
+    - [UI-F2.24](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Deletion warning on the built remove control, the unsupported-layout refusal and the contract change
 - [Task FS-3.1](./implementation-plan.md#task-fs-3.1) macOS desktop installer (early access): 4 of 5 module rows ticked
     - [DE-F3.1](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) macOS early-access DMG and the FileSquid overlay
 
 **Up next** (the next 5 new module tasks, once their listed dependencies are done or in progress)
 
-- [MD-0.11](../apps/filesquid/crates/metadata/resources/plan.md#phase-f2-aggregate-record-and-parent-link-global-task-fs-212) Parent link, item state and the aggregate record (part of [Task FS-2.12](./implementation-plan.md#task-fs-2.12))
+- No new module task is ready.
 
-Generated 2026-12-12T02:29:54Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
-<!-- generated-at: 2026-12-12T02:29:54Z -->
+Generated 2026-12-12T05:19:21Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
+<!-- generated-at: 2026-12-12T05:19:21Z -->
 <!-- in-progress-prs: none -->
 <!-- mvp-progress:end -->
 
