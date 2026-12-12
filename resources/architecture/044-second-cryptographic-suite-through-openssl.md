@@ -10,7 +10,7 @@ A second cryptographic suite, fsq-arch-2026a, with hybrid post-quantum signature
 
 Accepted
 
-Accepted: 2026-12-11 by owner decision, recorded in the [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md#owner-decisions) as C-072: "OpenSSL 3.5 or later is accepted as a linked dependency on native node builds, with `fsq-arch-2026a` as a second cryptographic suite beside the suite of ADR 009."
+Accepted: 2026-12-11 by owner decision, recorded in the [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md#design-decisions) as C-072: "OpenSSL 3.5 or later is accepted as a linked dependency on native node builds, with `fsq-arch-2026a` as a second cryptographic suite beside the suite of ADR 009."
 
 Amends [ADR 009](./009-cryptography-webcrypto-compatible-suite.md): that suite is no longer FileSquid's only one. Its own scope, the envelopes of the desktop, the browser host and the ciphertext-only hosted service, is unchanged.
 

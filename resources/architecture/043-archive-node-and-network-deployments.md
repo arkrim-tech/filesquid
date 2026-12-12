@@ -10,7 +10,7 @@ The archive node: a fourth host type that runs an archive layer crate inside the
 
 Accepted
 
-Accepted: 2026-12-11 by owner decision. The decisions are recorded in the [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md#owner-decisions) as C-069 to C-073, C-079, C-086, C-088 and C-090 to C-098. The owner's answers of 2026-12-11 that this ADR rests on, verbatim:
+Accepted: 2026-12-11 by owner decision. The decisions are recorded in the [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md#design-decisions) as C-070 to C-073, C-079, C-086, C-088, C-091 to C-094 and C-096 to C-098. The owner's answers of 2026-12-11 that this ADR rests on, verbatim:
 
 - On file syncing and rented servers: "yes, sync is part of it and VPS nodes are supported". Sync has its own record, [ADR 045](./045-archive-layer-sync-with-rsync-over-openssh.md).
 - On what a VPS node and a deployment must have: "VPS minimum is flexible. Does not require an offline copy. That is deployment specific requirement." and "node count is also a deployment setting".
@@ -26,7 +26,7 @@ Nothing this ADR describes has been built or tested (C-058).
 
 ## Context / Requirement Reference
 
-The [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md) sits beside the [FileSquid vision](../product-vision.md) (C-069). It describes deployments in which a government body or organisation, the **depositor**, keeps its records and files as plain OCFL objects on nodes it controls, in jurisdictions it chooses, run by operators it chooses, proves for decades what is held, and can leave with everything using ordinary tools (C-079).
+The [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md) sits beside the [FileSquid vision](../product-vision.md). It describes deployments in which a government body or organisation, the **depositor**, keeps its records and files as plain OCFL objects on nodes it controls, in jurisdictions it chooses, run by operators it chooses, proves for decades what is held, and can leave with everything using ordinary tools (C-079).
 
 The forces:
 
@@ -54,7 +54,7 @@ Requirements: [PRD F-068](../prd.md#f-068-archive-node-and-sovereign-deployments
 12. **Exit and change of operator (U-117, U-118).** A depositor can pull a complete, validated copy of its libraries, with all evidence and sealed lists, over the read-only export endpoint with its own credentials. Standing up a node at a new operator is the node rebuild and needs nothing the previous operator holds.
 13. **Depth (C-091, C-092).** The aggregate hierarchy is limited to 16 levels on an archive node, as in ADR 042. A deposit whose folders would exceed it is refused whole, before it touches a library, with that reason stated in its `REFUSED` file.
 14. **Platforms (C-098).** A node runs on Linux, x86-64 and arm64 (C-061). The client subcommands `fsquid deposit` and `fsquid sync` run on Linux and macOS first, and on Windows through its Linux subsystem. Both wrap `rsync` and OpenSSH. A published reference script deposits with standard tools alone, so no depositor is forced to install FileSquid software.
-15. **Order of delivery (C-070, C-095).** The archive node comes in the two releases after the FileSquid MVP: one node first, then the network. The work the MVP deferred does not stay ahead of it. The hosted ciphertext backup and the Ubuntu and Windows desktop releases follow. The task order is in the [implementation plan](../implementation-plan.md).
+15. **Order of delivery (C-070).** The archive node comes in the two releases after the FileSquid MVP: one node first, then the network. The work the MVP deferred does not stay ahead of it. The hosted ciphertext backup and the Ubuntu and Windows desktop releases follow. The task order is in the [implementation plan](../implementation-plan.md).
 
 ## Rationale
 
@@ -102,7 +102,7 @@ Requirements: [PRD F-068](../prd.md#f-068-archive-node-and-sovereign-deployments
 - [ADR 033](./033-activity-journal-and-live-health-monitoring.md): the journal that the archive layer chains by hash; the alarm route is open.
 - [ADR 040](./040-prov-o-history.md), [ADR 042](./042-aggregate-objects-and-parent-links.md): provenance per version, and the aggregate layout.
 - [ADR 044](./044-second-cryptographic-suite-through-openssl.md), [ADR 045](./045-archive-layer-sync-with-rsync-over-openssh.md): the suite and the sync.
-- Still open in the vision: whether one library holds one collection as a network rule only; whether series, sub-series, album, upload and holdings join the aggregate types; the crate's name; and whether FileSquid's Drive and `filesquid-server` later read what a deployment holds.
+- Still open in the vision: whether one library holds one collection as a network rule only; (decided on 2026-12-11, [ADR 042](./042-aggregate-objects-and-parent-links.md) Decision 2: the vocabulary of aggregate types is open, so series, sub-series and album need no decision to join it, and an aggregate of any such type may be a parent. Separately, the [vision's Terminology](../product-vision-archivesnetworkxyz.md#terminology) names the aggregate of a deposit `deposit`, not `upload`, and reserves `deposit` and `holdings` to the tool); the crate's name; and whether FileSquid's Drive and `filesquid-server` later read what a deployment holds.
 
 ---
 © Pieter Van Garderen (2026)

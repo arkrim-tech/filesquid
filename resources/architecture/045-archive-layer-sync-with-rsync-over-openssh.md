@@ -10,7 +10,7 @@ File syncing for archive deployments is a sync module of the archive layer that 
 
 Accepted
 
-Accepted: 2026-12-11 by owner decision, recorded in the [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md#owner-decisions) as C-085, C-087, C-089 and C-098. The owner's answers of 2026-12-11, verbatim:
+Accepted: 2026-12-11 by owner decision, recorded in the [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md#design-decisions) as C-085, C-087, C-089 and C-098. The owner's answers of 2026-12-11, verbatim:
 
 - "There are currently no products on the market that offer file syncing/backup on self-sovereign cloud VPS accounts that are post-quantum ready by design."
 - Asked whether sync is part of what is marketed: "yes, sync is part of it and VPS nodes are supported".
@@ -26,7 +26,7 @@ A depositor's people want the files they are working on to be the same on each o
 
 FileSquid already specifies one sync: devices on one node's whitelist sync a live working set with Automerge, encrypted with the suite of [ADR 009](./009-cryptography-webcrypto-compatible-suite.md), against a service that stores ciphertext only ([PRD F-030](../prd.md#f-030-personal-synchronization-and-availability), [PRD F-059](../prd.md#f-059-hosted-encrypted-backup-and-sync-service)). That suite is not post-quantum, and an archive node stores plain OCFL, runs no service and opens no port.
 
-Requirements: [PRD F-073](../prd.md#f-073-file-syncing-through-an-archive-deployment) and its SRS block. Vision row U-120 in the [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md#sovereignty-exit-sync-and-vps-nodes-new-in-this-revision-accepted).
+Requirements: [PRD F-073](../prd.md#f-073-file-syncing-through-an-archive-deployment) and its SRS block. Vision row U-120 in the [ArchivesNetworkXYZ vision](../product-vision-archivesnetworkxyz.md#sovereignty-exit-sync-and-vps-nodes).
 
 ## Decision
 
