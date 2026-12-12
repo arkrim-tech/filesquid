@@ -158,9 +158,9 @@ for (const scheme of SCHEMES) {
         colour: rgbOf(c.onPrimary),
         radius: "7px",
       });
-      // Polled: a control's border colour fades in over --fs-motion-duration at start.
+      // Polled: the element declares a transition of this colour, which can still run at start.
       await expect
-        .poll(() => look(shell.locator("fs-search-bar .frame")))
+        .poll(() => look(shell.locator("fs-search-bar .frame")), { timeout: 5_000 })
         .toMatchObject({
           size: "14px",
           borderWidth: await renderedBorder(page, "1.5px"),

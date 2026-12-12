@@ -159,18 +159,12 @@ for (const scheme of SCHEMES) {
         label(labels, "importSourceFolder"),
       ]);
       await expect(box.locator('input[value="files"]')).toBeChecked();
-      // Polled: a control's border colour fades in over --fs-motion-duration at start.
-      await expect
-        .poll(() => look(box.locator('input[value="files"]')))
-        .toMatchObject({
-          borderColour: rgbOf(c.primary),
-        });
-      // Polled: a control's border colour fades in over --fs-motion-duration at start.
-      await expect
-        .poll(() => look(box.locator('input[value="folder"]')))
-        .toMatchObject({
-          borderColour: rgbOf(c.control),
-        });
+      expect(await look(box.locator('input[value="files"]'))).toMatchObject({
+        borderColour: rgbOf(c.primary),
+      });
+      expect(await look(box.locator('input[value="folder"]'))).toMatchObject({
+        borderColour: rgbOf(c.control),
+      });
       await expect(box.locator(".field-head")).toHaveText(
         `${label(labels, "importDestination")}${label(labels, "importRequired")}`,
       );

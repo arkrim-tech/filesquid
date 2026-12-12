@@ -97,9 +97,9 @@ for (const scheme of SCHEMES) {
       const frame = bar(page).locator(".frame");
       await expectBox(frame, { x: 264, y: 12, width: 520, height: 36 });
       await expect(field(page)).toHaveAttribute("placeholder", label(labels, "searchPlaceholder"));
-      // Polled: a control's border colour fades in over --fs-motion-duration at start.
+      // Polled: the element declares a transition of this colour, which can still run at start.
       await expect
-        .poll(() => look(frame))
+        .poll(() => look(frame), { timeout: 5_000 })
         .toMatchObject({
           borderWidth: await renderedBorder(page, "1.5px"),
           borderColour: rgbOf(c.control),

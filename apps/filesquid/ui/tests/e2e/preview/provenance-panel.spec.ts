@@ -500,7 +500,9 @@ test("keyboard: arrows move across the three tabs and the activities toggle with
       const css = getComputedStyle(el);
       return { width: css.outlineWidth, style: css.outlineStyle, offset: css.outlineOffset };
     });
-  await expect.poll(ring).toEqual({ width: "2px", style: "solid", offset: "2px" });
+  await expect
+    .poll(ring, { timeout: 5_000 })
+    .toEqual({ width: "2px", style: "solid", offset: "2px" });
   await expect(toggles.nth(1)).toBeFocused();
   await expect(toggles.nth(1)).toHaveAttribute("aria-expanded", "false");
   expect(errors).toEqual([]);

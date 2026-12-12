@@ -165,14 +165,11 @@ for (const scheme of SCHEMES) {
         borderColour: rgbOf(c.focus),
         background: rgbOf(c.card),
       });
-      // Polled: a control's border colour fades in over --fs-motion-duration at start.
-      await expect
-        .poll(() => look(box(page).locator(".location-box")))
-        .toMatchObject({
-          borderWidth: await renderedBorder(page, "1.5px"),
-          borderColour: rgbOf(c.control),
-          radius: "6px",
-        });
+      expect(await look(box(page).locator(".location-box"))).toMatchObject({
+        borderWidth: await renderedBorder(page, "1.5px"),
+        borderColour: rgbOf(c.control),
+        radius: "6px",
+      });
       expect(await look(box(page).locator(".collection-note"))).toMatchObject({
         background: rgbOf(c.raised),
         radius: "8px",

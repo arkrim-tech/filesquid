@@ -142,9 +142,9 @@ for (const scheme of SCHEMES) {
         colour: rgbOf(c.active),
       });
       expect(await endEdge(tab)).toEqual({ width: "2px", colour: rgbOf(c.primary) });
-      // Polled: a control's border colour fades in over --fs-motion-duration at start.
+      // Polled: the element declares a transition of this colour, which can still run at start.
       await expect
-        .poll(() => look(details.locator("input.filter")))
+        .poll(() => look(details.locator("input.filter")), { timeout: 5_000 })
         .toMatchObject({
           size: "13px",
           borderWidth: await renderedBorder(page, "1.5px"),

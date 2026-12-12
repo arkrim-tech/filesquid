@@ -169,14 +169,11 @@ for (const scheme of SCHEMES) {
       expect(await look(rowNamed(page, "facade-study.jpg").locator(".badge"))).toMatchObject({
         background: rgbOf("#007af9"),
       });
-      // Polled: a control's border colour fades in over --fs-motion-duration at start.
-      await expect
-        .poll(() => look(pdf.locator("input.check")))
-        .toMatchObject({
-          borderWidth: await renderedBorder(page, "1.5px"),
-          borderColour: rgbOf(c.control),
-          radius: "3.5px",
-        });
+      expect(await look(pdf.locator("input.check"))).toMatchObject({
+        borderWidth: await renderedBorder(page, "1.5px"),
+        borderColour: rgbOf(c.control),
+        radius: "3.5px",
+      });
       await expect(pdf.locator(".modified")).toHaveText("2 hours ago");
       await expect(rowNamed(page, "budget-2026.xlsx").locator(".modified")).toHaveText(
         label(labels, "fileTimeYesterday"),
