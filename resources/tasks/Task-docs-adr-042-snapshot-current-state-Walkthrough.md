@@ -64,7 +64,7 @@ changed_scope: rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-meta
 rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-metadata,filesquid-native,filesquid-ocfl,filesquid-prov,filesquid-server
 ```
 
-The head-commit run this scope requires, the full suite. The complete output of the run on commit `5fdf61c` (the first commit of this branch, with a clean tree) is in [Task-docs-adr-042-snapshot-current-state-hook.txt](./Task-docs-adr-042-snapshot-current-state-hook.txt), added in review round 1. It is the output as printed, except that three path prefixes of the machine it ran on are replaced by `<CARGO_TARGET_DIR>`, `<repo>` and `<TMPDIR>` and terminal colour codes are removed, because a walkthrough may hold no absolute machine path. The excerpt below is from the run before that commit, on the same tree: its output is 21,391 lines, so it is not copied whole here. The first 93 lines (steps 0 to 9, with the documentation verifiers) and the last lines are copied as printed. Between them the Cargo steps printed 446 `test result:` lines, 446 of them `ok`, with 6250 tests passed and 0 failed in all (counted from the output with `grep`), and the `@filesquid/ui` suite printed the Vitest totals shown below. Playwright and the packaged desktop window suite were not run: the hook skips them unless `FILESQUID_E2E=1` or `FILESQUID_DESKTOP_E2E=1` is set, as its output says. No coverage report was made: no coverage tool is approved for this repository.
+Historical first-commit full-suite run (`5fdf61c`, the first commit of this branch, with a clean tree): its complete output is in [Task-docs-adr-042-snapshot-current-state-hook.txt](./Task-docs-adr-042-snapshot-current-state-hook.txt), added in review round 1. Later review-round commits are summarised below, and the head-commit `Test scope:` line lives in the pull request description, as [REVIEW.md](../../REVIEW.md) allows. It is the output as printed, except that three path prefixes of the machine it ran on are replaced by `<CARGO_TARGET_DIR>`, `<repo>` and `<TMPDIR>` and terminal colour codes are removed, because a walkthrough may hold no absolute machine path. The excerpt below is from the run before that commit, on the same tree: its output is 21,391 lines, so it is not copied whole here. The first 93 lines (steps 0 to 9, with the documentation verifiers) and the last lines are copied as printed. Between them the Cargo steps printed 446 `test result:` lines, 446 of them `ok`, with 6250 tests passed and 0 failed in all (counted from the output with `grep`), and the `@filesquid/ui` suite printed the Vitest totals shown below. Playwright and the packaged desktop window suite were not run: the hook skips them unless `FILESQUID_E2E=1` or `FILESQUID_DESKTOP_E2E=1` is set, as its output says. No coverage report was made: no coverage tool is approved for this repository.
 
 ```text
 $ FULL=1 bash scripts/pre-commit.sh
@@ -176,6 +176,15 @@ Test Files  130 passed (130)
 ========================================
 exit=0
 ```
+
+## Review round 2
+
+Addressed all four findings from the round-2 review on `cb3759f`:
+
+1. **Metadata record read bound (`API-S-026`):** replaced the sentence that carried the retired 1 MiB snapshot-entity-file cap over to file and aggregate objects with the `metadata` store's 64 MiB record-size bound (`MAX_RECORD_BYTES`, which accommodates a virtual-collection aggregate record of up to 100,000 member identifiers) while keeping inventory digest verification for object files.
+2. **Manifest entity count (`ADR 042`, `API-S-039`, `Task API-F2.39`):** added the required entity count to `snapshot.json` and specified that readers refuse a manifest declaring more than 1,000,000 entities before reading any shard (treating the snapshot as absent).
+3. **Walkthrough run wording:** clarified that the `5fdf61c` output is the historical first-commit run and that the head-commit `Test scope:` line lives in the pull request description.
+4. **Vision wording (`FE-033`):** reworded `FE-033` so it reflects that the derived snapshot is consistent when complete, or else absent or marked not current and rebuilt from the authoritative objects.
 
 ## Mocked Environment Variables
 
