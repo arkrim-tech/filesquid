@@ -2,7 +2,7 @@
 
 Branch `feat/io-d.4-fsquid-ocfl-cli-linux-binaries`. Module task [IO-D.4](../plan.md), the one row of global Task FS-3.3 that Task AN-1.9 needs ([implementation plan](../../../../../../resources/implementation-plan.md#task-fs-3.3)). Global Task FS-3.3 stays open.
 
-Not done here, and moved to the new row [IO-D.5](../plan.md): the macOS and Windows binaries and the publication of a GitHub Release. No release was published, no hosted workflow was added, nothing is signed, and no built binary is committed.
+Not done here, and moved to the new row [IO-D.5](../plan.md): the macOS and Windows binaries and the publication of a GitHub Release. The owner tied the Windows binary to Release 0.5.0 or later on 2026-12-12 (verbatim: "tie IO-D.5 Windows to Release 0.5.0 or later"), and the row says so. No release was published, no hosted workflow was added, nothing is signed, and no built binary is committed.
 
 ## SRS-F-051: OCFL module
 
