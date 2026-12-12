@@ -47,8 +47,109 @@ Not changed, and why:
 
 ## Validation
 
-No test suite ran: the change scope is `docs`. `bash scripts/pre-commit.sh` on the head commit:
+The branch changes Markdown only, but two of the files are inside the `prov` crate's directory, so the change scope is `rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-native,filesquid-prov,filesquid-server` and the full suite is required. `FULL=1 bash scripts/pre-commit.sh` ran twice on commit `6db9049`, which holds every document change of this branch. The commit that adds this section changes this file only. The hook's summary line for the head commit is in the pull request description.
+
+Not run in either run: the Playwright suites and the desktop packaged-window suite, which the hook skips unless `FILESQUID_E2E=1` or `FILESQUID_DESKTOP_E2E=1` is set. No coverage report was produced.
+
+### First run: failed
+
+One step of the `filesquid-api` feature suite failed, in two scenarios, in the "module crate alone" step. The same suite had passed in the workspace step of the same run (589 scenarios, 447 passed, 142 skipped). The lines of the failure, as the hook printed them (the step is printed once per failing scenario; one is shown):
 
 ```text
-HOOK_OUTPUT
+   ✘  And no log line or journal entry should contain the presented handle
+      Step failed:
+      Defined: tests/features/content_handles_F-056.feature:101:5
+      Matched: crates/api/tests/support/content_steps.rs:485:1
+      Step panicked. Captured output: the refusal was logged
+589 scenarios (445 passed, 142 skipped, 2 failed)
+2211 steps (2067 passed, 142 skipped, 2 failed)
+error: test failed, to rerun pass `-p filesquid-api --test features`
+❌ Module crate alone: filesquid-api failed (137s).
+🚨 VALIDATION FAILED (test scope: full): fix the lint or test failures listed above before committing.
+❌ pre-commit failed: Lint and Test Validation (test scope: full)
+```
+
+The step asserts that a refused request left at least one captured log line. This branch changes no source file and no file that test reads, so the branch did not cause the failure. Its cause was not investigated here. It is reported to the orchestrator as a test that can fail without a code change.
+
+### Second run: passed
+
+Same commit, nothing changed in between. The hook printed about 19,000 lines. Below are its own result lines, selected with `grep -E "^(✅|❌|🚨|ℹ️|changed_scope:|Running Pre-Commit|=====)|scenarios \("` and otherwise unedited:
+
+```text
+changed_scope: full (FULL=1 is set)
+========================================
+Running Pre-Commit Hooks... (test scope: full)
+========================================
+✅ Branch Validation passed.
+✅ ./apps/filesquid/ui uniquely bound to 5173
+✅ ./apps/filesquid/ui uniquely bound to 4173
+✅ ./apps/imagesquid uniquely bound to 5174
+✅ ./apps/imagesquid uniquely bound to 4174
+✅ filesquid-server uniquely bound to 8083
+✅ Traceability Validation passed: 102 PRD requirements, 91 resolved SRS references.
+✅ Workspace Boundary validation passed.
+✅ Logging rule validation passed (no relevant staged files).
+✅ ./apps/filesquid is properly formatted.
+✅ ./apps/filesquid/ui is properly formatted.
+✅ ./apps/imagesquid is properly formatted.
+✅ Format validation passed.
+✅ ADR structure (ISO 42010) passed.
+✅ PRD allocation passed.
+✅ Plan traceability passed.
+✅ Relative links and anchors passed.
+✅ FileSquid and ImageSquid document boundary passed.
+✅ MVP queue, derived parts, checklist ticks and merge driver tests passed.
+✅ Derived progress parts passed.
+✅ Task cleanup passed.
+✅ Documentation validation passed.
+✅ Change scope validation passed (188 assertions).
+ℹ️  Test scope: full
+✅ Clippy passed (0s).
+589 scenarios (447 passed, 142 skipped)
+38 scenarios (30 passed, 8 skipped)
+13 scenarios (13 passed)
+72 scenarios (68 passed, 4 skipped)
+98 scenarios (97 passed, 1 skipped)
+16 scenarios (16 passed)
+14 scenarios (14 passed)
+166 scenarios (163 passed, 3 skipped)
+18 scenarios (18 passed)
+5 scenarios (5 passed)
+✅ Workspace tests passed (175s).
+72 scenarios (68 passed, 4 skipped)
+✅ Module crate alone: filesquid-core passed (0s).
+166 scenarios (163 passed, 3 skipped)
+✅ Module crate alone: filesquid-ocfl passed (12s).
+✅ Module crate alone: filesquid-metadata passed (1s).
+38 scenarios (30 passed, 8 skipped)
+✅ Module crate alone: filesquid-c2pa passed (2s).
+18 scenarios (18 passed)
+✅ Module crate alone: filesquid-prov passed (1s).
+589 scenarios (447 passed, 142 skipped)
+✅ Module crate alone: filesquid-api passed (77s).
+14 scenarios (14 passed)
+✅ Module crate alone: filesquid-native passed (0s).
+✅ Clippy (filesquid-metadata, all features) passed (1s).
+98 scenarios (97 passed, 1 skipped)
+✅ Tests (filesquid-metadata, all features) passed (2s).
+✅ wasm32 build (filesquid-metadata, default features off) passed (0s).
+✅ wasm32 build (filesquid-metadata, ocfl feature) passed (0s).
+✅ Clippy (filesquid-prov, all features) passed (0s).
+18 scenarios (18 passed)
+✅ Tests (filesquid-prov, all features) passed (1s).
+✅ wasm32 build (filesquid-prov) passed (0s).
+✅ wasm32 build (filesquid-prov, ocfl feature) passed (0s).
+✅ Rustdoc passed (2s).
+✅ Clippy (desktop, test-instrumented) passed (3s).
+79 scenarios (79 passed)
+✅ Desktop tests (test-instrumented) passed (45s).
+✅ ESLint passed (4s).
+✅ TypeScript passed (6s).
+✅ Vitest passed (56s).
+ℹ️  Playwright e2e skipped for apps/filesquid/ui (set FILESQUID_E2E=1 to run).
+ℹ️  Desktop packaged-window e2e skipped (set FILESQUID_DESKTOP_E2E=1 to run).
+✅ Lint and test validation passed (test scope: full).
+========================================
+✅ All Pre-Commit Hooks Passed! Test scope: full (411s)
+========================================
 ```
