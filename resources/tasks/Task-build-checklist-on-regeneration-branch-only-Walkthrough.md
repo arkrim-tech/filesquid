@@ -12,10 +12,10 @@ Traceability: [NFR-008](../prd.md#nfr-008-maintainability-and-verified-engineeri
 
 ## What changed
 
-- **Rule.** [task-workflow.md](../../.agents/rules/task-workflow.md#derived-progress-parts): the whole checklist is a derived part. A task branch ticks its box and edits its row only in its module `plan.md` and, for a global task, in `resources/implementation-plan.md`. A regeneration branch (`docs/progress-<date>`), opened once every open task pull request of the batch is merged, copies the ticks into the checklist, has its missing lines added or moved by hand, and then redraws the progress parts as before. The rule records the owner's sentence, says that the checklist on `main` can be behind the plans between regenerations and that the plans are the record, and takes precedence over the phrase "and the matching boxes in the repository-root resources/implementation-plan-checklist.md" in a row's Agent Prompt or Description. That phrase and its variants occur 389 times in the plans, and none was rewritten.
+- **Rule.** [task-workflow.md](../../.agents/rules/task-workflow.md#derived-progress-parts): the whole checklist is a derived part. A task branch ticks its box and edits its row only in its module `plan.md` and, for a global task, in `resources/implementation-plan.md`. A regeneration branch (`docs/progress-<date>`), opened once every open task pull request of the batch is merged (a pull request left open for the owner does not hold it back), copies the ticks into the checklist, has its missing lines added or moved by hand, and then redraws the progress parts as before. The rule records the owner's sentence, says that the checklist on `main` can be behind the plans between regenerations and that the plans are the record, and takes precedence over the phrase "and the matching boxes in the repository-root resources/implementation-plan-checklist.md" in a row's Agent Prompt or Description. That phrase and its variants occur 389 times in the plans, and none was rewritten.
 - **Other statements brought in line.** "Global versus module prompts" in the same rule; step 6 of the three engineer role files; the start-up steps, the instructions block, the Merge procedure bullet and the closing summary of the orchestrator role; the "Checkboxes and artifacts" table, the shared prompt template, the sentence under it and instruction 12 of [implementation-plan.md](../implementation-plan.md#instructions); the gate table of [local-verification.md](../../.agents/rules/local-verification.md#the-gates); the [README](../../README.md), "Run tests".
 - **Gate.** `scripts/docs/check_derived_parts.py`, run by `scripts/verify_docs.sh`: on a branch that is not a regeneration branch, any difference in the checklist from the commit shared with `origin/main` fails, with the fix in the message. `--restore` puts the file back. The block and the count are still named when they differ, and every earlier check still runs.
-- **Tooling.** `scripts/docs/checklist_ticks.py` (pure functions) and `scripts/docs/sync_checklist_ticks.py` (reads and writes). The script sets each checklist box to the tick of the row in the plan its line links. It reports every plan row with no checklist line and every checklist line with no plan row, and proposes no position. `--check` writes nothing. On a regeneration branch the gate runs `sync_checklist_ticks.py --check` and then `update_mvp_progress.py --check`.
+- **Tooling.** `scripts/docs/checklist_ticks.py` (pure functions) and `scripts/docs/sync_checklist_ticks.py` (reads and writes). The script sets each checklist box to the tick of the row in the plan its line links. It reports every plan row with no checklist line and every checklist line with no plan row, and proposes no position. `--check` writes nothing. It fails closed: a checkbox line it cannot read, in the checklist or in a plan, and a task ID with two rows in one plan are named as faults, nothing is written while one exists, and an argument other than `--check` is refused with exit code 2. On a regeneration branch the gate runs `sync_checklist_ticks.py --check` and then `update_mvp_progress.py --check`.
 
 Nothing is regenerated and nothing is ticked in this pull request. The checklist, the bar, the phase table and the total bullet are byte-identical to `origin/main`.
 
@@ -35,6 +35,10 @@ Checked at `origin/main` 0809a25 with the new script, before any other edit:
 - Plan rows with no checklist line: ten, all superseded, so none is reported. They are global Tasks 0.7, 1.9, 9.5 and 10.4, and module rows CP-0.8, CO-9.2, DE-D.1, MD-0.6, IO-1.3 and IO-D.2.
 
 So there is nothing to leave for the next regeneration branch from this pull request.
+
+## Review round 1
+
+The reviewer's nine findings were all taken. In the tooling: checkbox lines that the parsers cannot read and repeated task IDs are now faults (tests in `FaultTests`); only a global task's Description is read for the placement hint (`NamingTests`); an unknown argument is refused; the prose-box test now checks the line that holds the prose box. In the documents: the orchestrator's Merge procedure bullet points at the rule's numbered steps and no longer repeats part of them, and its trigger covers every change to a task row; this walkthrough states the owner-held exception and carries the coverage summary below.
 
 ## Left open
 
@@ -86,12 +90,22 @@ After the implementation:
 $ cd scripts/docs && python3 -m unittest -v test_checklist_ticks test_derived_parts
 test_each_difference_names_the_line_the_task_and_the_plan (test_checklist_ticks.DifferenceTests.test_each_difference_names_the_line_the_task_and_the_plan) ... ok
 test_no_difference_when_in_step (test_checklist_ticks.DifferenceTests.test_no_difference_when_in_step) ... ok
+test_a_checklist_box_in_another_bullet_style_is_named (test_checklist_ticks.FaultTests.test_a_checklist_box_in_another_bullet_style_is_named) ... ok
+test_a_plan_box_in_another_form_is_named (test_checklist_ticks.FaultTests.test_a_plan_box_in_another_form_is_named) ... ok
+test_a_repeated_task_id_in_one_plan_is_named (test_checklist_ticks.FaultTests.test_a_repeated_task_id_in_one_plan_is_named) ... ok
+test_well_formed_documents_have_no_fault (test_checklist_ticks.FaultTests.test_well_formed_documents_have_no_fault) ... ok
+test_a_description_that_continues_in_nested_bullets_is_read_whole (test_checklist_ticks.NamingTests.test_a_description_that_continues_in_nested_bullets_is_read_whole) ... ok
+test_a_link_in_another_field_is_not_a_dispatch (test_checklist_ticks.NamingTests.test_a_link_in_another_field_is_not_a_dispatch) ... ok
 test_a_box_in_prose_is_not_a_checklist_line (test_checklist_ticks.ParseTests.test_a_box_in_prose_is_not_a_checklist_line) ... ok
+test_a_repeated_plan_row_keeps_the_first_tick (test_checklist_ticks.ParseTests.test_a_repeated_plan_row_keeps_the_first_tick) ... ok
 test_checklist_boxes_name_their_task_and_source_plan (test_checklist_ticks.ParseTests.test_checklist_boxes_name_their_task_and_source_plan) ... ok
 test_plan_rows_carry_their_tick_and_whether_they_are_superseded (test_checklist_ticks.ParseTests.test_plan_rows_carry_their_tick_and_whether_they_are_superseded) ... ok
 test_the_source_plan_is_the_link_target_seen_from_the_checklist (test_checklist_ticks.ParseTests.test_the_source_plan_is_the_link_target_seen_from_the_checklist) ... ok
 test_a_line_with_no_row_fails_both_modes (test_checklist_ticks.ScriptTests.test_a_line_with_no_row_fails_both_modes) ... ok
+test_a_repeated_plan_row_fails_both_modes_and_nothing_is_written (test_checklist_ticks.ScriptTests.test_a_repeated_plan_row_fails_both_modes_and_nothing_is_written) ... ok
 test_a_row_with_no_line_fails_both_modes_and_is_left_for_a_person_to_place (test_checklist_ticks.ScriptTests.test_a_row_with_no_line_fails_both_modes_and_is_left_for_a_person_to_place) ... ok
+test_an_unknown_argument_is_refused_before_anything_is_read_or_written (test_checklist_ticks.ScriptTests.test_an_unknown_argument_is_refused_before_anything_is_read_or_written) ... ok
+test_an_unreadable_checklist_line_fails_both_modes_and_nothing_is_written (test_checklist_ticks.ScriptTests.test_an_unreadable_checklist_line_fails_both_modes_and_nothing_is_written) ... ok
 test_check_mode_fails_on_a_difference_names_the_fix_and_writes_nothing (test_checklist_ticks.ScriptTests.test_check_mode_fails_on_a_difference_names_the_fix_and_writes_nothing) ... ok
 test_check_mode_passes_when_in_step (test_checklist_ticks.ScriptTests.test_check_mode_passes_when_in_step) ... ok
 test_write_mode_copies_the_ticks_and_names_each_changed_box (test_checklist_ticks.ScriptTests.test_write_mode_copies_the_ticks_and_names_each_changed_box) ... ok
@@ -152,19 +166,50 @@ test_restore_checklist_takes_the_whole_base_file (test_derived_parts.RestoreTest
 test_restore_plan_keeps_estimates_and_takes_the_base_table_and_total (test_derived_parts.RestoreTests.test_restore_plan_keeps_estimates_and_takes_the_base_table_and_total) ... ok
 
 ----------------------------------------------------------------------
-Ran 66 tests in 3.670s
+Ran 76 tests in 3.914s
 
 OK
 ```
 
 ```
 $ python3 -m unittest discover -s scripts/docs -p 'test_*.py'   # the whole scripts/docs suite
-........................................................................................................................
+..................................................................................................................................
 ----------------------------------------------------------------------
-Ran 120 tests in 8.352s
+Ran 130 tests in 7.474s
 
 OK
 ```
+
+The tests for the review findings, before their fixes:
+
+```
+$ cd scripts/docs && python3 -m unittest test_checklist_ticks 2>&1 | grep -E '^(ERROR|FAIL):|^Ran|^FAILED|^OK'
+ERROR: test_a_checklist_box_in_another_bullet_style_is_named (test_checklist_ticks.FaultTests.test_a_checklist_box_in_another_bullet_style_is_named)
+ERROR: test_a_plan_box_in_another_form_is_named (test_checklist_ticks.FaultTests.test_a_plan_box_in_another_form_is_named)
+ERROR: test_a_repeated_task_id_in_one_plan_is_named (test_checklist_ticks.FaultTests.test_a_repeated_task_id_in_one_plan_is_named)
+ERROR: test_well_formed_documents_have_no_fault (test_checklist_ticks.FaultTests.test_well_formed_documents_have_no_fault)
+FAIL: test_a_description_that_continues_in_nested_bullets_is_read_whole (test_checklist_ticks.NamingTests.test_a_description_that_continues_in_nested_bullets_is_read_whole)
+FAIL: test_a_link_in_another_field_is_not_a_dispatch (test_checklist_ticks.NamingTests.test_a_link_in_another_field_is_not_a_dispatch)
+FAIL: test_a_repeated_plan_row_keeps_the_first_tick (test_checklist_ticks.ParseTests.test_a_repeated_plan_row_keeps_the_first_tick)
+FAIL: test_a_repeated_plan_row_fails_both_modes_and_nothing_is_written (test_checklist_ticks.ScriptTests.test_a_repeated_plan_row_fails_both_modes_and_nothing_is_written)
+FAIL: test_an_unknown_argument_is_refused_before_anything_is_read_or_written (test_checklist_ticks.ScriptTests.test_an_unknown_argument_is_refused_before_anything_is_read_or_written)
+FAIL: test_an_unreadable_checklist_line_fails_both_modes_and_nothing_is_written (test_checklist_ticks.ScriptTests.test_an_unreadable_checklist_line_fails_both_modes_and_nothing_is_written)
+Ran 36 tests in 0.006s
+FAILED (failures=6, errors=4)
+```
+
+Coverage. The repository has no coverage tool or threshold for the Python checkers under `scripts/docs/`, so this is the line count of the standard library's `trace` module over the two test files. It counts only lines run inside the test process. The tests of `check_derived_parts.py` that use a throwaway git repository run the script as a separate process, so its git and file functions show as not run here although those tests run them; the two new modules are tested in process.
+
+```
+$ cd scripts/docs && python3 -m trace --count --summary --missing -C "$TMPDIR/checklist-rule-trace" --ignore-dir=/usr --module unittest test_checklist_ticks test_derived_parts
+lines   cov%   module   (path)
+  115    55%   check_derived_parts   (scripts/docs/check_derived_parts.py)
+  128   100%   checklist_ticks   (scripts/docs/checklist_ticks.py)
+  103    98%   derived_parts   (scripts/docs/derived_parts.py)
+   68    94%   sync_checklist_ticks   (scripts/docs/sync_checklist_ticks.py)
+```
+
+The lines of `sync_checklist_ticks.py` not run in process are its two one-line file functions, which the tests replace, and the `__main__` guard. The git repository tests run all three through the real script.
 
 The new script on this branch, which leaves the checklist as `origin/main` has it:
 

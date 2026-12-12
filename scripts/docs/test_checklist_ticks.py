@@ -101,7 +101,12 @@ class ParseTests(unittest.TestCase):
         ])
 
     def test_a_box_in_prose_is_not_a_checklist_line(self):
-        self.assertNotIn(2, [box.line for box in ticks.parse_boxes(CHECKLIST)])
+        self.assertIn("- [ ] not a row.", CHECKLIST.split("\n")[2])
+        self.assertNotIn(3, [box.line for box in ticks.parse_boxes(CHECKLIST)])
+
+    def test_a_repeated_plan_row_keeps_the_first_tick(self):
+        repeated = MODULE_PLAN + "- [ ] **Task CO-0.1: Row 1 again**\n"
+        self.assertTrue(ticks.parse_plan_ticks(repeated)["CO-0.1"].done)
 
     def test_the_source_plan_is_the_link_target_seen_from_the_checklist(self):
         self.assertEqual(ticks.plan_path("./implementation-plan.md"), GLOBAL_PLAN)
@@ -184,6 +189,45 @@ class UnmatchedTests(unittest.TestCase):
         self.assertEqual(ticks.naming_tasks(PLAN), {"CO-0.1": ["0.1"], "CO-0.2": ["0.1"], "CO-0.3": ["0.2"]})
 
 
+class FaultTests(unittest.TestCase):
+    """A line that looks like a task box and cannot be read is named, never skipped."""
+
+    def test_well_formed_documents_have_no_fault(self):
+        self.assertEqual(ticks.unread_checklist_lines(CHECKLIST), [])
+        self.assertEqual(ticks.plan_faults(CORE_PLAN, MODULE_PLAN), [])
+        self.assertEqual(ticks.plan_faults(GLOBAL_PLAN, PLAN), [])
+
+    def test_a_checklist_box_in_another_bullet_style_is_named(self):
+        for line in ("    * [x] [CO-0.3](../apps/filesquid/crates/core/resources/plan.md) Row 3", "2) [ ] [Task 0.2](./implementation-plan.md) Beta",
+                     "    - [X] [CO-0.3](../apps/filesquid/crates/core/resources/plan.md) Row 3", "    - [ ] CO-0.3 Row 3 without a link"):
+            found = ticks.unread_checklist_lines(IN_STEP + line + "\n")
+            self.assertEqual(len(found), 1, line)
+            self.assertTrue(found[0].startswith("line 10: a checkbox line that is not in the checklist's form"), found)
+
+    def test_a_plan_box_in_another_form_is_named(self):
+        for line in ("* [x] **Task CO-0.4: Row 4**", "- [X] **Task CO-0.4: Row 4**", "- [ ] Task CO-0.4: Row 4", "  - [ ] **Task CO-0.4: Row 4**"):
+            found = ticks.plan_faults(CORE_PLAN, MODULE_PLAN + line + "\n")
+            self.assertEqual(found, [f"{CORE_PLAN} line 11: a checkbox line that is not a task row of the form '- [ ] **Task ID: title**'"], line)
+
+    def test_a_repeated_task_id_in_one_plan_is_named(self):
+        repeated = MODULE_PLAN + "- [ ] **Task CO-0.1: Row 1 again**\n"
+        self.assertEqual(ticks.plan_faults(CORE_PLAN, repeated), [f"{CORE_PLAN} line 11: CO-0.1 already has a task row on line 3"])
+
+
+class NamingTests(unittest.TestCase):
+    """Only a global task's Description is its dispatch list."""
+
+    def test_a_link_in_another_field_is_not_a_dispatch(self):
+        plan = PLAN.replace("  - **Status:** **Superseded** by Task 0.2.", "  - **Status:** **Superseded** by Task 0.2, see [CO-0.3](../apps/filesquid/crates/core/resources/plan.md).")
+        plan += "  - **Dependencies:** [CO-0.1](../apps/filesquid/crates/core/resources/plan.md)\n"
+        self.assertEqual(ticks.naming_tasks(plan), {"CO-0.1": ["0.1"], "CO-0.2": ["0.1"], "CO-0.3": ["0.2"]})
+
+    def test_a_description_that_continues_in_nested_bullets_is_read_whole(self):
+        plan = PLAN + "- [ ] **Task 0.4: Gamma**\n  - **Description:** Execute:\n    - [CO-0.4](../apps/filesquid/crates/core/resources/plan.md)\n  - **Dependencies:** [CO-0.1](../apps/filesquid/crates/core/resources/plan.md)\n"
+        self.assertEqual(ticks.naming_tasks(plan)["CO-0.4"], ["0.4"])
+        self.assertEqual(ticks.naming_tasks(plan)["CO-0.1"], ["0.1"])
+
+
 class ScriptTests(unittest.TestCase):
     """`sync_checklist_ticks.py` writes the ticks, or with `--check` only reports."""
 
@@ -238,6 +282,28 @@ class ScriptTests(unittest.TestCase):
         code, _printed, written = self.run_main(CHECKLIST, module=module)
         self.assertEqual(code, 1)
         self.assertEqual(ticks.tick_differences(written[0][1], plans(module=module)), [])
+
+
+    def test_an_unknown_argument_is_refused_before_anything_is_read_or_written(self):
+        for argv in (("--chek",), ("--check", "extra")):
+            code, printed, written = self.run_main(CHECKLIST, *argv)
+            self.assertEqual((code, written), (2, []), argv)
+            self.assertIn("Usage: python3 scripts/docs/sync_checklist_ticks.py [--check]", printed)
+
+    def test_an_unreadable_checklist_line_fails_both_modes_and_nothing_is_written(self):
+        odd = CHECKLIST + "    * [x] [CO-0.2](../apps/filesquid/crates/core/resources/plan.md#phase-f0) Row 2\n"
+        for argv in ((), ("--check",)):
+            code, printed, written = self.run_main(odd, *argv)
+            self.assertEqual((code, written), (1, []), argv)
+            self.assertIn("line 14: a checkbox line that is not in the checklist's form", printed)
+
+    def test_a_repeated_plan_row_fails_both_modes_and_nothing_is_written(self):
+        repeated = MODULE_PLAN + "- [ ] **Task CO-0.1: Row 1 again**\n"
+        for argv in ((), ("--check",)):
+            code, printed, written = self.run_main(CHECKLIST, *argv, module=repeated)
+            self.assertEqual((code, written), (1, []), argv)
+            self.assertIn("CO-0.1 already has a task row on line 3", printed)
+            self.assertIn("cannot be read", printed)
 
 
 if __name__ == "__main__":

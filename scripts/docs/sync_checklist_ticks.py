@@ -16,6 +16,11 @@ Purpose:
     moves or removes a line: where a line belongs in the dispatch order is
     decided by a person, who edits the checklist by hand and runs this again.
 
+    It fails closed. A checkbox line it cannot read, in the checklist or in a
+    plan, and a task ID with two rows in one plan are printed as faults, and
+    nothing is written while one exists. An argument other than `--check` is
+    refused before anything is read.
+
     The plans read are the implementation plan and the FileSquid module plans
     that `update_mvp_progress.py` reads. ImageSquid and Arkrim rows are not
     listed in the checklist.
@@ -27,8 +32,9 @@ Usage (from the repository root):
 Returns:
     Exit code 0 when the ticks are equal (after writing, in write mode) and
     every row and line has its counterpart. Exit code 1 when `--check` finds a
-    difference, or when either mode finds a row or a line with no counterpart.
-    Each problem is printed on its own line, followed by the fix.
+    difference, or when either mode finds a fault or a row or a line with no
+    counterpart. Exit code 2 for an unknown argument. Each problem is printed
+    on its own line, followed by the fix.
 """
 import pathlib
 import sys
@@ -40,6 +46,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHECKLIST = "resources/implementation-plan-checklist.md"
 PLANS = tuple(str(path.relative_to(progress.ROOT).as_posix()) for path in (progress.PLAN, *progress.PLAN_FILES))
 SYNC_COMMAND = "python3 scripts/docs/sync_checklist_ticks.py"
+USAGE = f"Usage: {SYNC_COMMAND} [--check]"
 
 
 def read_file(path: str) -> str:
@@ -52,16 +59,44 @@ def write_file(path: str, text: str):
     (ROOT / path).write_bytes(text.encode("utf-8"))
 
 
-def read_plans() -> tuple:
-    """Read and parse every plan the checklist is a view of.
+def read_plan_texts() -> dict:
+    """Read every plan the checklist is a view of; return plan path to text, the implementation plan first."""
+    return {path: read_file(path) for path in PLANS}
 
-    Returns:
-        A tuple of (plan path to parsed rows, the module-to-global naming of
-        the implementation plan).
+
+def find_faults(checklist: str, texts: dict) -> list:
+    """Return every line whose tick cannot be read for certain, in the checklist and in the plans.
+
+    Args:
+        checklist: The full checklist Markdown.
+        texts: Plan path to plan Markdown.
     """
-    texts = {path: read_file(path) for path in PLANS}
-    plans = {path: checklist_ticks.parse_plan_ticks(text) for path, text in texts.items()}
-    return plans, checklist_ticks.naming_tasks(texts[PLANS[0]])
+    faults = [f"{CHECKLIST} {message}" for message in checklist_ticks.unread_checklist_lines(checklist)]
+    for path, text in texts.items():
+        faults += checklist_ticks.plan_faults(path, text)
+    return faults
+
+
+def find_unmatched(checklist: str, texts: dict, plans: dict) -> list:
+    """Return every plan row with no checklist line and every checklist line with no plan row.
+
+    Args:
+        checklist: The full checklist Markdown.
+        texts: Plan path to plan Markdown, the implementation plan first.
+        plans: Plan path to the rows `checklist_ticks.parse_plan_ticks` read.
+    """
+    named = checklist_ticks.naming_tasks(texts[PLANS[0]])
+    return checklist_ticks.plan_rows_without_line(checklist, plans, named) + checklist_ticks.lines_without_plan_row(checklist, plans)
+
+
+def print_faults(faults: list):
+    """Print the lines that cannot be read, with what to do about them."""
+    if not faults:
+        return
+    print("These lines cannot be read for certain, so nothing is written:")
+    for message in faults:
+        print(f"  - {message}")
+    print(f"Correct them by hand (a task row is '- [ ] **Task ID: title**', once per plan), then run: {SYNC_COMMAND}")
 
 
 def print_unmatched(unmatched: list):
@@ -89,16 +124,24 @@ def main(argv: list) -> int:
     """Copy the plans' ticks into the checklist, or with `--check` compare only.
 
     Args:
-        argv: Command-line arguments; `--check` writes nothing.
+        argv: Command-line arguments; `--check` writes nothing. Any other
+            argument is refused, so a mistyped flag never writes.
 
     Returns:
         The process exit code.
     """
-    checking = "--check" in argv
-    checklist = read_file(CHECKLIST)
-    plans, named = read_plans()
+    if any(argument != "--check" for argument in argv) or len(argv) > 1:
+        print(USAGE)
+        return 2
+    checking = bool(argv)
+    checklist, texts = read_file(CHECKLIST), read_plan_texts()
+    faults = find_faults(checklist, texts)
+    if faults:
+        print_faults(faults)
+        return 1
+    plans = {path: checklist_ticks.parse_plan_ticks(text) for path, text in texts.items()}
     differences = checklist_ticks.tick_differences(checklist, plans)
-    unmatched = checklist_ticks.plan_rows_without_line(checklist, plans, named) + checklist_ticks.lines_without_plan_row(checklist, plans)
+    unmatched = find_unmatched(checklist, texts, plans)
     print_differences(differences, checking)
     if differences and not checking:
         write_file(CHECKLIST, checklist_ticks.sync_ticks(checklist, plans))

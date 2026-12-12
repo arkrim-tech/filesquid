@@ -132,7 +132,7 @@ npm run report                                          # writes the test report
 ```sh
 python3 scripts/docs/check_derived_parts.py             # the hook's check: untouched on a task branch, in step with the rows on docs/progress-<date>
 python3 scripts/docs/check_derived_parts.py --restore   # a task branch that changed them: put main's checklist and derived parts back, keep the rows of the plans
-python3 scripts/docs/sync_checklist_ticks.py            # docs/progress-<date> only, first: copy the plans' ticks into the checklist; it lists every plan row with no checklist line and every line with no plan row, to be placed by hand
+python3 scripts/docs/sync_checklist_ticks.py            # docs/progress-<date> only, first: copy the plans' ticks into the checklist; it lists every plan row with no checklist line and every line with no plan row, to be placed by hand, and writes nothing while a checkbox line cannot be read or a task ID has two rows in one plan
 python3 scripts/docs/sync_checklist_ticks.py --check    # fail if the checklist's ticks differ from the plans', or a row or line has no counterpart; writes nothing
 python3 scripts/docs/update_mvp_progress.py             # docs/progress-<date> only, after the ticks: redraw the block, the bar, the count and the phase table (asks GitHub for the open pull requests through gh)
 python3 scripts/docs/update_mvp_progress.py --offline   # the same without asking GitHub; the recorded pull requests and timestamp are kept, and it is refused when the block records no timestamp

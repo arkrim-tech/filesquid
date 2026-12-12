@@ -21,6 +21,12 @@ Purpose:
     - a plan row with no checklist line (a superseded row needs none);
     - a checklist line with no plan row.
 
+    Nothing that looks like a task box is skipped in silence. A checkbox line
+    that is not in the form this module reads (another bullet style, a
+    capital `X`, a missing link) and a task ID that has two rows in one plan
+    are faults: `unread_checklist_lines` and `plan_faults` name them, and the
+    script writes nothing while one exists.
+
 Usage:
     import checklist_ticks
     plans = {path: checklist_ticks.parse_plan_ticks(text) for path, text in texts.items()}
@@ -36,6 +42,9 @@ CHECKLIST_DIR = "resources"
 GLOBAL_PLAN = "resources/implementation-plan.md"
 BOX = re.compile(r"^(\s*(?:\d+\.|-) \[)([ x])(\] \[(Task )?([^\]]+)\]\(([^)#\s]+)(?:#[^)]*)?\).*)$")
 PLAN_ROW = re.compile(r"^- \[([ x])\] \*\*Task ([^:*]+):")
+CHECKBOX = re.compile(r"^\s*(?:\d+[.)]|[-*+])\s+\[[ xX]?\]")
+DESCRIPTION = "  - **Description:**"
+FIELD = re.compile(r"^  - \*\*")
 MODULE_LINK = re.compile(r"\[([^\]]+)\]\([^)\s]*plan\.md(?:#[^)]*)?\)")
 
 
@@ -112,18 +121,64 @@ def parse_plan_ticks(plan: str) -> dict:
         plan: The Markdown of the implementation plan or of a module plan.
 
     Returns:
-        A dict from task ID to `PlanTick`, in file order.
+        A dict from task ID to `PlanTick`, in file order. When an ID has two
+        rows the first is kept and the later one, with its fields, is left
+        out; `plan_faults` reports it.
     """
     rows = {}
     current = None
     for line in plan.split("\n"):
         row = PLAN_ROW.match(line)
         if row:
-            current = row.group(2).strip()
-            rows[current] = PlanTick(row.group(1) == "x")
+            current = None if row.group(2).strip() in rows else row.group(2).strip()
+            if current:
+                rows[current] = PlanTick(row.group(1) == "x")
         elif current and line.startswith(derived_parts.STATUS_SUPERSEDED):
             rows[current].superseded = True
     return rows
+
+
+def unread_checklist_lines(checklist: str) -> list:
+    """Return one message for each checkbox line of the checklist that `parse_boxes` cannot read.
+
+    Args:
+        checklist: The full checklist Markdown.
+
+    Returns:
+        Messages in file order. A checkbox line is any line that starts, after
+        its indentation, with a list marker and a box. Its tick could neither
+        be copied nor checked, so it is a fault and not a line to skip.
+    """
+    form = "'N. [ ] [Task ID](plan)' or '    - [ ] [ID](plan)'"
+    return [
+        f"line {number}: a checkbox line that is not in the checklist's form {form}"
+        for number, line in enumerate(checklist.split("\n"), 1)
+        if CHECKBOX.match(line) and not BOX.match(line)
+    ]
+
+
+def plan_faults(path: str, plan: str) -> list:
+    """Return one message for each line of a plan whose tick cannot be read for certain.
+
+    Args:
+        path: Repository-relative path of the plan, for the message.
+        plan: The plan Markdown.
+
+    Returns:
+        Messages in file order: a checkbox line that is not a task row, and a
+        task row whose ID already has a row earlier in the same plan.
+    """
+    first_seen = {}
+    found = []
+    for number, line in enumerate(plan.split("\n"), 1):
+        row = PLAN_ROW.match(line)
+        if row and row.group(2).strip() in first_seen:
+            found.append(f"{path} line {number}: {row.group(2).strip()} already has a task row on line {first_seen[row.group(2).strip()]}")
+        elif row:
+            first_seen[row.group(2).strip()] = number
+        elif CHECKBOX.match(line):
+            found.append(f"{path} line {number}: a checkbox line that is not a task row of the form '- [ ] **Task ID: title**'")
+    return found
 
 
 def plan_row(box: Box, plans: dict):
@@ -197,11 +252,29 @@ def lines_without_plan_row(checklist: str, plans: dict) -> list:
     return found
 
 
+def description_lines(block: list) -> list:
+    """Return the lines of a task block's Description field.
+
+    Args:
+        block: The lines of one task block, its row first.
+
+    Returns:
+        The `**Description:**` line and the more deeply indented lines that
+        continue it, up to the task's next field. Empty when it has none.
+    """
+    start = next((index for index, line in enumerate(block) if line.startswith(DESCRIPTION)), None)
+    if start is None:
+        return []
+    end = next((index for index in range(start + 1, len(block)) if FIELD.match(block[index])), len(block))
+    return block[start:end]
+
+
 def naming_tasks(global_plan: str) -> dict:
-    """Return, for each module task, the global tasks whose row links it.
+    """Return, for each module task, the global tasks whose Description links it.
 
     A global task's Description is its dispatch list: it links each module
-    task into that module's `plan.md`. The result is a hint for the person who
+    task into that module's `plan.md`. A link in another field (Status,
+    Dependencies) is a mention, not a dispatch, and is not read. The result is a hint for the person who
     places a missing checklist line. A task named only inside a range
     (`CO-0.1 through CO-0.4`) is not found, and gets no hint.
 
@@ -216,7 +289,7 @@ def naming_tasks(global_plan: str) -> dict:
         row = PLAN_ROW.match(block[0])
         if not row:
             continue
-        for module_id in MODULE_LINK.findall("\n".join(block[1:])):
+        for module_id in MODULE_LINK.findall("\n".join(description_lines(block))):
             tasks = named.setdefault(module_id, [])
             if row.group(2).strip() not in tasks:
                 tasks.append(row.group(2).strip())
