@@ -1,6 +1,6 @@
 # Walkthrough: five technical diagrams in the network vision
 
-Work on branch `docs/network-vision-diagrams`, 2026-12-12. Documents and images only. No file inside a crate or npm package changed, so the change scope is `docs`.
+Work on branch `docs/network-vision-diagrams`, 2026-12-12. Documents and images only. No file inside a crate or npm package changed, so the change scope is `docs`. TDD-ENFORCE: Not applicable - documentation update.
 
 ## What changed
 
@@ -20,7 +20,8 @@ The diagrams restate the vision and add no requirement. Diagram 05 is marked as 
 
 ## Limits
 
-- The vision does not state the order of signing, signature checking and timestamping of a holdings list. Diagram 03 shows sign, check, date; that order is the drafter's reading and is not a decision.
+- The vision does not state the order of signing, signature checking and timestamping of a holdings list. Diagram 03 shows sign, check, date; that order is the drafter's reading and is not a decision, and a note under the diagram in the vision says so.
+- The hierarchy in diagram 02 is one example. A note under the diagram in the vision says that the vocabulary of aggregate types is open and states the virtual-collection rule.
 - The SVG files were produced by a script that is not in the repository. They are edited by hand from here on, like the other illustrations in the folder.
 - The root README's "About this project" section was reviewed and needs no change.
 
@@ -28,7 +29,13 @@ The diagrams restate the vision and add no requirement. Diagram 05 is marked as 
 
 Each file was rendered to PNG with Inkscape while it was drafted and checked by eye for text that overflowed or collided. The committed PNG of diagram 05, rendered after its last change, was checked the same way.
 
-`xmllint --noout` on each file:
+`xmllint --noout` prints nothing for a well-formed file, so the check ran in a loop that prints a marker for each file that passes, from the repository root:
+
+```bash
+for f in resources/assets/archivesnetworkxyz/d-0*.svg; do xmllint --noout "$f" && echo "ok $f"; done
+```
+
+Its output:
 
 ```text
 ok resources/assets/archivesnetworkxyz/d-01-deployment-map.svg

@@ -83,6 +83,8 @@ The FileSquid desktop application is not part of this design. With sync in scope
 
 ![Diagram 02: Inside a node, software and what it stores](./assets/archivesnetworkxyz/d-02-inside-a-node.svg)
 
+The hierarchy that diagram 02 draws (collection, series, folder or album, file) is one example and not a schema. The vocabulary of aggregate types is open, an aggregate of any type other than a library or a virtual collection may be a parent, and a virtual collection keeps its ordered member list in its own record ([Core Features](#core-features), [ADR 042](./architecture/042-aggregate-objects-and-parent-links.md)).
+
 ## Target Users & Customer Profile
 
 ![Illustration: Target Users & Customer Profile](./assets/archivesnetworkxyz/02-target-users-customer-profile.svg)
@@ -130,6 +132,8 @@ The buyers are public bodies and organisations that have decided, or been told, 
 ![Diagram 03: From a raw folder to a sealed list](./assets/archivesnetworkxyz/d-03-deposit-to-sealed-list.svg)
 
 ![Diagram 04: Keeping every copy right, and leaving](./assets/archivesnetworkxyz/d-04-replicate-audit-exit.svg)
+
+Diagram 03 draws the custodians' signing, the checking of their signatures and the dating by the timestamp authorities in one order. This vision does not fix that order. The sequence shown is illustrative and binds nothing.
 
 ## User Requirements
 
