@@ -311,10 +311,35 @@ Feature: Reusable filesquid-metadata engine
       | a virtual collection without its member list       | missing field            |
       | a purge time before the deletion time              | purge before deletion    |
       | a header field the format does not have            | malformed                |
+      | no closing line and a near miss of one before the schema line | malformed     |
 
   Scenario: A file record with a header field the format does not have is refused
     When I read a file record with a header field the format does not have
     Then the file record should be refused as malformed
+
+  # MD-S-015, owner decision 2026-12-12: "treat those file records as malformed"
+  Scenario Outline: A file record that is not written as the format writes it is reported as malformed
+    When I read a file record written with <fault>
+    Then the file record should be refused as malformed
+
+    Examples:
+      | fault                               |
+      | a front matter that is never closed |
+      | CRLF line endings                   |
+      | a byte order mark                   |
+
+  Scenario Outline: A broken text that is not a file record is not reported as a malformed file record
+    When I read a <text> with <fault> as a file record
+    Then the file record should be refused as an unsupported schema
+
+    Examples:
+      | text              | fault                               |
+      | plain metadata.md | a front matter that is never closed |
+      | plain metadata.md | CRLF line endings                   |
+      | plain metadata.md | a byte order mark                   |
+      | aggregate record  | a front matter that is never closed |
+      | aggregate record  | CRLF line endings                   |
+      | aggregate record  | a byte order mark                   |
 
   Scenario: An aggregate record is kept only in the object its identifier names
     When I commit an aggregate record whose identifier names another object

@@ -667,16 +667,23 @@ fn unreadable(text: &str) -> AggregateError {
 
 /// Whether `text` opens a front matter and names the aggregate schema in
 /// it: after any leading white space and byte order marks, in either
-/// order, its first line is `---`, and a top-level line before the next `---` line, or
-/// before the end of the text when there is none, names the schema
-/// ([`names_schema_line`]). Lines are compared without their trailing
-/// white space, so a carriage return does not hide either line. A schema
-/// line in the body does not count. The loop is bounded by the lines of
-/// the text.
+/// order, its first line is `---`, with or without trailing white space,
+/// and a top-level line before the closing line, or before the end of the
+/// text when there is none, names the schema ([`names_schema_line`]).
+///
+/// The closing line is the one [`front_matter`] closes on: a line that is
+/// exactly `---`. A line that only looks like it (`--- `, or `---` and a
+/// carriage return) closes nothing here either, so it cannot hide a schema
+/// line after it and have a broken aggregate record read as a plain
+/// record. A schema line after a line that is exactly `---` is in the body
+/// and does not count. In a text whose lines all end in a carriage return
+/// and a line feed no line is exactly `---`, so every top-level line of it
+/// counts. A carriage return at the end of the schema line does not hide
+/// it. The loop is bounded by the lines of the text.
 fn names_schema(text: &str) -> bool {
     let text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-    let mut lines = text.lines().map(str::trim_end);
-    if lines.next() != Some("---") {
+    let mut lines = text.split('\n');
+    if lines.next().map(str::trim_end) != Some("---") {
         return false;
     }
     lines

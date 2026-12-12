@@ -698,6 +698,91 @@ fn a_text_that_does_not_name_the_aggregate_schema_in_its_front_matter_is_not_an_
     assert_eq!(record.get("dcterms:title").unwrap().value, "Harbour");
 }
 
+#[test]
+fn only_a_line_that_is_exactly_three_hyphens_ends_the_search_for_the_schema_line() {
+    let plain = "---\ndcterms:\n  title: Harbour\n---\n";
+    let in_body = format!("{plain}\nschema: filesquid.aggregate.v1\n");
+    assert_eq!(
+        AggregateRecord::from_markdown(&in_body),
+        Err(AggregateError::UnsupportedSchema),
+        "after a closing line that is exactly `---` the line is in the body"
+    );
+    let near_close = in_body.replace("\n---\n", "\n--- \n");
+    let crlf = in_body.replace('\n', "\r\n");
+    for (name, text) in [("`--- `", &near_close), ("CRLF", &crlf)] {
+        let parsed = AggregateRecord::from_markdown(text);
+        assert!(
+            matches!(parsed, Err(AggregateError::Malformed(_))),
+            "{name}: no line closes the front matter, so the schema line is in it: {parsed:?}"
+        );
+    }
+}
+
+/// The three faults of a file record the owner named on 2026-12-12 ("treat
+/// those file records as malformed").
+fn broken_file_records() -> Vec<(&'static str, String)> {
+    let text = file_record().to_markdown();
+    vec![
+        ("an unclosed front matter", unclosed(&text)),
+        ("CRLF line endings", text.replace('\n', "\r\n")),
+        ("a byte order mark", format!("\u{feff}{text}")),
+    ]
+}
+
+#[test]
+fn a_broken_file_record_is_reported_as_malformed_and_never_written_over() {
+    for (name, broken) in broken_file_records() {
+        let rig = Rig::memory();
+        rig.seed(
+            FILE_OBJECT,
+            &[
+                (import::STORED, b"pixels".as_slice()),
+                (import::RECORD, broken.as_bytes()),
+            ],
+        );
+        let store = rig.store();
+        let read = ready(store.read_file_record(&file()));
+        assert!(
+            matches!(read, Err(StoreError::Record(RecordError::Malformed(_)))),
+            "{name}: {:?}",
+            read.err()
+        );
+        let write = ready(store.commit_file_record_with(
+            &file(),
+            &file_record(),
+            &CommitOptions::default(),
+        ));
+        assert!(
+            matches!(write, Err(StoreError::Record(RecordError::Malformed(_)))),
+            "{name}: {:?}",
+            write.err()
+        );
+        let save = ready(store.save(&file(), &Default::default()));
+        assert!(
+            matches!(save, Err(StoreError::Record(RecordError::Malformed(_)))),
+            "{name}: {:?}",
+            save.err()
+        );
+        assert_eq!(rig.versions(FILE_OBJECT), ["v1"], "{name}");
+    }
+}
+
+#[test]
+fn a_broken_file_record_at_the_default_path_is_not_replaced_by_plain_statements() {
+    for (name, broken) in broken_file_records() {
+        let rig = Rig::memory();
+        let plain = FileRef::new(FILE_OBJECT, "metadata.md").unwrap();
+        rig.seed(FILE_OBJECT, &[("metadata.md", broken.as_bytes())]);
+        let save = ready(rig.store().save(&plain, &Default::default()));
+        assert!(
+            matches!(save, Err(StoreError::Record(RecordError::Malformed(_)))),
+            "{name}: {:?}",
+            save.err()
+        );
+        assert_eq!(rig.versions(FILE_OBJECT), ["v1"], "{name}");
+    }
+}
+
 /// The shapes of a record that is almost an aggregate record (owner
 /// decision 2026-12-12: each is refused as malformed).
 fn near_misses() -> Vec<(&'static str, String)> {
@@ -748,7 +833,26 @@ fn near_misses() -> Vec<(&'static str, String)> {
             "a closing line with trailing white space",
             text.replace("\n---\n", "\n--- \n"),
         ),
+        (
+            "no closing line, and three hyphens and a space before the schema line",
+            unclosed(&text.replacen("---\n", "---\nexif:\n--- \n", 1)),
+        ),
+        (
+            "no closing line, and three hyphens and a carriage return before the schema line",
+            unclosed(&text.replacen("---\n", "---\nexif:\n---\r\n", 1)),
+        ),
+        (
+            "CRLF line endings, and three hyphens and a space before the schema line",
+            text.replacen("---\n", "---\nexif:\n--- \n", 1)
+                .replace('\n', "\r\n"),
+        ),
     ]
+}
+
+/// `text` without the line that closes its front matter.
+fn unclosed(text: &str) -> String {
+    let open = text.strip_suffix("---\n").expect("the closing line");
+    open.to_string()
 }
 
 #[test]
