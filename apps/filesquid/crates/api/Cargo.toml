@@ -316,3 +316,7 @@ path = "tests/integration/recently_deleted.rs"
 [[test]]
 name = "unit_aggregate_profile"
 path = "tests/unit/aggregate_profile.rs"
+
+[[test]]
+name = "performance_aggregate_profile"
+path = "tests/performance/aggregate_profile.rs"

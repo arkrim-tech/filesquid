@@ -20,7 +20,7 @@
 //! of API-S-037; the create-collection route of API-S-019; the self-scoped journal
 //! route of API-S-031; and the row facts, the Recent view, the destination route, the
 //! history bytes and the refusal sub-codes of API-S-011, API-S-012, API-S-014 and
-//! API-S-021).
+//! API-S-021; and the aggregate objects, parent links and derived snapshot of API-S-039).
 //!
 //! Scenarios that need domain operations not built yet (import, journal-linked renames, the metadata writes
 //! beyond the API-S-035 routes, such as the inspector's EXIF edits, C2PA scans, sync) or the
@@ -130,6 +130,12 @@ mod drive_steps;
 mod drive_catalog;
 #[path = "support/expiry_interval_steps.rs"]
 mod expiry_interval_steps;
+
+#[path = "support/aggregate_fixture.rs"]
+mod aggregate_fixture;
+
+#[path = "support/aggregate_steps.rs"]
+mod aggregate_steps;
 #[path = "support/global_logs.rs"]
 mod global_logs;
 #[path = "support/journal_steps.rs"]
@@ -257,6 +263,7 @@ struct MonitorWorld {
     home: home_steps::HomeWorld,
     own_journal: own_journal_steps::OwnJournalWorld,
     collections: create_collection_steps::CollectionWorld,
+    aggregates: aggregate_steps::AggregateWorld,
 }
 
 impl std::fmt::Debug for MonitorWorld {

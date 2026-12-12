@@ -573,7 +573,10 @@ async fn has_snapshot<B: StorageBackend>(backend: &B) -> Result<bool, CanonicalE
 }
 
 /// Whether the storage root holds an object at `root`: its object declaration exists.
-async fn has_object<B: StorageBackend>(backend: &B, root: &str) -> Result<bool, CanonicalError> {
+pub(crate) async fn has_object<B: StorageBackend>(
+    backend: &B,
+    root: &str,
+) -> Result<bool, CanonicalError> {
     let declaration = Declaration::object(SpecVersion::V1_1).file_name();
     let key = StorageKey::new(&format!("{root}/{declaration}"))
         .map_err(|e| CanonicalError::from(ReadError::Storage(e)))?;

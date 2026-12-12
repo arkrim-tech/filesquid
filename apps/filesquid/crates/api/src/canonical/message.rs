@@ -62,6 +62,14 @@ pub fn message_operation_id(message: &str) -> Option<String> {
     value.get("operation_id")?.as_str().map(str::to_string)
 }
 
+/// The version message of a version of the derived snapshot published last by the operation
+/// `operation_id` (API-S-039): it names the operation and carries no receipt, because each
+/// change has its receipt on the object it changed. Pure.
+pub fn snapshot_message(operation_id: &str) -> String {
+    let json = serde_json::json!({ "operation_id": operation_id });
+    format!("{OPERATION_PREFIX}{json}")
+}
+
 /// The [`crate::trace_layer::activity_span`] of a commit whose version message is
 /// `message`, so the engine's warnings during that commit are journaled with its operation
 /// ID (API-S-031); a disabled span when the message names none.
