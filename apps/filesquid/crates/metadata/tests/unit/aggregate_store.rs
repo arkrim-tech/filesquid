@@ -578,3 +578,35 @@ fn a_concurrent_change_of_another_field_of_the_same_record_is_a_conflict() {
     assert_eq!(read(&rig), theirs, "nothing is merged or overwritten");
     assert_eq!(rig.versions(OBJECT), ["v1", "v2"]);
 }
+
+#[test]
+fn a_statements_only_read_reports_a_malformed_aggregate_record() {
+    let rig = Rig::memory();
+    let broken = folder()
+        .to_markdown()
+        .replace("order: null\n", "order: null\ncolour: \"red\"\n");
+    rig.seed(OBJECT, &[(RECORD, broken.as_bytes())]);
+    let load = ready(rig.store().load(&aggregate()));
+    assert!(
+        matches!(
+            load,
+            Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+        ),
+        "not read as if it were a plain metadata.md: {:?}",
+        load.err()
+    );
+    let plain = FileRef::new(
+        "urn:uuid:11111111-1111-4111-8111-111111111111",
+        "metadata.md",
+    )
+    .unwrap();
+    rig.seed(
+        plain.object_id(),
+        &[("metadata.md", b"---\ndcterms:\n  title: Harbour\n---\n")],
+    );
+    let record = ready(rig.store().load(&plain)).expect("a plain metadata.md still loads");
+    assert_eq!(record.get("dcterms:title").unwrap().value, "Harbour");
+    import_file(&rig);
+    let statements = ready(rig.store().load(&file())).expect("a file record still loads");
+    assert!(statements.get("dcterms:title").is_none());
+}
