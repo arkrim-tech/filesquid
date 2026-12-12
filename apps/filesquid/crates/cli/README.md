@@ -6,7 +6,7 @@ Builds `fsquid`, the one FileSquid command-line tool ([ADR 036](../../../../reso
 - `fsquid <module> <command> [args]` always works, for example `fsquid metadata get dcterms:title`. `fsquid <module>` prints that module's help.
 - `validate` always needs its module: `fsquid metadata validate dcterms:title`. `fsquid validate` exits with code 2 and names the grouped forms.
 
-Modules today: `metadata` (from [`filesquid-metadata`](../metadata/README.md)). OCFL and C2PA commands join through their own tasks. Each module keeps its command logic in its library; this crate only routes. A test fails when two modules define the same command name that is not qualifier-only, when a module name equals a command name, or when another crate declares a CLI binary.
+Modules today: `metadata` (from [`filesquid-metadata`](../metadata/README.md)) and, on native Linux and macOS builds behind the default `archive` feature, `archive` (from [`filesquid-archive`](../archive/README.md), providing `fsquid deposit` / `fsquid archive deposit` and `fsquid sync` / `fsquid archive sync`, which currently answer that they are not built yet). OCFL and C2PA commands join through their own tasks. Each module keeps its command logic in its library; this crate only routes. A test fails when two modules define the same command name that is not qualifier-only, when a module name equals a command name, or when another crate declares a CLI binary.
 
 FileSquid hosts link the module libraries and MUST NOT shell out to `fsquid` for canonical I/O.
 

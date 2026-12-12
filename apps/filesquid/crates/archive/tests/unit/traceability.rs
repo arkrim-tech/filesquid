@@ -26,11 +26,13 @@ fn srs_rows() -> BTreeSet<String> {
 /// `(file name, text)` of every feature file, sorted by name.
 fn feature_files() -> Vec<(String, String)> {
     let dir = crate_dir().join("tests/features");
+    let mut entries = fs::read_dir(dir).expect("tests/features");
     let mut files = Vec::new();
-    for entry in fs::read_dir(dir)
-        .expect("tests/features")
-        .take(MAX_FEATURE_FILES)
-    {
+    for _ in 0..MAX_FEATURE_FILES {
+        let Some(entry) = entries.next() else {
+            files.sort();
+            return files;
+        };
         let path = entry.expect("entry").path();
         if path.extension().is_some_and(|ext| ext == "feature") {
             let name = path
@@ -41,6 +43,10 @@ fn feature_files() -> Vec<(String, String)> {
             files.push((name, fs::read_to_string(&path).expect("feature")));
         }
     }
+    assert!(
+        entries.next().is_none(),
+        "more than {MAX_FEATURE_FILES} entries in tests/features; raise MAX_FEATURE_FILES after review"
+    );
     files.sort();
     files
 }

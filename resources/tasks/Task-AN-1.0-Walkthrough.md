@@ -44,7 +44,7 @@ Where the documents differ, the SRS follows the ADRs and lists the differences i
 Reported because the environment's setup script is unproven. All were found. Two things to note: the ZFS userland is installed but its kernel module cannot be loaded here, so no pool can be made in this lane; `step` and `step-ca` are development builds without a release number.
 
 ```text
-$ /opt/openssl-3.5/bin/openssl version
+$ <openssl-3.5-bin> version
 OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
 $ openssl version
 OpenSSL 3.0.13 30 Jan 2024 (Library: OpenSSL 3.0.13 30 Jan 2024)
@@ -77,25 +77,27 @@ $ clamscan --version
 ClamAV 1.5.5
 $ sf -version
 siegfried 1.11.9
-/root/.local/share/siegfried/default.sig (2026-09-27T12:04:02+10:00)
+<siegfried-sig> (2026-09-27T12:04:02+10:00)
 $ chronyd --version
 chronyd (chrony) version 4.5 (+CMDMON +NTP +REFCLOCK +RTC +PRIVDROP +SCFILTER +SIGND +ASYNCDNS +NTS +SECHASH +IPV6 -DEBUG)
 $ ssh -Q kex | grep mlkem
 mlkem768nistp256-sha256
 mlkem768x25519-sha256
 $ ssh-keygen (no version flag; part of the OpenSSH above)
-/usr/local/bin/ssh
-/usr/local/bin/ssh-keygen
-/usr/local/sbin/sshd
+<ssh-bin>
+<ssh-keygen-bin>
+<sshd-bin>
 $ dpkg-query -W zfsutils-linux
 zfsutils-linux	2.2.2-0ubuntu9.5
-$ /opt/openssl-3.5/bin/openssl list -signature-algorithms | grep -ciE "ml-dsa-65|slh-dsa-sha2-192s|ed25519"
+$ <openssl-3.5-bin> list -signature-algorithms | grep -ciE "ml-dsa-65|slh-dsa-sha2-192s|ed25519"
 5
 ```
 
 ## Test runs
 
-Commands ran from `apps/filesquid/` unless a `cd` or a `scripts/` path shows otherwise, with `CARGO_TARGET_DIR` set to a shared target and `TMPDIR=/dev/shm/an-1.0`. Lines that only say `Compiling` or `Checking` are left out; nothing else is.
+`Test scope: full` (required for `rust:` / `scripts/` changes; see `scripts/changed_scope.sh`).
+
+Commands ran from `apps/filesquid/` unless a `cd` or a `scripts/` path shows otherwise, with `CARGO_TARGET_DIR` set to a shared target and `TMPDIR=<tmpdir>`. Lines that only say `Compiling` or `Checking` are left out.
 
 ### Failing first
 
@@ -104,7 +106,7 @@ The gate and the traceability tests before the check and the prefix existed:
 ```text
 $ python3 scripts/lib/test_archive_isolation.py
 Traceback (most recent call last):
-  File "/home/user/filesquid/scripts/lib/test_archive_isolation.py", line 24, in <module>
+  File "<repo>/scripts/lib/test_archive_isolation.py", line 24, in <module>
     import archive_isolation  # noqa: E402
     ^^^^^^^^^^^^^^^^^^^^^^^^
 ModuleNotFoundError: No module named 'archive_isolation'
@@ -122,7 +124,7 @@ The crate's tests before `src/lib.rs` existed:
 ```text
 $ cargo test -p filesquid-archive --test unit_modules
    Compiling tokio v1.53.3
-   Compiling filesquid-archive v0.1.0 (/home/user/filesquid/apps/filesquid/crates/archive)
+   Compiling filesquid-archive v0.1.0 (<repo>/apps/filesquid/crates/archive)
 error: couldn't find file `crates/archive/src/lib.rs`
 
 error: could not compile `filesquid-archive` (lib) due to 1 previous error
@@ -136,7 +138,9 @@ $ cargo test -p filesquid-cli --test unit_archive
 test the_archive_feature_gates_the_dependency_and_is_on_by_default ... FAILED
 test the_archive_layer_is_an_optional_dependency_of_native_targets_only ... FAILED
 thread 'the_archive_feature_gates_the_dependency_and_is_on_by_default' (15115) panicked at crates/cli/tests/unit/archive.rs:35:5:
+assertion failed: text.contains("archive = [\"dep:filesquid-archive\"]")
 thread 'the_archive_layer_is_an_optional_dependency_of_native_targets_only' (15116) panicked at crates/cli/tests/unit/archive.rs:21:34:
+the Linux and macOS target table
 test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 error: test failed, to rerun pass `-p filesquid-cli --test unit_archive`
 ```
@@ -183,13 +187,13 @@ Five scenarios are skipped at their first unbound step, because the behaviour is
 ```text
 $ cargo test -p filesquid-archive --locked
     Finished `test` profile [unoptimized] target(s) in 1.73s
-     Running unittests src/lib.rs (/root/.cargo-target-shared/debug/deps/filesquid_archive-8e9640b9d39888af)
+     Running unittests src/lib.rs (<cargo-target>/debug/deps/filesquid_archive-8e9640b9d39888af)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/features.rs (/root/.cargo-target-shared/debug/deps/features-3059facf8b4f6093)
+     Running tests/features.rs (<cargo-target>/debug/deps/features-3059facf8b4f6093)
 Feature: The archive layer crate and its place in the build
   Scenario: The crate holds exactly the eight modules of ADR 043
    ✔  When I list the public modules of the archive layer crate
@@ -267,7 +271,7 @@ Feature: The archive layer crate and its place in the build
 20 scenarios (15 passed, 5 skipped)
 46 steps (41 passed, 5 skipped)
 archive features: 41 steps passed, 5 skipped (not built yet)
-     Running tests/unit/commands.rs (/root/.cargo-target-shared/debug/deps/unit_commands-fa9b028a8bb69799)
+     Running tests/unit/commands.rs (<cargo-target>/debug/deps/unit_commands-fa9b028a8bb69799)
 
 running 7 tests
 test a_command_that_is_not_built_fails_and_says_so ... ok
@@ -280,7 +284,7 @@ test usage_names_both_forms_of_each_command ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/unit/isolation.rs (/root/.cargo-target-shared/debug/deps/unit_isolation-abf4aaf0faa24f4e)
+     Running tests/unit/isolation.rs (<cargo-target>/debug/deps/unit_isolation-abf4aaf0faa24f4e)
 
 running 7 tests
 test a_listening_socket_is_reported ... ok
@@ -293,7 +297,7 @@ test a_forbidden_dependency_is_reported ... ok
 
 test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/unit/modules.rs (/root/.cargo-target-shared/debug/deps/unit_modules-871c3990149a2011)
+     Running tests/unit/modules.rs (<cargo-target>/debug/deps/unit_modules-871c3990149a2011)
 
 running 5 tests
 test every_module_is_public_and_reachable ... ok
@@ -304,7 +308,7 @@ test the_crate_declares_no_module_beyond_the_eight ... ok
 
 test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/unit/traceability.rs (/root/.cargo-target-shared/debug/deps/unit_traceability-8088140ae052160a)
+     Running tests/unit/traceability.rs (<cargo-target>/debug/deps/unit_traceability-8088140ae052160a)
 
 running 3 tests
 test every_feature_file_names_its_requirements ... ok
@@ -327,19 +331,19 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ```text
 $ cargo test -p filesquid-cli --locked
     Finished `test` profile [unoptimized] target(s) in 0.14s
-     Running unittests src/lib.rs (/root/.cargo-target-shared/debug/deps/filesquid_cli-c37afa3e1d0cbab4)
+     Running unittests src/lib.rs (<cargo-target>/debug/deps/filesquid_cli-c37afa3e1d0cbab4)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running unittests src/main.rs (/root/.cargo-target-shared/debug/deps/fsquid-03ba0fdfbc3379b7)
+     Running unittests src/main.rs (<cargo-target>/debug/deps/fsquid-03ba0fdfbc3379b7)
 
 running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/features.rs (/root/.cargo-target-shared/debug/deps/features-6f101806b82efa65)
+     Running tests/features.rs (<cargo-target>/debug/deps/features-6f101806b82efa65)
 Feature: The archive layer's commands in fsquid
   Scenario Outline: deposit and sync run at the top level and in the archive group
 archive: commands of the archive layer (ADR 043). Native Linux and macOS builds only.
@@ -480,7 +484,7 @@ Feature: One command-line tool named fsquid
 3 features
 21 scenarios (21 passed)
 60 steps (60 passed)
-     Running tests/integration/binary.rs (/root/.cargo-target-shared/debug/deps/integration_binary-b00bc6f6cae0c0fa)
+     Running tests/integration/binary.rs (<cargo-target>/debug/deps/integration_binary-b00bc6f6cae0c0fa)
 
 running 3 tests
 test an_unopenable_journal_refuses_the_command_and_changes_nothing ... ok
@@ -489,7 +493,7 @@ test a_command_runs_while_another_connection_holds_the_journal_in_wal_mode ... o
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 
-     Running tests/unit/archive.rs (/root/.cargo-target-shared/debug/deps/unit_archive-779c2646db07ff99)
+     Running tests/unit/archive.rs (<cargo-target>/debug/deps/unit_archive-779c2646db07ff99)
 
 running 8 tests
 test routed::a_command_that_is_not_built_fails ... ok
@@ -503,7 +507,7 @@ test the_archive_layer_is_an_optional_dependency_of_native_targets_only ... ok
 
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-     Running tests/unit/journal.rs (/root/.cargo-target-shared/debug/deps/unit_journal-efaa305c9155b29f)
+     Running tests/unit/journal.rs (<cargo-target>/debug/deps/unit_journal-efaa305c9155b29f)
 
 running 11 tests
 test a_failed_command_whose_entry_cannot_be_written_keeps_its_own_code ... ok
@@ -520,7 +524,7 @@ test a_successful_export_writes_a_file_and_is_journaled ... ok
 
 test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 
-     Running tests/unit/route.rs (/root/.cargo-target-shared/debug/deps/unit_route-683370311306bfb7)
+     Running tests/unit/route.rs (<cargo-target>/debug/deps/unit_route-683370311306bfb7)
 
 running 11 tests
 test bare_module_name_shows_module_help ... ok
@@ -585,7 +589,7 @@ $ cargo run -q -p filesquid-cli --locked -- deposit
 
 ## Not run, and not claimed
 
-- No coverage figure: the project has no approved coverage tool.
+- No coverage figure: the repository has no approved Rust coverage tool yet (coverage tooling is deferred to Task FS-2.11 in Release 0.4.0).
 - No archive node behaviour (deposit, receipts, signatures, restore, sync): none is built.
 - The macOS build of `fsquid` with the archive feature: this lane is Linux.
 - The full pre-commit hook run on the head commit is quoted in the pull request, not here, because it runs on the commit that contains this file.

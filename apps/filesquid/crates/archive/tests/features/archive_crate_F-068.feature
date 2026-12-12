@@ -7,6 +7,7 @@
 # AR-S-005: Process model
 # AR-S-006: Commands
 # AR-S-007: Operations in the API contract
+# AR-S-063: Accurate public claims
 Feature: The archive layer crate and its place in the build
   As a maintainer of FileSquid
   I want the archive layer kept in one crate that only native fsquid builds link
@@ -71,7 +72,7 @@ Feature: The archive layer crate and its place in the build
 
   # Edge case
   @AR-S-004
-  Scenario: OpenSSL is linked only by native archive node builds
+  Scenario: Builds without the archive node cryptography feature do not link OpenSSL
     Given an fsquid build without the archive node cryptography feature
     When I list the libraries it links
     Then OpenSSL should not be among them
@@ -130,6 +131,13 @@ Feature: The archive layer crate and its place in the build
     Then the call should be refused
     And no file and no key should have been read
 
+  # Happy path
+  @AR-S-063
+  Scenario: The archive command help makes no forbidden claim and states what is not built
+    When I read the archive command help
+    Then it should not say "the only", "the first", "certified" or "sovereign software"
+    And it should say what is not built yet
+
   # Source
-  # - srs.md AR-S-001 to AR-S-007
+  # - srs.md AR-S-001 to AR-S-007, AR-S-063
   # - prd.md F-068: Archive node and sovereign deployments

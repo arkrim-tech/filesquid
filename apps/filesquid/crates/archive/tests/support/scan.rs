@@ -59,32 +59,91 @@ pub fn normalize(name: &str) -> String {
         .replace('_', "-")
 }
 
+/// Extract the value of a `package = "..."` key on `line`, ignoring substrings
+/// such as `../packages/...`.
+fn renamed_package(line: &str) -> Option<&str> {
+    let mut rest = line;
+    for _ in 0..16 {
+        let pos = rest.find("package")?;
+        let before = &rest[..pos];
+        let after = &rest[pos + "package".len()..];
+        let key_boundary = before
+            .chars()
+            .next_back()
+            .is_none_or(|ch| matches!(ch, '{' | ',' | ' ' | '\t'));
+        if key_boundary && after.trim_start().starts_with('=') {
+            return after.split('"').nth(1);
+        }
+        rest = after;
+    }
+    None
+}
+
+/// Extract `<dep>` from a sub-table dependency header such as
+/// `[dependencies.tokio]` or `[target.'cfg(...)'.dependencies.filesquid-archive]`.
+fn subtable_dep(header: &str, library_only: bool) -> Option<&str> {
+    let inner = header.strip_prefix('[')?.strip_suffix(']')?;
+    let prefixes = if library_only {
+        &["dependencies.", "build-dependencies."][..]
+    } else {
+        &["dependencies.", "build-dependencies.", "dev-dependencies."][..]
+    };
+    for prefix in prefixes {
+        if let Some(dep) = inner.strip_prefix(prefix) {
+            return dep.split('.').next();
+        }
+        let target_marker = format!(".{prefix}");
+        if inner.starts_with("target.") {
+            if let Some((_, dep)) = inner.rsplit_once(&target_marker) {
+                return dep.split('.').next();
+            }
+        }
+    }
+    None
+}
+
+/// Parse the normalised dependency name from a key-value line in a dependency table.
+fn line_dep_name(line: &str) -> String {
+    let key = line.split(['=', '.']).next().unwrap_or_default();
+    normalize(renamed_package(line).unwrap_or(key))
+}
+
 /// Whether a manifest table header holds dependencies the library links
 /// (dev-dependencies never reach the library).
 pub fn is_library_table(header: &str) -> bool {
     header == "[dependencies]"
         || header == "[build-dependencies]"
-        || (header.starts_with("[target.") && header.ends_with(".dependencies]"))
+        || (header.starts_with("[target.")
+            && (header.ends_with(".dependencies]") || header.ends_with(".build-dependencies]")))
 }
 
 /// Package names of the dependencies the library links, renames resolved.
 pub fn dependency_names(manifest: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut inside = false;
+    let mut subtable: Option<String> = None;
     for line in manifest.lines().map(str::trim) {
         if line.starts_with('[') {
+            if let Some(dep) = subtable.take() {
+                names.push(normalize(&dep));
+            }
             inside = is_library_table(line);
+            subtable = subtable_dep(line, true).map(str::to_string);
             continue;
         }
-        if !inside || line.is_empty() || line.starts_with('#') {
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let key = line.split('=').next().unwrap_or_default();
-        let renamed = line
-            .split("package")
-            .nth(1)
-            .and_then(|rest| rest.split('"').nth(1));
-        names.push(normalize(renamed.unwrap_or(key)));
+        if let Some(dep) = subtable.as_mut() {
+            if let Some(renamed) = renamed_package(line) {
+                *dep = renamed.to_string();
+            }
+        } else if inside {
+            names.push(line_dep_name(line));
+        }
+    }
+    if let Some(dep) = subtable {
+        names.push(normalize(&dep));
     }
     names
 }
@@ -145,27 +204,36 @@ pub const NATIVE_TABLE: &str =
     "[target.'cfg(any(target_os = \"linux\", target_os = \"macos\"))'.dependencies]";
 
 /// The manifest table header under which `manifest` names `package`, or
-/// `None` when it does not. Renames (`package = "..."`) are resolved.
+/// `None` when it does not. Renames (`package = "..."`) and sub-table headers
+/// (`[dependencies.foo]`) are resolved.
 pub fn table_naming(manifest: &str, package: &str) -> Option<String> {
     let mut table = String::new();
+    let mut subtable: Option<(String, String)> = None;
     for line in manifest.lines().map(str::trim) {
         if line.starts_with('[') {
+            if let Some((hdr, dep)) = subtable.take() {
+                if normalize(&dep) == package {
+                    return Some(hdr);
+                }
+            }
             table = line.to_string();
+            subtable = subtable_dep(line, false).map(|d| (line.to_string(), d.to_string()));
             continue;
         }
-        if !table.contains("dependencies") || line.is_empty() || line.starts_with('#') {
+        if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let key = line.split('=').next().unwrap_or_default();
-        let renamed = line
-            .split("package")
-            .nth(1)
-            .and_then(|rest| rest.split('"').nth(1));
-        if normalize(renamed.unwrap_or(key)) == package {
+        if let Some((_, dep)) = subtable.as_mut() {
+            if let Some(renamed) = renamed_package(line) {
+                *dep = renamed.to_string();
+            }
+        } else if table.contains("dependencies") && line_dep_name(line) == package {
             return Some(table);
         }
     }
-    None
+    subtable
+        .filter(|(_, dep)| normalize(dep) == package)
+        .map(|(hdr, _)| hdr)
 }
 
 /// Reasons a workspace breaks AR-S-002, from `(crate name, manifest text)`

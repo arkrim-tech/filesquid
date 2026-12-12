@@ -2,7 +2,7 @@
 
 The archive layer of FileSquid: what an archive node adds above the generic OCFL engine (`filesquid-ocfl`) and the FileSquid library layout. It ships in the one `fsquid` binary, on native Linux and macOS builds only ([ADR 043](../../../../resources/architecture/043-archive-node-and-network-deployments.md), [ADR 036](../../../../resources/architecture/036-single-fsquid-cli.md)).
 
-**Standing.** The crate is a skeleton. Its eight modules (`deposit`, `holdings`, `replicate`, `audit`, `restore`, `sync`, `crypto`, `hooks`) are empty and documented, and its two commands, `fsquid deposit` and `fsquid sync`, answer that they are not built yet. Nothing of the archive node is built or tested.
+**Standing.** The crate is a skeleton. Its eight modules (`deposit`, `holdings`, `replicate`, `audit`, `restore`, `sync`, `crypto`, `hooks`) are empty and documented, and its two commands, `fsquid deposit` and `fsquid sync`, answer that they are not built yet. Nothing of the archive node is built.
 
 - Requirements: [resources/srs.md](./resources/srs.md) (rows `AR-S-001` to `AR-S-063`).
 - Plan: [resources/plan.md](./resources/plan.md) (rows `AR-1.<n>`).

@@ -31,8 +31,8 @@
 //! `filesquid-cli` routes to ([ADR 036]): `fsquid archive <command>`, with
 //! `fsquid deposit` and `fsquid sync` as top-level short forms (AR-S-006).
 //!
-//! [ADR 043]: ../../../../resources/architecture/043-archive-node-and-network-deployments.md
-//! [ADR 036]: ../../../../resources/architecture/036-single-fsquid-cli.md
+//! [ADR 043]: ../../../../../resources/architecture/043-archive-node-and-network-deployments.md
+//! [ADR 036]: ../../../../../resources/architecture/036-single-fsquid-cli.md
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]

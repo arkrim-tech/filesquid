@@ -29,18 +29,19 @@ NATIVE_TABLE = "[target.'cfg(any(target_os = \"linux\", target_os = \"macos\"))'
 ARCHIVE_DEP = 'filesquid-archive = { path = "../archive" }'
 
 
-def write_workspace(root: pathlib.Path, extra: dict) -> None:
+def write_workspace(root: pathlib.Path, extra: dict, workspace_extra: str = "") -> None:
     """Write a fixture workspace of the eleven FileSquid crates.
 
     Args:
         root: Directory that becomes the workspace root.
         extra: Manifest text appended to a crate's manifest, by crate directory.
+        workspace_extra: Optional text appended to the workspace `Cargo.toml`.
 
     Returns:
         None. Every crate gets a `Cargo.toml` with its package name.
     """
     members = ", ".join(f'"crates/{crate}"' for crate in CRATES)
-    (root / "Cargo.toml").write_text(f"[workspace]\nmembers = [{members}]\n")
+    (root / "Cargo.toml").write_text(f"[workspace]\nmembers = [{members}]\n{workspace_extra}")
     for crate in CRATES:
         manifest = root / "crates" / crate / "Cargo.toml"
         manifest.parent.mkdir(parents=True)
@@ -48,19 +49,23 @@ def write_workspace(root: pathlib.Path, extra: dict) -> None:
         manifest.write_text(text + extra.get(crate, ""))
 
 
-def problems_of(extra: dict) -> list:
+def problems_of(extra: dict, workspace_extra: str = "") -> list:
     """Return what the check reports for a fixture workspace.
 
     Args:
         extra: Manifest text appended per crate directory, as `write_workspace` takes it.
+        workspace_extra: Optional text appended to the workspace `Cargo.toml`.
 
     Returns:
         The list of problem lines; empty when the graph is allowed.
     """
     with tempfile.TemporaryDirectory(prefix="an-1.0-isolation-") as tmp:
         root = pathlib.Path(tmp)
-        write_workspace(root, extra)
-        return archive_isolation.problems(archive_isolation.read_manifests(root))
+        write_workspace(root, extra, workspace_extra)
+        return archive_isolation.problems(
+            archive_isolation.read_manifests(root),
+            archive_isolation.read_workspace_deps(root),
+        )
 
 
 class AllowedGraph(unittest.TestCase):
@@ -120,6 +125,16 @@ class ForbiddenEdges(unittest.TestCase):
     def test_cli_dev_dependency_outside_the_native_table_fails(self):
         self.assert_refused({"cli": f"\n[dev-dependencies]\n{ARCHIVE_DEP}\n"}, "filesquid-cli")
 
+    def test_cli_build_dependency_in_native_target_table_fails(self):
+        table = "[target.'cfg(any(target_os = \"linux\", target_os = \"macos\"))'.build-dependencies]"
+        self.assert_refused({"cli": f"\n{table}\n{ARCHIVE_DEP}\n"}, "filesquid-cli")
+
+    def test_workspace_inherited_alias_fails(self):
+        ws_extra = '\n[workspace.dependencies]\nlayer = { package = "filesquid-archive", path = "crates/archive" }\n'
+        found = problems_of({"server": "\n[dependencies]\nlayer = { workspace = true }\n"}, ws_extra)
+        self.assertTrue(found, "workspace-inherited alias was accepted")
+        self.assertTrue(any("filesquid-server" in line for line in found), found)
+
     def test_edge_through_the_cli_fails(self):
         extra = {"cli": f"\n{NATIVE_TABLE}\n{ARCHIVE_DEP}\n",
                  "server": '\n[dependencies]\nfilesquid-cli = { path = "../cli" }\n'}
@@ -138,9 +153,11 @@ class Repository(unittest.TestCase):
     """The check on this repository's own workspace."""
 
     def test_the_filesquid_workspace_passes(self):
-        manifests = archive_isolation.read_manifests(ROOT / "apps" / "filesquid")
+        ws = ROOT / "apps" / "filesquid"
+        manifests = archive_isolation.read_manifests(ws)
+        ws_deps = archive_isolation.read_workspace_deps(ws)
         self.assertTrue("filesquid-archive" in manifests, "the archive crate is not a workspace member")
-        self.assertEqual(archive_isolation.problems(manifests), [])
+        self.assertEqual(archive_isolation.problems(manifests, ws_deps), [])
 
 
 if __name__ == "__main__":

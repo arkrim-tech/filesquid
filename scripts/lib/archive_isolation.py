@@ -71,40 +71,80 @@ def normalise(name: str) -> str:
     return name.strip().lower().replace("_", "-")
 
 
-def table_edges(table: dict, kind: str, target: str) -> list:
+def resolve_package(key: str, spec, workspace_deps: dict) -> str:
+    """Resolve the real package name for a dependency entry.
+
+    Args:
+        key: Dependency key in the member manifest.
+        spec: Version string or inline table from the member manifest.
+        workspace_deps: Parsed `[workspace.dependencies]` table, normalised by key.
+
+    Returns:
+        Normalised package name, resolving `package = "..."` renames and
+        `workspace = true` inheritance.
+    """
+    if isinstance(spec, dict):
+        if "package" in spec:
+            return normalise(spec["package"])
+        if spec.get("workspace") is True:
+            ws_spec = workspace_deps.get(normalise(key))
+            if isinstance(ws_spec, dict) and "package" in ws_spec:
+                return normalise(ws_spec["package"])
+    return normalise(key)
+
+
+def table_edges(table: dict, kind: str, target: str, workspace_deps: dict | None = None) -> list:
     """Return the edges of one dependency table.
 
     Args:
         table: The parsed table: dependency key to version string or inline table.
         kind: The table's kind, one of `TABLES`.
         target: The owning target expression without spaces, or "".
+        workspace_deps: Optional normalised `[workspace.dependencies]` table.
 
     Returns:
-        One `Edge` per entry; a `package = "..."` rename names the real package.
+        One `Edge` per entry; `package = "..."` renames and workspace-inherited
+        aliases name the real package.
     """
+    ws_deps = workspace_deps or {}
     found = []
     for key, spec in table.items():
-        package = spec.get("package", key) if isinstance(spec, dict) else key
-        found.append(Edge(normalise(package), kind, target))
+        package = resolve_package(key, spec, ws_deps)
+        found.append(Edge(package, kind, target))
     return found
 
 
-def edges(manifest: dict) -> list:
+def edges(manifest: dict, workspace_deps: dict | None = None) -> list:
     """Return every dependency edge of a parsed `Cargo.toml`.
 
     Args:
         manifest: The parsed manifest.
+        workspace_deps: Optional normalised `[workspace.dependencies]` table.
 
     Returns:
         The edges of the three dependency tables, for every target and for each target table.
     """
     found = []
     for kind in TABLES:
-        found += table_edges(manifest.get(kind, {}), kind, "")
+        found += table_edges(manifest.get(kind, {}), kind, "", workspace_deps)
     for target, tables in manifest.get("target", {}).items():
         for kind in TABLES:
-            found += table_edges(tables.get(kind, {}), kind, re.sub(r"\s+", "", target))
+            found += table_edges(tables.get(kind, {}), kind, re.sub(r"\s+", "", target), workspace_deps)
     return found
+
+
+def read_workspace_deps(workspace: pathlib.Path) -> dict:
+    """Read `[workspace.dependencies]` from the workspace `Cargo.toml`.
+
+    Args:
+        workspace: Directory that holds the workspace `Cargo.toml`.
+
+    Returns:
+        Mapping from normalised dependency key to its workspace spec.
+    """
+    with open(workspace / "Cargo.toml", "rb") as handle:
+        raw = tomllib.load(handle).get("workspace", {}).get("dependencies", {})
+    return {normalise(key): spec for key, spec in raw.items()}
 
 
 def read_manifests(workspace: pathlib.Path) -> dict:
@@ -172,18 +212,19 @@ def direct_problems(name: str, crate_edges: list) -> list:
         if name != ALLOWED_DEPENDENT:
             found.append(f"{name} depends on {ARCHIVE} in {where}: only {ALLOWED_DEPENDENT} may "
                          "(ADR 043, AR-S-002). Remove the dependency.")
-        elif edge.target != ALLOWED_TARGET:
+        elif edge.table != "dependencies" or edge.target != ALLOWED_TARGET:
             found.append(f"{name} depends on {ARCHIVE} in {where}: the dependency must sit in "
-                         "[target.'cfg(any(target_os = \"linux\", target_os = \"macos\"))'.<table>] "
-                         "so that no wasm32 or Windows build links it (C-098, AR-S-002).")
+                         "[target.'cfg(any(target_os = \"linux\", target_os = \"macos\"))'.dependencies] "
+                         "so that no wasm32, Windows or build-script build links it (C-098, AR-S-002).")
     return found
 
 
-def problems(manifests: dict) -> list:
+def problems(manifests: dict, workspace_deps: dict | None = None) -> list:
     """Return every reason the workspace graph is not allowed.
 
     Args:
         manifests: Parsed manifests by package name, from `read_manifests`.
+        workspace_deps: Optional normalised `[workspace.dependencies]` table.
 
     Returns:
         Problem lines; empty when only native `fsquid` builds link the archive crate.
@@ -191,7 +232,7 @@ def problems(manifests: dict) -> list:
     if ARCHIVE not in manifests:
         return [f"{ARCHIVE} is not a member of the workspace: add crates/archive to the members "
                 "of apps/filesquid/Cargo.toml (ADR 043 Decision 4)."]
-    by_crate = {name: edges(manifest) for name, manifest in manifests.items()}
+    by_crate = {name: edges(manifest, workspace_deps) for name, manifest in manifests.items()}
     found = []
     for name in sorted(by_crate):
         found += direct_problems(name, by_crate[name])
@@ -209,7 +250,7 @@ def main() -> int:
     Returns:
         Process exit code: 0 when the graph is allowed, 1 otherwise.
     """
-    found = problems(read_manifests(WORKSPACE))
+    found = problems(read_manifests(WORKSPACE), read_workspace_deps(WORKSPACE))
     for line in found:
         print(f"❌ {line}")
     print("OK: only native fsquid builds link filesquid-archive" if not found

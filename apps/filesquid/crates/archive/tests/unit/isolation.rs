@@ -45,6 +45,16 @@ fn a_forbidden_dependency_is_reported() {
             "[build-dependencies]\nopenssl-sys = \"0.9\"\n",
             "openssl-sys",
         ),
+        ("[dependencies]\ntokio.workspace = true\n", "tokio"),
+        ("[dependencies.tokio]\nversion = \"1\"\n", "tokio"),
+        (
+            "[dependencies.layer]\npackage = \"filesquid-api\"\npath = \"../api\"\n",
+            "filesquid-api",
+        ),
+        (
+            "[dependencies]\nfilesquid-api = { path = \"../packages/api\" }\n",
+            "filesquid-api",
+        ),
     ];
     for (manifest, name) in cases {
         let problems = manifest_problems(manifest);
@@ -108,7 +118,12 @@ fn a_dependent_other_than_the_cli_is_reported() {
         "filesquid-cli".to_string(),
         format!("{NATIVE_TABLE}\n{dep}"),
     );
+    let server_subtable = (
+        "filesquid-server".to_string(),
+        "[target.'cfg(unix)'.dependencies.filesquid-archive]\npath = \"../archive\"\n".to_string(),
+    );
     assert_eq!(dependent_problems(&[server]).len(), 1);
+    assert_eq!(dependent_problems(&[server_subtable]).len(), 1);
     assert_eq!(dependent_problems(&[cli_wide]).len(), 1);
     assert!(dependent_problems(&[cli_native]).is_empty());
 }

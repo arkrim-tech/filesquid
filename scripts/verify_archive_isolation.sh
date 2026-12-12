@@ -23,6 +23,11 @@
 
 echo "Starting Archive Layer Isolation Validation..."
 
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+  echo "🚨 VALIDATION FAILED: python3 3.11 or later is required for tomllib."
+  exit 1
+fi
+
 if ! python3 scripts/lib/test_archive_isolation.py; then
   echo "🚨 VALIDATION FAILED: the tests of the archive isolation check failed (scripts/lib/test_archive_isolation.py)."
   exit 1
@@ -30,7 +35,7 @@ fi
 
 if ! python3 scripts/lib/archive_isolation.py; then
   echo ""
-  echo "🚨 VALIDATION FAILED: only filesquid-cli may depend on filesquid-archive, in its Linux and macOS target table. Remove the dependency named above."
+  echo "🚨 VALIDATION FAILED: the archive layer isolation check found a problem. Fix each problem printed above; only filesquid-cli may depend on filesquid-archive, in its Linux and macOS target table."
   exit 1
 fi
 
