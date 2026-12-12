@@ -47,6 +47,8 @@ Whether FileSquid's own Drive and `filesquid-server` later become the way people
 - **Backup is still a deposit.** On a schedule, or on demand, the node turns the working set as it stands into a deposit, with the hash list, receipt and sealed list every deposit gets. Only then is a file backed up and covered by post-quantum signatures.
 - **Restricted working sets are sealed on the device** with `age` to post-quantum recipients, as restricted deposits are, so the operator cannot read them.
 
+![Diagram 05: Sync, working files across devices](./assets/archivesnetworkxyz/d-05-sync.svg)
+
 ### Three ways to deploy
 
 A **deployment** is one set of nodes with one register. There is no single global network.
@@ -71,11 +73,17 @@ In all three the depositor names the custodians of each of its libraries, holds 
 | Recovery custodians | Three people per depositor, in different organisations; any two can rebuild the key that opens that depositor's restricted collections (C-094) | Named by the depositor |
 | Devices | The computers of the depositor's people. They sync a working set through the deployment with `fsquid sync`, using `rsync` over OpenSSH (C-085, C-087) | The depositor's people |
 
+![Diagram 01: One deployment, one register](./assets/archivesnetworkxyz/d-01-deployment-map.svg)
+
 ### FileSquid's place
 
 FileSquid is the only software in a deployment that understands the archive. On a node it is the `fsquid` command line on Linux, run as short-lived processes by timers and SSH sessions, with no daemon, no listening port and no user interface. The generic `filesquid-ocfl` engine and the FileSquid library layout are used as they are. Everything the network adds sits in an **archive layer** above them: `deposit`, `holdings`, `replicate`, `audit`, `restore`, `crypto` and `hooks`, and now `sync` (C-087).
 
 The FileSquid desktop application is not part of this design. With sync in scope (C-085, C-087) the device end of a deployment is the `fsquid sync` command; whether the desktop application drives it is open. It writes the same library format, so it can open a library restored from a deployment.
+
+![Diagram 02: Inside a node, software and what it stores](./assets/archivesnetworkxyz/d-02-inside-a-node.svg)
+
+The hierarchy that diagram 02 draws (collection, series, folder or album, file) is one example and not a schema. The vocabulary of aggregate types is open, an aggregate of any type other than a library or a virtual collection may be a parent, and a virtual collection keeps its ordered member list in its own record ([Core Features](#core-features), [ADR 042](./architecture/042-aggregate-objects-and-parent-links.md)).
 
 ## Target Users & Customer Profile
 
@@ -120,6 +128,12 @@ The buyers are public bodies and organisations that have decided, or been told, 
 - **Removal under two signatures.** Deletion is a change of state. Marking a file deleted needs a request signed by the collections owner; acting at the end of retention needs a second person's signed approval. Deposit and holdings records cannot be deleted by any command.
 - **Restricted collections.** Files are sealed with `age` at the depositor. The node checks each file's header against the allowed recipient types and refuses anything unsealed.
 - **Identity, jurisdiction, logging and alarms.** Every action is tied to an identity in one register, which also records each node's jurisdiction and operator. The event log is append-only, hash-chained and stored as an object so that it replicates. Alarms go through a hook with a machine-readable reason.
+
+![Diagram 03: From a raw folder to a sealed list](./assets/archivesnetworkxyz/d-03-deposit-to-sealed-list.svg)
+
+![Diagram 04: Keeping every copy right, and leaving](./assets/archivesnetworkxyz/d-04-replicate-audit-exit.svg)
+
+Diagram 03 draws the custodians' signing, the checking of their signatures and the dating by the timestamp authorities in one order. This vision does not fix that order. The sequence shown is illustrative and binds nothing.
 
 ## User Requirements
 
