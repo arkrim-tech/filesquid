@@ -209,6 +209,11 @@ class FaultTests(unittest.TestCase):
             found = ticks.plan_faults(CORE_PLAN, MODULE_PLAN + line + "\n")
             self.assertEqual(found, [f"{CORE_PLAN} line 11: a checkbox line that is not a task row of the form '- [ ] **Task ID: title**'"], line)
 
+    def test_a_task_row_with_a_blank_id_is_named_and_not_read(self):
+        blank = MODULE_PLAN + "- [x] **Task  : No ID**\n"
+        self.assertEqual(ticks.plan_faults(CORE_PLAN, blank), [f"{CORE_PLAN} line 11: a checkbox line that is not a task row of the form '- [ ] **Task ID: title**'"])
+        self.assertEqual(list(ticks.parse_plan_ticks(blank)), ["CO-0.1", "CO-0.2", "CO-0.3", "CO-9.9"])
+
     def test_a_repeated_task_id_in_one_plan_is_named(self):
         repeated = MODULE_PLAN + "- [ ] **Task CO-0.1: Row 1 again**\n"
         self.assertEqual(ticks.plan_faults(CORE_PLAN, repeated), [f"{CORE_PLAN} line 11: CO-0.1 already has a task row on line 3"])

@@ -40,6 +40,10 @@ So there is nothing to leave for the next regeneration branch from this pull req
 
 The reviewer's nine findings were all taken. In the tooling: checkbox lines that the parsers cannot read and repeated task IDs are now faults (tests in `FaultTests`); only a global task's Description is read for the placement hint (`NamingTests`); an unknown argument is refused; the prose-box test now checks the line that holds the prose box. In the documents: the orchestrator's Merge procedure bullet points at the rule's numbered steps and no longer repeats part of them, and its trigger covers every change to a task row; this walkthrough states the owner-held exception and carries the coverage summary below.
 
+## Review round 2
+
+Two findings, both taken. A task row with a blank ID is a fault and is not read (`test_a_task_row_with_a_blank_id_is_named_and_not_read`; it failed before the fix, 1 failure in 37 tests). The rule now says where a faulty line is corrected: a checklist line on the regeneration branch, a plan line in a pull request of its own that merges first.
+
 ## Left open
 
 - Pull requests that are open now and already tick the checklist will fail the hook after they merge `origin/main` with this change. The fix is the one the message names: `python3 scripts/docs/check_derived_parts.py --restore`. Their ticks in the plans are kept.
@@ -93,6 +97,7 @@ test_no_difference_when_in_step (test_checklist_ticks.DifferenceTests.test_no_di
 test_a_checklist_box_in_another_bullet_style_is_named (test_checklist_ticks.FaultTests.test_a_checklist_box_in_another_bullet_style_is_named) ... ok
 test_a_plan_box_in_another_form_is_named (test_checklist_ticks.FaultTests.test_a_plan_box_in_another_form_is_named) ... ok
 test_a_repeated_task_id_in_one_plan_is_named (test_checklist_ticks.FaultTests.test_a_repeated_task_id_in_one_plan_is_named) ... ok
+test_a_task_row_with_a_blank_id_is_named_and_not_read (test_checklist_ticks.FaultTests.test_a_task_row_with_a_blank_id_is_named_and_not_read) ... ok
 test_well_formed_documents_have_no_fault (test_checklist_ticks.FaultTests.test_well_formed_documents_have_no_fault) ... ok
 test_a_description_that_continues_in_nested_bullets_is_read_whole (test_checklist_ticks.NamingTests.test_a_description_that_continues_in_nested_bullets_is_read_whole) ... ok
 test_a_link_in_another_field_is_not_a_dispatch (test_checklist_ticks.NamingTests.test_a_link_in_another_field_is_not_a_dispatch) ... ok
@@ -166,16 +171,16 @@ test_restore_checklist_takes_the_whole_base_file (test_derived_parts.RestoreTest
 test_restore_plan_keeps_estimates_and_takes_the_base_table_and_total (test_derived_parts.RestoreTests.test_restore_plan_keeps_estimates_and_takes_the_base_table_and_total) ... ok
 
 ----------------------------------------------------------------------
-Ran 76 tests in 3.914s
+Ran 77 tests in 3.431s
 
 OK
 ```
 
 ```
 $ python3 -m unittest discover -s scripts/docs -p 'test_*.py'   # the whole scripts/docs suite
-..................................................................................................................................
+...................................................................................................................................
 ----------------------------------------------------------------------
-Ran 130 tests in 7.474s
+Ran 131 tests in 7.072s
 
 OK
 ```

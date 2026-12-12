@@ -23,7 +23,7 @@ Purpose:
 
     Nothing that looks like a task box is skipped in silence. A checkbox line
     that is not in the form this module reads (another bullet style, a
-    capital `X`, a missing link) and a task ID that has two rows in one plan
+    capital `X`, a missing link, a task row with no ID) and a task ID that has two rows in one plan
     are faults: `unread_checklist_lines` and `plan_faults` name them, and the
     script writes nothing while one exists.
 
@@ -41,7 +41,7 @@ import derived_parts
 CHECKLIST_DIR = "resources"
 GLOBAL_PLAN = "resources/implementation-plan.md"
 BOX = re.compile(r"^(\s*(?:\d+\.|-) \[)([ x])(\] \[(Task )?([^\]]+)\]\(([^)#\s]+)(?:#[^)]*)?\).*)$")
-PLAN_ROW = re.compile(r"^- \[([ x])\] \*\*Task ([^:*]+):")
+PLAN_ROW = re.compile(r"^- \[([ x])\] \*\*Task\s+([^:*\s][^:*]*):")
 CHECKBOX = re.compile(r"^\s*(?:\d+[.)]|[-*+])\s+\[[ xX]?\]")
 DESCRIPTION = "  - **Description:**"
 FIELD = re.compile(r"^  - \*\*")
