@@ -47,6 +47,7 @@ use super::index::ImportIndex;
 use super::items::{items_of_manifest, SqliteJobItems};
 use super::placing::{logical_path, source_roots};
 use super::plans::{ImportPlan, ManifestEntry, SqliteImportPlans};
+use super::space::VolumeSpace;
 use crate::catalog::{PendingIntent, RegisterFile, Registration, REGISTER_OPERATION};
 use crate::HostFiles;
 use filesquid_api::files::{Committed, ImportedOriginal, UploadView};
@@ -125,6 +126,8 @@ pub struct ImportContext<'a> {
     pub actor: &'a str,
     /// The folder whose volume holds the destination's staging (the data directory).
     pub staging_dir: &'a Path,
+    /// Reads the free space and capacity of that volume (Task DE-F3.7).
+    pub volume: &'a dyn VolumeSpace,
     /// Set at quit: suspend between files.
     pub stop: &'a AtomicBool,
     /// The first retry's wait ([`RETRY_UNIT`] in a host; shorter in tests).
@@ -416,15 +419,15 @@ pub fn reserve_for(total: u64) -> u64 {
 }
 
 /// Whether a file of `size` bytes may be staged now on the volume of `dir`: within the
-/// staging cap, and leaving the reserve free. Reads the volume's space.
-fn has_room(dir: &Path, size: u64) -> Result<(), &'static str> {
+/// staging cap, and leaving the reserve free. Reads the volume's space through `volume`.
+fn has_room(volume: &dyn VolumeSpace, dir: &Path, size: u64) -> Result<(), &'static str> {
     if size > STAGING_CAP_BYTES {
         return Err("over_staging_cap");
     }
-    let (Ok(free), Ok(total)) = (fs4::available_space(dir), fs4::total_space(dir)) else {
+    let Some(space) = volume.read(dir) else {
         return Err("staging_space_unknown");
     };
-    match free.saturating_sub(size) >= reserve_for(total) {
+    match space.free.saturating_sub(size) >= reserve_for(space.total) {
         true => Ok(()),
         false => Err("staging_space"),
     }
@@ -991,7 +994,7 @@ async fn import_with_attempts(
             return FileOutcome::Suspend;
         }
         let size = std::fs::metadata(request.path).map_or(0, |m| m.len());
-        match has_room(context.staging_dir, size) {
+        match has_room(context.volume, context.staging_dir, size) {
             Err("staging_space") | Err("staging_space_unknown") => return FileOutcome::Suspend,
             Err(code) => return quarantine(context, running, code),
             Ok(()) => {}

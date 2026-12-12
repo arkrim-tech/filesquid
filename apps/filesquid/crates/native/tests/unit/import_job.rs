@@ -3,7 +3,10 @@
 //! manifest (unreadable entries kept with their codes), a checkpoint after each file, a quit
 //! that suspends between files and a resume that imports only the remaining files, a file
 //! committed before a crash answered and not imported twice, a file that keeps failing
-//! quarantined after five attempts without stopping the batch, the staging reserve, the plans
+//! quarantined after five attempts without stopping the batch, the staging reserve (Task
+//! DE-F3.7: read through the injected [`VolumeSpace`] port, so a volume below the reserve
+//! suspends the job with its checkpoint and room lets it go on, whatever the machine's own
+//! free space), the plans
 //! store, the worker's paged recovery of every unfinished job, and journal entries with no
 //! path. Since DE-1.7 every import names its destination collection and folder: each file is
 //! registered there at its logical path in the library's index (ADR 041), a taken path is
@@ -29,16 +32,58 @@ use filesquid_native::import::items::SqliteJobItems;
 use filesquid_native::import::job::{
     backoff, checkpoint_next, import_checkpoint, list_plan, manifest_of, reserve_for,
     run_import_job, submit_import, ImportContext, Listed, IMPORT_FILE_OPERATION, MAX_ATTEMPTS,
-    MAX_BACKOFF, MAX_WALK_DEPTH,
+    MAX_BACKOFF, MAX_WALK_DEPTH, STAGING_CAP_BYTES,
 };
 use filesquid_native::import::plans::{ImportPlan, ManifestEntry, SqliteImportPlans};
+use filesquid_native::import::space::{HostVolume, VolumeBytes, VolumeSpace};
 use filesquid_native::import::worker::{ImportServices, ImportWorker};
 use filesquid_native::{open_fs_library_root, HostFiles, HostLocations, SqliteCatalog};
 use filesquid_ocfl::storage::FsBackend;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// One gibibyte.
+const GIB: u64 = 1024 * 1024 * 1024;
+
+/// The capacity of the volume every rig starts with: 100 GiB, so its reserve is 5 GiB.
+const VOLUME_TOTAL: u64 = 100 * GIB;
+
+/// The staging volume of one test: it answers the reading the test sets, never the
+/// machine's, so no test depends on the free space of the temp directory's volume.
+#[derive(Debug)]
+struct TestVolume(Mutex<Option<VolumeBytes>>);
+
+impl TestVolume {
+    /// A volume of [`VOLUME_TOTAL`] with half of it free: room for every test file.
+    fn roomy() -> Self {
+        Self(Mutex::new(Some(VolumeBytes {
+            free: VOLUME_TOTAL / 2,
+            total: VOLUME_TOTAL,
+        })))
+    }
+
+    /// Answer `free` bytes free of [`VOLUME_TOTAL`] from now on.
+    fn set_free(&self, free: u64) {
+        let reading = VolumeBytes {
+            free,
+            total: VOLUME_TOTAL,
+        };
+        *self.0.lock().expect("volume") = Some(reading);
+    }
+
+    /// Answer that the volume cannot be read from now on.
+    fn set_unreadable(&self) {
+        *self.0.lock().expect("volume") = None;
+    }
+}
+
+impl VolumeSpace for TestVolume {
+    fn read(&self, _dir: &Path) -> Option<VolumeBytes> {
+        *self.0.lock().expect("volume")
+    }
+}
 
 /// The library every test imports into.
 const LIBRARY: &str = "6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b";
@@ -85,6 +130,8 @@ struct Rig {
     build: Build,
     stop: AtomicBool,
     data: PathBuf,
+    /// The staging volume the import reads its room from.
+    volume: Arc<TestVolume>,
 }
 
 impl Rig {
@@ -147,6 +194,7 @@ impl Rig {
             },
             stop: AtomicBool::new(false),
             data,
+            volume: Arc::new(TestVolume::roomy()),
         }
     }
 
@@ -181,6 +229,7 @@ impl Rig {
             build: &self.build,
             actor: "owner",
             staging_dir: &self.data,
+            volume: self.volume.as_ref(),
             stop: &self.stop,
             retry_unit,
         }
@@ -696,9 +745,129 @@ fn checkpoints_backoff_and_reserve_follow_their_rules() {
     assert!(backoff(2, unit) >= unit && backoff(2, unit) < unit + unit / 4 + unit);
     assert!(backoff(5, unit) >= Duration::from_secs(8));
     assert!(backoff(30, unit) <= MAX_BACKOFF + unit / 4);
-    let gib = 1024 * 1024 * 1024;
-    assert_eq!(reserve_for(10 * gib), 2 * gib, "the 2 GiB floor");
-    assert_eq!(reserve_for(1000 * gib), 50 * gib, "5 % of a large volume");
+    assert_eq!(reserve_for(10 * GIB), 2 * GIB, "the 2 GiB floor");
+    assert_eq!(reserve_for(1000 * GIB), 50 * GIB, "5 % of a large volume");
+}
+
+/// A folder `<dir>/One` with the single file `only.bin` of `bytes`.
+fn one_file_folder(dir: &Path, bytes: &[u8]) -> PathBuf {
+    let folder = dir.join("One");
+    std::fs::create_dir_all(&folder).expect("folder");
+    std::fs::write(folder.join("only.bin"), bytes).expect("file");
+    folder
+}
+
+#[tokio::test]
+async fn a_volume_below_the_reserve_suspends_the_job_and_room_lets_it_go_on() {
+    let dir = TempDir::new("reserve");
+    let rig = Rig::new(&dir.0).await;
+    let folder = holiday_folder(&dir.0);
+    let plan = plan(&folder);
+    let job = rig.submit(&plan, "op-reserve");
+    let journal = rig.monitor.journal();
+    rig.volume.set_free(reserve_for(VOLUME_TOTAL) - 1);
+    let run = run_import_job(&rig.context(&journal), &job.id, &plan)
+        .await
+        .expect("ran");
+    assert_eq!(run.state, JobState::Pending, "suspended, to resume later");
+    assert!(run.imported.is_empty(), "nothing staged below the reserve");
+    assert!(
+        run.quarantined.is_empty(),
+        "no file is blamed for the volume"
+    );
+    assert_eq!(objects(&dir.0), 0, "no object written");
+    assert!(rig.entries(IMPORT_FILE_OPERATION).is_empty());
+    assert_eq!(
+        rig.job(&job.id).checkpoint.as_deref(),
+        Some(import_checkpoint(0).as_str()),
+        "the checkpoint stays at the first file"
+    );
+    rig.volume.set_free(VOLUME_TOTAL / 2);
+    let run = run_import_job(&rig.context(&journal), &job.id, &plan)
+        .await
+        .expect("resumed");
+    assert_eq!(run.state, JobState::Completed, "room returned");
+    assert_eq!(run.imported.len(), 3, "every file of the folder");
+    assert_eq!(objects(&dir.0), 3);
+}
+
+#[tokio::test]
+async fn a_file_is_staged_only_when_the_reserve_stays_free_after_it() {
+    let dir = TempDir::new("reserve-edge");
+    let rig = Rig::new(&dir.0).await;
+    let folder = one_file_folder(&dir.0, b"12345");
+    let plan = plan(&folder);
+    let job = rig.submit(&plan, "op-edge");
+    let journal = rig.monitor.journal();
+    rig.volume.set_free(reserve_for(VOLUME_TOTAL) + 4);
+    let run = run_import_job(&rig.context(&journal), &job.id, &plan)
+        .await
+        .expect("ran");
+    assert_eq!(
+        run.state,
+        JobState::Pending,
+        "one byte short of the reserve"
+    );
+    assert!(run.imported.is_empty());
+    rig.volume.set_free(reserve_for(VOLUME_TOTAL) + 5);
+    let run = run_import_job(&rig.context(&journal), &job.id, &plan)
+        .await
+        .expect("resumed");
+    assert_eq!(
+        run.state,
+        JobState::Completed,
+        "exactly the reserve is left"
+    );
+    assert_eq!(run.imported.len(), 1);
+}
+
+#[tokio::test]
+async fn a_volume_that_cannot_be_read_suspends_the_job() {
+    let dir = TempDir::new("reserve-unread");
+    let rig = Rig::new(&dir.0).await;
+    let folder = one_file_folder(&dir.0, b"12345");
+    let plan = plan(&folder);
+    let job = rig.submit(&plan, "op-unread");
+    let journal = rig.monitor.journal();
+    rig.volume.set_unreadable();
+    let run = run_import_job(&rig.context(&journal), &job.id, &plan)
+        .await
+        .expect("ran");
+    assert_eq!(run.state, JobState::Pending, "suspended, not failed");
+    assert!(run.imported.is_empty());
+    assert!(run.quarantined.is_empty());
+    assert_eq!(objects(&dir.0), 0);
+}
+
+#[tokio::test]
+async fn a_file_over_the_staging_cap_is_quarantined_whatever_the_room() {
+    let dir = TempDir::new("reserve-cap");
+    let rig = Rig::new(&dir.0).await;
+    let folder = dir.0.join("Big");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let big = std::fs::File::create(folder.join("big.raw")).expect("big");
+    big.set_len(STAGING_CAP_BYTES + 1).expect("sparse");
+    let plan = plan(&folder);
+    let job = rig.submit(&plan, "op-cap");
+    let journal = rig.monitor.journal();
+    let run = run_import_job(&rig.context(&journal), &job.id, &plan)
+        .await
+        .expect("ran");
+    assert_eq!(run.quarantined, ["over_staging_cap"]);
+    assert!(run.imported.is_empty());
+    assert_eq!(objects(&dir.0), 0, "never staged");
+}
+
+#[test]
+fn the_host_volume_reads_the_volume_of_a_folder() {
+    let dir = TempDir::new("host-volume");
+    let read = HostVolume
+        .read(&dir.0)
+        .expect("the temp volume is readable");
+    assert!(read.total > 0, "a capacity");
+    assert!(read.free <= read.total, "no more free than there is");
+    let missing = dir.0.join("no-such-folder");
+    assert_eq!(HostVolume.read(&missing), None, "an unreadable folder");
 }
 
 #[test]
@@ -805,6 +974,7 @@ fn worker_recovering(rig: &Rig, stop: &Arc<AtomicBool>, recover: bool) -> Import
         build: rig.build.clone(),
         actor: "owner".into(),
         staging_dir: rig.data.clone(),
+        volume: rig.volume.clone(),
         stop: stop.clone(),
         retry_unit: Duration::from_millis(1),
         recover,
