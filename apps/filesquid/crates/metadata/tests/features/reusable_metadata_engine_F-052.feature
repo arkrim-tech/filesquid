@@ -329,17 +329,17 @@ Feature: Reusable filesquid-metadata engine
       | a byte order mark                   |
 
   Scenario Outline: A broken text that is not a file record is not reported as a malformed file record
-    When I read a <text> with <fault> as a file record
+    When I read <text> with <fault> as a file record
     Then the file record should be refused as an unsupported schema
 
     Examples:
-      | text              | fault                               |
-      | plain metadata.md | a front matter that is never closed |
-      | plain metadata.md | CRLF line endings                   |
-      | plain metadata.md | a byte order mark                   |
-      | aggregate record  | a front matter that is never closed |
-      | aggregate record  | CRLF line endings                   |
-      | aggregate record  | a byte order mark                   |
+      | text                | fault                               |
+      | a plain metadata.md | a front matter that is never closed |
+      | a plain metadata.md | CRLF line endings                   |
+      | a plain metadata.md | a byte order mark                   |
+      | an aggregate record | a front matter that is never closed |
+      | an aggregate record | CRLF line endings                   |
+      | an aggregate record | a byte order mark                   |
 
   Scenario: An aggregate record is kept only in the object its identifier names
     When I commit an aggregate record whose identifier names another object

@@ -442,11 +442,11 @@ fn read_broken_file_record(world: &mut MetadataWorld, fault: String) {
     world.aggregates.refusal = Some(file_record_refusal(&text).to_string());
 }
 
-#[when(expr = "I read a {} with {} as a file record")]
+#[when(expr = "I read {} with {} as a file record")]
 fn read_other_text_as_file_record(world: &mut MetadataWorld, text: String, fault: String) {
     let text = match text.as_str() {
-        "plain metadata.md" => "---\ndcterms:\n  title: Harbour\n---\n".to_string(),
-        "aggregate record" => folder().to_markdown(),
+        "a plain metadata.md" => "---\ndcterms:\n  title: Harbour\n---\n".to_string(),
+        "an aggregate record" => folder().to_markdown(),
         other => panic!("no such text: {other}"),
     };
     let broken = with_fault(&text, &fault);

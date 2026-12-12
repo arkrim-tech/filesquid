@@ -805,7 +805,7 @@ fn front_matter(text: &str) -> Option<&str> {
 fn unreadable(text: &str) -> RecordError {
     match named_schema(text) {
         Some(SCHEMA) => RecordError::Malformed(
-            "a file record opens with a `---` line, closes its front matter, has line feed line endings and no byte order mark",
+            "the front matter of the file record is not opened or not closed, or the record has carriage returns or a byte order mark",
         ),
         Some(EARLIER_SCHEMA) => RecordError::EarlierLayout,
         _ => RecordError::UnsupportedSchema,

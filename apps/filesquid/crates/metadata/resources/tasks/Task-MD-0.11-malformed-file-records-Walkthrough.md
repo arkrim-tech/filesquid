@@ -63,6 +63,17 @@ The last commit of pull request 224, `d541591`, was merged without a review by t
 
 **A consequence of the fix, stated so that it is not found later.** In a text whose lines all end in a carriage return and a line feed, no line is exactly `---`, so nothing closes the front matter and every top-level line counts. A plain `metadata.md` with CRLF line endings whose Markdown body holds a top-level line `schema: filesquid.aggregate.v1` is therefore reported as a malformed aggregate record; before, it was read as a plain record. The other choice, to let `---` and a carriage return end the search, leaves the hole above open for that line. The refusal is the safe side: nothing is read wrongly or written over. A plain CRLF `metadata.md` without that line is unchanged (`a_text_that_does_not_name_the_aggregate_schema_in_its_front_matter_is_not_an_aggregate_record`).
 
+## Review round 1 on pull request 226
+
+The reviewer's review of head `be16cbc` had 4 findings.
+
+| Finding | Outcome |
+|---|---|
+| P1 `file_record.rs`: `named_schema` stops at a line of `--- `, so a file record whose schema line follows such a line is `UnsupportedSchema`; stop only at a line that is exactly `---`, as `aggregate.rs` does | Answered, no code change. The file record's reader closes its front matter on the first line that starts with `---`, in every text and before this branch too, so for that reader the schema line of such a text is in the body and the text is a plain record. `named_schema` stops where that reader closes. Closing only on an exact line is a rule of the aggregate record that the owner's sentence does not put on the file record. It is note 1 below |
+| P2 `file_record.rs`: a near miss of the schema line (`schema:filesquid.original.v2`, `Schema: ...`) is still `UnsupportedSchema` | Answered, no code change. The near-miss rule is case 4 of the owner's "yes, refuse all four", which MD-S-015 applies to the aggregate record only. `named_schema` reads the schema line as the file record's own reader does. It is note 4 below |
+| P3 feature file: the step read "I read a aggregate record" | Fixed: the article comes from the example cell |
+| P3 `file_record.rs`: the message of the new error said what a sound record has, not what is wrong | Fixed: the message names the fault |
+
 ## Notes for the owner
 
 Not changed here, because the task was limited to the two parts. Each was observed by running the reader on the text.
@@ -70,7 +81,9 @@ Not changed here, because the task was limited to the two parts. Each was observ
 1. The file record's reader still accepts: a carriage return at the end of single lines when the opening line ends in a line feed; white space before the opening line; a closing line that only starts with `---` (`---notes`). The aggregate record refuses all three as malformed.
 2. A statements-only read (`MetadataStore::load`, `read_record`) does not check a file record, by design of MD-S-008. It reads a broken file record of the three kinds above without complaint, as an empty record or as body text. The whole-record read and every save report it.
 3. An aggregate record with a blank line in its front matter, or without the final line feed, is accepted and written back without the blank line and with the line feed. MD-S-015 asks an unchanged record to round-trip byte for byte, which holds for every record the crate writes.
-4. The coverage finding on pull requests 218 and 222 has no owner answer and is untouched.
+4. A file record whose schema line is a near miss (`schema:filesquid.original.v2`, `Schema: filesquid.original.v2`) is not taken for a file record, intact or broken; the aggregate record reports its near misses as malformed. The reviewer asked for the same on the file record (round 1), and with note 1 it is the owner's to decide.
+5. The test `unit_fetch::failure_logs_carry_no_secrets` of `filesquid-c2pa` failed once in a full hook run on this branch with an empty captured log, and passed in the run before, in ten reruns and in the run after. That crate is not touched here.
+6. The coverage finding on pull requests 218 and 222 has no owner answer and is untouched.
 
 ## TDD: the tests failed first
 
