@@ -642,3 +642,63 @@ fn an_aggregate_record_whose_front_matter_is_not_closed_is_reported_not_read_as_
         "an unclosed text of no schema is still not an aggregate record"
     );
 }
+
+#[test]
+fn an_aggregate_record_with_carriage_returns_or_a_byte_order_mark_is_not_read_as_plain() {
+    let text = folder().to_markdown();
+    let crlf = text.replace('\n', "\r\n");
+    let bom = format!("\u{feff}{text}");
+    for (name, broken) in [("CRLF", &crlf), ("BOM", &bom)] {
+        let parsed = AggregateRecord::from_markdown(broken);
+        assert!(
+            matches!(parsed, Err(AggregateError::Malformed(_))),
+            "{name}: {parsed:?}"
+        );
+        let rig = Rig::memory();
+        rig.seed(OBJECT, &[(RECORD, broken.as_bytes())]);
+        let load = ready(rig.store().load(&aggregate()));
+        assert!(
+            matches!(
+                load,
+                Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+            ),
+            "{name}: read as a plain record with {:?} statements",
+            load.map(|record| record.statements.len())
+        );
+        let save = ready(rig.store().save(&aggregate(), &Default::default()));
+        assert!(save.is_err(), "{name}: never written over");
+        assert_eq!(rig.versions(OBJECT), ["v1"], "{name}");
+    }
+}
+
+#[test]
+fn a_text_that_does_not_name_the_aggregate_schema_in_its_front_matter_is_not_an_aggregate_record() {
+    let plain = "---\ndcterms:\n  title: Harbour\n---\n";
+    let in_body = format!("{plain}\nschema: filesquid.aggregate.v1\n");
+    let other_case = folder().to_markdown().replace(
+        "schema: filesquid.aggregate.v1",
+        "schema: Filesquid.Aggregate.V1",
+    );
+    for text in [
+        "",
+        "no front matter",
+        plain,
+        &plain.replace('\n', "\r\n"),
+        &format!("\u{feff}{plain}"),
+        &in_body,
+        &other_case,
+        &file_record().to_markdown(),
+        &file_record().to_markdown().replace('\n', "\r\n"),
+    ] {
+        assert_eq!(
+            AggregateRecord::from_markdown(text),
+            Err(AggregateError::UnsupportedSchema),
+            "{text:?}"
+        );
+    }
+    let rig = Rig::memory();
+    let reference = FileRef::new(OBJECT, "metadata.md").unwrap();
+    rig.seed(OBJECT, &[("metadata.md", in_body.as_bytes())]);
+    let record = ready(rig.store().load(&reference)).expect("a plain metadata.md");
+    assert_eq!(record.get("dcterms:title").unwrap().value, "Harbour");
+}
