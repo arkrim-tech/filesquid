@@ -122,6 +122,7 @@ To run one suite by hand:
 ```sh
 cd apps/filesquid
 cargo test -p filesquid-api --locked --test features    # the BDD feature tests of one crate
+cargo test -p filesquid-api --release --locked --test performance_aggregate_profile -- --ignored --nocapture --test-threads 1   # the measurements of the aggregate layout (API-S-039): about 1.2 million small files under TMPDIR, removed at the end; about 5 minutes
 cd ui
 npm test                                                # unit and UI tests (Vitest)
 npm run report                                          # writes the test report to tests/allure-report/
