@@ -50,6 +50,7 @@ impl Scratch {
         let name = format!("de-f3.1-inventory-{label}-{}-{n}", std::process::id());
         let dir = std::env::temp_dir().join(name);
         std::fs::create_dir_all(&dir).expect("scratch directory");
+        let dir = std::fs::canonicalize(&dir).expect("canonical scratch directory");
         Self(dir)
     }
 
@@ -554,6 +555,14 @@ fn it_never_runs_a_program_from_the_inspected_installation() {
         !marker.exists(),
         "a program beside the library was run: {text}"
     );
+    #[cfg(target_os = "macos")]
+    assert!(
+        rows(&text, "vips")
+            .iter()
+            .any(|row| row.starts_with("vips\tversion\t") && row.ends_with(" (current version)")),
+        "{text}"
+    );
+    #[cfg(not(target_os = "macos"))]
     assert!(
         rows(&text, "vips").contains(&"vips\tversion\t42.17.1 (from the file name)"),
         "{text}"
@@ -568,7 +577,14 @@ fn it_bounds_the_whole_run_and_not_each_walk() {
         "--no-crates",
         &this_binary(),
     ]));
-    let walked = 1 + rows(&plain, "lib").len();
+    let walked = 1 + rows(&plain, "lib")
+        .iter()
+        .filter(|row| {
+            row.split('\t')
+                .nth(3)
+                .is_some_and(|path| std::path::Path::new(path).exists())
+        })
+        .count();
     let library = scratch.object("custom/lib/libvips.so.42");
     let max = walked.to_string();
     let output = run_inventory_in(
