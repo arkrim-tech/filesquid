@@ -27,9 +27,11 @@ Purpose:
     the implementation plan from the tasks' estimates
     (`derived_parts.render_phase_table`).
 
-    These are the derived parts. They are redrawn on a regeneration branch
-    (`docs/progress-<date>`) only; a task branch leaves them alone, and
-    `check_derived_parts.py` enforces that.
+    These are derived parts. They are redrawn on a regeneration branch
+    (`docs/progress-<date>`) only; a task branch leaves them and the whole
+    checklist alone, and `check_derived_parts.py` enforces that. The ticks
+    this script reads from the checklist are copied there from the plans by
+    `sync_checklist_ticks.py`, which a regeneration branch runs first.
 
 Usage:
     python3 scripts/docs/update_mvp_progress.py            # rewrite the three files

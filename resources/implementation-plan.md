@@ -151,7 +151,7 @@ The global **Dependencies** field is the lock across modules. Module `plan.md` f
 |---|---|
 | A module slice is implemented and tested | that module's `resources/plan.md` (`CO-0.1`, `UI-F2.2`, …) |
 | Every module task listed in that global Description is done | this file (`Task 0.1`, `Task FS-1.1`, …) |
-| A module or global box is ticked here or in a module plan | the same box in [implementation-plan-checklist.md](./implementation-plan-checklist.md), the ordered release view of this plan |
+| The task pull requests of a batch are merged | [implementation-plan-checklist.md](./implementation-plan-checklist.md), the ordered release view of this plan, on a regeneration branch only (`python3 scripts/docs/sync_checklist_ticks.py`). A task branch never changes it ([task-workflow.md](../.agents/rules/task-workflow.md#derived-progress-parts)) |
 | Proof of tests | `<module dir>/resources/tasks/Task-<ID>-Walkthrough.md` |
 | Structured reports | `<module dir>/tests/allure-results/` (cleared before each run) |
 | Transient planning | create `Task-<ID>-Plan.md` and `Task-<ID>-ToDos.md` under `<module dir>/resources/tasks/` before coding; delete them after the Walkthrough exists |
@@ -163,10 +163,10 @@ Use hyphenated lowercase branch names per task, prefixed with a permitted Conven
 ### Operator loop (copy-paste)
 
 ```text
-@AGENTS.md Begin by creating a new feature branch for Task <MODULE-ID>. Execute Task <MODULE-ID> from @<module dir>/resources/plan.md. Read AGENTS.md and .agents/rules/. Search resources/architecture/ before denying a technology. Keep work inside <module dir>; run Cargo from apps/filesquid/ with -p <crate>, or npm inside apps/filesquid/ui/. Follow TDD. Invoke the @feature-writer skill to translate SRS requirements into executable BDD feature tests. Upon completion, generate <module dir>/resources/tasks/Task-<MODULE-ID>-Walkthrough.md with SRS ID and full title at heading 2, delete Plan.md and ToDos.md, check off the box in <module dir>/resources/plan.md and the matching box in the repository-root resources/implementation-plan-checklist.md, commit, and push the branch to origin. Open a pull request, run the review loop until no active reviewer has further comments, then merge it into main only when the task is inside the current milestone; otherwise leave it for the owner (.agents/rules/pr-review-loop.md).
+@AGENTS.md Begin by creating a new feature branch for Task <MODULE-ID>. Execute Task <MODULE-ID> from @<module dir>/resources/plan.md. Read AGENTS.md and .agents/rules/. Search resources/architecture/ before denying a technology. Keep work inside <module dir>; run Cargo from apps/filesquid/ with -p <crate>, or npm inside apps/filesquid/ui/. Follow TDD. Invoke the @feature-writer skill to translate SRS requirements into executable BDD feature tests. Upon completion, generate <module dir>/resources/tasks/Task-<MODULE-ID>-Walkthrough.md with SRS ID and full title at heading 2, delete Plan.md and ToDos.md, check off the box in <module dir>/resources/plan.md (leave resources/implementation-plan-checklist.md unchanged), commit, and push the branch to origin. Open a pull request, run the review loop until no active reviewer has further comments, then merge it into main only when the task is inside the current milestone; otherwise leave it for the owner (.agents/rules/pr-review-loop.md).
 ```
 
-Replace `<MODULE-ID>`, `<module dir>` and `<crate>` from the global Description (for example `IO-0.1`, `apps/filesquid/crates/ocfl` and `filesquid-ocfl`). After the fan-out is complete, check the matching global box in this file and in [implementation-plan-checklist.md](./implementation-plan-checklist.md).
+Replace `<MODULE-ID>`, `<module dir>` and `<crate>` from the global Description (for example `IO-0.1`, `apps/filesquid/crates/ocfl` and `filesquid-ocfl`). After the fan-out is complete, check the matching global box in this file. Do not change [implementation-plan-checklist.md](./implementation-plan-checklist.md) in a task branch.
 
 ## Shared agent prompt contract
 
@@ -183,7 +183,7 @@ Every task Agent Prompt below is complete. Apply these rules on every implementa
 9. Internal names: repository, library, collection, virtual collection, virtual exhibit, file. UIs word them only through a label table. Item type is **file**. Digest is SHA-256. Promtail MUST NOT be adopted ([ADR 014](./architecture/014-stdout-observability.md)). Desktop/local MUST NOT require Grafana/Loki/Prometheus/Redpanda.
 10. Do not reverse owner README About text. Do not Dockerize Tauri.
 11. Follow the [library allocation](#product-layers-and-library-allocation-adr-001-as-amended-by-adrs-029032). UIs call only the FileSquid API. Application meaning lives behind `filesquid-api`. Native processing lives in the native-processing library. OCFL I/O lives in `filesquid-ocfl`. The Tauri host is the custom URI scheme, capabilities and OS integration only. The ciphertext-only hosted service MUST NOT link `filesquid-ocfl`, `filesquid-metadata`, `filesquid-c2pa` or `filesquid-api` read paths over private plaintext.
-12. When you check off a module or global box, tick the matching box in [implementation-plan-checklist.md](./implementation-plan-checklist.md) (repository root `resources/`) in the same commit. ImageSquid (`IS-`) and Arkrim (`ARK-`) view rows are not listed there.
+12. Check off a module box in its module plan and a global box in this file, and nowhere else. Do not tick, add or edit anything in [implementation-plan-checklist.md](./implementation-plan-checklist.md) in a task branch: it is brought up to date on a regeneration branch once the batch's pull requests are merged (owner decision 2026-12-12, [task-workflow.md](../.agents/rules/task-workflow.md#derived-progress-parts)). That rule takes precedence over the phrase "and the matching boxes in the repository-root resources/implementation-plan-checklist.md" in the Agent Prompt or Description of any row of this plan and of the module plans. ImageSquid (`IS-`) and Arkrim (`ARK-`) view rows are not listed in the checklist.
 
 ## Current scaffold (do not re-init)
 

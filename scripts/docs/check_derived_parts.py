@@ -2,27 +2,32 @@
 """Check that a branch leaves the derived parts of the plan and checklist alone.
 
 Purpose:
-    The MVP progress block, its bar (`resources/assets/mvp-progress.svg`), the
-    `(N of M done)` count under `## MVP`, the plan's phase hours table and its
-    `Total Estimated Time` bullet are derived from the task rows
-    (`derived_parts.py`). A task branch changes rows only. This check compares
-    the working tree with the commit the branch shares with `origin/main` and
-    fails when a derived part differs, so two open pull requests no longer
-    conflict on lines that neither of them owns.
+    The whole checklist `resources/implementation-plan-checklist.md` (its
+    ticks, its lines, its MVP progress block and its counts), the bar
+    (`resources/assets/mvp-progress.svg`), the plan's phase hours table and
+    its `Total Estimated Time` bullet are derived from the task rows of the
+    plans (`derived_parts.py`). A task branch changes rows in the plans only.
+    This check compares the working tree with the commit the branch shares
+    with `origin/main` and fails when a derived part differs, so two open
+    pull requests no longer conflict on lines that neither of them owns. For
+    the checklist that is any difference at all (owner decision of
+    2026-12-12, `.agents/rules/task-workflow.md`).
 
     A regeneration branch, named `docs/progress-` plus any non-empty suffix
     (by convention the date, `docs/progress-2026-12-12`), is the one place
-    that redraws them. On it this check runs
-    `update_mvp_progress.py --check` instead: every derived part must match
+    that brings them up to date. On it this check runs
+    `sync_checklist_ticks.py --check` and `update_mvp_progress.py --check`
+    instead: the checklist's ticks must equal the plans' ticks, every row and
+    line must have its counterpart, and every other derived part must match
     the rows.
 
 Usage (from the repository root; `scripts/verify_docs.sh` runs the first form):
     python3 scripts/docs/check_derived_parts.py            # check
-    python3 scripts/docs/check_derived_parts.py --restore  # put the base's derived parts back
+    python3 scripts/docs/check_derived_parts.py --restore  # put the base's checklist and derived parts back
 
 Returns:
     Exit code 0 when the check passes or the restore was written, 1 when a
-    derived part was edited, is stale on a regeneration branch, or git could
+    derived part was edited, is behind the plans on a regeneration branch, or git could
     not answer. Each problem is printed with the command that fixes it.
 """
 import fnmatch
@@ -31,6 +36,7 @@ import subprocess
 import sys
 
 import derived_parts
+import sync_checklist_ticks
 import update_mvp_progress as progress
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -42,6 +48,7 @@ REGENERATION_BRANCHES = "docs/progress-?*"
 GIT_TIMEOUT_SECONDS = 30
 RESTORE_COMMAND = "python3 scripts/docs/check_derived_parts.py --restore"
 REGENERATE_COMMAND = "python3 scripts/docs/update_mvp_progress.py"
+SYNC_COMMAND = sync_checklist_ticks.SYNC_COMMAND
 
 
 def is_regeneration_branch(branch: str) -> bool:
@@ -144,7 +151,7 @@ def find_edited_parts(base: str) -> list:
 
 
 def restore_derived_parts(base: str) -> list:
-    """Write the base's derived parts back into the working tree, keeping the rows.
+    """Write the base's checklist and derived parts back into the working tree, keeping the plans' rows.
 
     Args:
         base: The commit the branch shares with `origin/main`.
@@ -174,12 +181,27 @@ def report_edited_parts(branch: str, edited: list) -> int:
     """Print the edited derived parts with the fix, and return the exit code."""
     if not edited:
         return 0
-    print(f"Branch '{branch}' changes parts that are derived from the task rows:")
+    print(f"Branch '{branch}' changes parts that are derived from the task rows of the plans:")
     for name in edited:
         print(f"  - {name}")
-    print(f"A task branch changes its own rows only. Put them back with: {RESTORE_COMMAND}")
-    print(f"They are redrawn on a regeneration branch ({REGENERATION_BRANCHES.replace('?*', '<date>')}) with: {REGENERATE_COMMAND}")
+    print(f"A task branch ticks and edits its own rows in the plans only. Put the derived parts back with: {RESTORE_COMMAND}")
+    print(f"They are brought up to date on a regeneration branch ({REGENERATION_BRANCHES.replace('?*', '<date>')}) with: {SYNC_COMMAND}")
+    print(f"and then: {REGENERATE_COMMAND}")
     return 1
+
+
+def check_regeneration_branch() -> int:
+    """Check that a regeneration branch left every derived part in step with the plans.
+
+    Both checks always run, so one pass prints everything that is behind:
+    the checklist's ticks and lines first, then the progress parts.
+
+    Returns:
+        0 when both checks pass, else 1.
+    """
+    ticks = sync_checklist_ticks.main(["--check"])
+    drawn = progress.main(["--check"])
+    return 1 if ticks or drawn else 0
 
 
 def main(argv: list) -> int:
@@ -197,7 +219,7 @@ def main(argv: list) -> int:
         return 1
     restoring = "--restore" in argv
     if is_regeneration_branch(branch) and not restoring:
-        return progress.main(["--check"])
+        return check_regeneration_branch()
     base, cause = read_base_commit()
     if base is None:
         print(cause)
