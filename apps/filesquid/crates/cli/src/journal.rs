@@ -75,11 +75,12 @@ pub fn open_journal(dir: &Path) -> Result<SqliteJournal, JournalError> {
     SqliteJournal::open(&dir.join(JOURNAL_FILE), JOURNAL_HOST)
 }
 
-/// Whether `args` run a command that needs the journal: every command line but help.
+/// Whether `args` run a command that needs the journal: every command line but help and
+/// the version.
 /// Pure.
 pub fn needs_journal(args: &[String]) -> bool {
     match resolve(args) {
-        Route::Help => false,
+        Route::Help | Route::Version => false,
         Route::Run { args, .. } => !is_module_help(args),
         Route::NeedsModule { .. } | Route::Unknown(_) => true,
     }
@@ -104,6 +105,10 @@ pub fn run_journaled(args: &[String], journal: &dyn JournalStore, out: &mut dyn 
     match resolve(args) {
         Route::Help => {
             print!("{}", usage());
+            0
+        }
+        Route::Version => {
+            print!("{}", crate::version());
             0
         }
         Route::Run { module, args } => run_module(module, args, journal, out),

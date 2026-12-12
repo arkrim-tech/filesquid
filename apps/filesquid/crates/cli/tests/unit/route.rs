@@ -150,3 +150,113 @@ fn bin_names(manifest: &str) -> Vec<String> {
     }
     names
 }
+
+#[test]
+fn ocfl_commands_run_at_top_level_and_in_their_group() {
+    for argv in [args(&["log"]), args(&["ocfl", "log"])] {
+        match resolve(&argv) {
+            Route::Run { module, args } => {
+                assert_eq!(module.name, "ocfl");
+                assert_eq!(args, ["log".to_string()]);
+            }
+            other => panic!("expected the ocfl module, got {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn every_ocfl_command_of_adr_036_is_routed() {
+    let ocfl = MODULES
+        .iter()
+        .find(|module| module.name == "ocfl")
+        .expect("the ocfl module group");
+    let planned = [
+        "stage",
+        "status",
+        "diff",
+        "commit",
+        "log",
+        "checkout",
+        "revert",
+        "reinstate",
+        "list",
+        "cat",
+        "validate",
+    ];
+    assert_eq!(ocfl.commands, planned);
+}
+
+#[test]
+fn validate_names_both_grouped_forms() {
+    let err = run(&args(&["validate"])).expect_err("validate needs a module");
+    assert!(err.contains("fsquid metadata validate"), "{err}");
+    assert!(err.contains("fsquid ocfl validate"), "{err}");
+    assert!(usage().contains("fsquid ocfl validate"));
+}
+
+#[test]
+fn version_forms_resolve_to_the_version() {
+    for argv in [args(&["--version"]), args(&["-V"])] {
+        assert!(matches!(resolve(&argv), Route::Version), "{argv:?}");
+    }
+    assert_eq!(
+        filesquid_cli::version(),
+        format!("fsquid {}\n", env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(run(&args(&["--version"])).expect("version"), 0);
+}
+
+#[test]
+fn the_ocfl_objects_a_command_names_are_read_for_the_journal() {
+    let ocfl = MODULES
+        .iter()
+        .find(|module| module.name == "ocfl")
+        .expect("the ocfl module group");
+    let named = (ocfl.objects)(&args(&["commit", "--object", "some/dir"]));
+    assert_eq!(named, [PathBuf::from("some/dir")]);
+    assert!((ocfl.objects)(&args(&["validate", "--root", "store"])).is_empty());
+    assert_eq!(ocfl.file_writers, ["stage", "checkout"]);
+}
+
+/// The Rust sources under `dir` (at most 4 levels deep), as `(path, text)`.
+fn rust_sources(dir: &std::path::Path, depth: usize) -> Vec<(PathBuf, String)> {
+    assert!(depth < 4, "{} is deeper than 4 levels", dir.display());
+    let mut sources = Vec::new();
+    for entry in fs::read_dir(dir).expect("source dir") {
+        let path = entry.expect("entry").path();
+        if path.is_dir() {
+            sources.extend(rust_sources(&path, depth + 1));
+        } else if path.extension().is_some_and(|ext| ext == "rs") {
+            let text = fs::read_to_string(&path).expect("source text");
+            sources.push((path, text));
+        }
+    }
+    sources
+}
+
+#[test]
+fn fsquid_starts_no_listener_and_no_background_process() {
+    let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut sources = rust_sources(&crates.join("cli/src"), 0);
+    sources.extend(rust_sources(&crates.join("ocfl/src/cli"), 0));
+    assert!(sources.len() >= 7, "the CLI sources were not found");
+    let forbidden = [
+        "std::net",
+        "TcpListener",
+        "UdpSocket",
+        "UnixListener",
+        "std::os::unix::net",
+        "std::process::Command",
+        "thread::spawn",
+        "tokio",
+    ];
+    for (path, text) in &sources {
+        for pattern in forbidden {
+            assert!(
+                !text.contains(pattern),
+                "{} uses {pattern}: fsquid runs as a short-lived process with no socket",
+                path.display()
+            );
+        }
+    }
+}

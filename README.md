@@ -92,10 +92,21 @@ The `ocfl`, `metadata`, `c2pa` and `prov` crates stay independently installable 
 
 ```sh
 cargo run -p filesquid-cli -- --help
+cargo run -p filesquid-cli -- --version
 cargo run -p filesquid-cli -- metadata validate dcterms:title
+cargo run -p filesquid-cli -- ocfl help
 ```
 
-A command that only one module defines runs as `fsquid <command>`; any command also runs as `fsquid <module> <command>`; `validate` always needs the module name.
+A command that only one module defines runs as `fsquid <command>`; any command also runs as `fsquid <module> <command>`; `validate` always needs the module name. The OCFL commands (`stage`, `status`, `diff`, `commit`, `log`, `checkout`, `revert`, `reinstate`, `list`, `cat` and `fsquid ocfl validate`) are described in the [OCFL module's README](./apps/filesquid/crates/ocfl/README.md#fsquid-commands).
+
+**`fsquid` release binary (Linux).** Built locally, from the repository root. Nothing is published and no binary is committed:
+
+```sh
+bash scripts/build-fsquid-release.sh                                      # the machine's own target
+bash scripts/build-fsquid-release.sh --target aarch64-unknown-linux-gnu   # arm64 Linux from an x86-64 Linux machine
+```
+
+The script runs a locked release build with the pinned toolchain, writes `fsquid-<version>-<target>` and `fsquid-<version>-<target>.sha256` to `fsquid-release/` in the Cargo target directory (`--out <directory>` chooses another place), and prints the version, the path and the SHA-256. For the machine's own target it then runs the built binary: `fsquid --version`, and `fsquid ocfl validate --root` on a storage root made from the pinned OCFL fixtures; the script fails when either does. A binary for another machine type cannot run there, and the script says that it was not checked. The arm64 build needs the target (`rustup target add aarch64-unknown-linux-gnu`, run in `apps/filesquid`) and a C cross compiler named `aarch64-linux-gnu-gcc` (the `gcc-aarch64-linux-gnu` package on Debian and Ubuntu). The script has been run on x86-64 Linux only. The macOS and Windows binaries and the publication of a release are Task [IO-D.5](./apps/filesquid/crates/ocfl/resources/plan.md). `fsquid` runs as a short-lived process: it starts no background process and opens no listening socket.
 
 **Server host** (API plus the built default UI), from `apps/filesquid`:
 

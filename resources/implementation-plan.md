@@ -843,12 +843,12 @@ Everything Release 1.0.0 needs that the MVP and the backup releases deferred ([A
 
 - [ ] **Task FS-3.3: Publish module crates and CLIs** <a name="task-fs-3.3"></a>
   - **Status:** Moved from phase F3 to phase F3R (post-MVP) by [ADR 035](./architecture/035-macos-first-desktop-mvp.md). Publishing `filesquid-c2pa` ([CP-F3.1](../apps/filesquid/crates/c2pa/resources/plan.md)) moved to Task FS-C.2 in phase C by [ADR 037](./architecture/037-c2pa-in-release-2.md). Amended 2026-12-11 (exploratory): the archive node needs `fsquid` Linux release binaries in Release 0.2.0, so the IO-D.4 row is needed by Task AN-1.9 and may be dispatched ahead of the rest of this task.
-  - **Description:** Version the public API of each module crate and publish it independently (MIT, rustdoc, CHANGELOG, semver): `filesquid-ocfl`, with `fsquid` release binaries built by `filesquid-cli` ([ADR 036](./architecture/036-single-fsquid-cli.md)) ([IO-D.1](../apps/filesquid/crates/ocfl/resources/plan.md), [IO-D.3](../apps/filesquid/crates/ocfl/resources/plan.md), [IO-D.4](../apps/filesquid/crates/ocfl/resources/plan.md)), `filesquid-metadata` ([MD-F3.1](../apps/filesquid/crates/metadata/resources/plan.md)) and `filesquid-prov` with its `fsquid prov` commands ([PV-F3.1](../apps/filesquid/crates/prov/resources/plan.md)). FileSquid compiles the library crates through workspace path dependencies; it MUST NOT shell out to a module CLI for canonical I/O. Replaces superseded Task 10.4. Execute IO-D.1, IO-D.3, IO-D.4, MD-F3.1, PV-F3.1.
+  - **Description:** Version the public API of each module crate and publish it independently (MIT, rustdoc, CHANGELOG, semver): `filesquid-ocfl`, with `fsquid` release binaries built by `filesquid-cli` ([ADR 036](./architecture/036-single-fsquid-cli.md)) ([IO-D.1](../apps/filesquid/crates/ocfl/resources/plan.md), [IO-D.3](../apps/filesquid/crates/ocfl/resources/plan.md), [IO-D.4](../apps/filesquid/crates/ocfl/resources/plan.md), [IO-D.5](../apps/filesquid/crates/ocfl/resources/plan.md)), `filesquid-metadata` ([MD-F3.1](../apps/filesquid/crates/metadata/resources/plan.md)) and `filesquid-prov` with its `fsquid prov` commands ([PV-F3.1](../apps/filesquid/crates/prov/resources/plan.md)). FileSquid compiles the library crates through workspace path dependencies; it MUST NOT shell out to a module CLI for canonical I/O. Replaces superseded Task 10.4. Execute IO-D.1, IO-D.3, IO-D.4, IO-D.5, MD-F3.1, PV-F3.1. IO-D.4 (the OCFL commands and the local Linux release build) was done ahead of the rest on 2026-12-12; the macOS and Windows binaries and the publication of the GitHub Release are IO-D.5.
   - **Estimated Time:** 24 hours
   - **Dependencies:** Task FS-4.2, Task 0.4, Task 0.16. Exception (amended 2026-12-11): the IO-D.4 row does not wait on Task FS-4.2; Task AN-1.9 depends on it, so it MAY be dispatched ahead of the rest of this task
   - **Related Requirements:** [F-051](./prd.md#f-051-ocfl-module), [F-052](./prd.md#f-052-metadata-module), [C-047](./product-vision.md#module-rules), [C-048](./product-vision.md#module-rules), [C-054](./product-vision.md#module-rules), [T-042](./product-vision.md#canonical-ocfl-state-and-evidence), [T-043](./product-vision.md#canonical-ocfl-state-and-evidence), [T-052](./product-vision.md#api-and-hosts), [ADR 023](./architecture/023-filesquid-ocfl-engine-and-parquet.md)
   - **Related Tests:** [`reusable_ocfl_engine_F-051.feature`](../apps/filesquid/crates/ocfl/tests/features/reusable_ocfl_engine_F-051.feature), [`reusable_metadata_engine_F-052.feature`](../apps/filesquid/crates/metadata/tests/features/reusable_metadata_engine_F-052.feature), [`reusable_provenance_engine_F-054.feature`](../apps/filesquid/crates/c2pa/tests/features/reusable_provenance_engine_F-054.feature)
-  - **Agent Prompt:** `@AGENTS.md Begin by creating a new feature branch for Task FS-3.3. Then execute IO-D.1, IO-D.3, IO-D.4, MD-F3.1 and CP-F3.1, running Cargo from apps/filesquid/ with -p for each crate. Each crate MUST build, test and package on its own (cargo package -p <crate>). Upon completion, YOU MUST generate apps/filesquid/crates/ocfl/resources/tasks/Task-FS-3.3-Walkthrough.md with SRS ID and full title, delete Plan.md and ToDos.md, check off the boxes in the module plans and this file, and the matching boxes in the repository-root resources/implementation-plan-checklist.md, then commit and push.`
+  - **Agent Prompt:** `@AGENTS.md Begin by creating a new feature branch for Task FS-3.3. Then execute IO-D.1, IO-D.3, IO-D.4, IO-D.5, MD-F3.1 and CP-F3.1, running Cargo from apps/filesquid/ with -p for each crate. Each crate MUST build, test and package on its own (cargo package -p <crate>). Upon completion, YOU MUST generate apps/filesquid/crates/ocfl/resources/tasks/Task-FS-3.3-Walkthrough.md with SRS ID and full title, delete Plan.md and ToDos.md, check off the boxes in the module plans and this file, and the matching boxes in the repository-root resources/implementation-plan-checklist.md, then commit and push.`
 
 - [ ] **Task FS-3.5: FileSquid Release 1.0.0 gate** <a name="task-fs-3.5"></a>
   - **Status:** Kept as Release 1.0.0 gate and moved to phase F3R by [ADR 035](./architecture/035-macos-first-desktop-mvp.md). The MVP gate is Task FS-3.9. Since 2026-10-29 this gate follows Release 0.6.0 (Task FS-4.2) and does not reopen the paid-service claim.
@@ -1399,7 +1399,7 @@ Every module task appears in exactly one global Description. `through` ranges in
 | F3 | FS-3.1 | DE-F3.1, DE-F3.5, DE-F3.6, DE-F3.7, API-F2.38 |
 | F3R | FS-3.11 | DE-F3.3, UI-F3.3, DE-F3.4, UI-F3.5 |
 | F3R | FS-3.2 | SV-F3.1 |
-| F3R | FS-3.3 | IO-D.1, IO-D.3, IO-D.4, MD-F3.1, PV-F3.1 |
+| F3R | FS-3.3 | IO-D.1, IO-D.3, IO-D.4, IO-D.5, MD-F3.1, PV-F3.1 |
 | F3 | FS-3.4 | UI-F3.1, UI-F3.4, DE-F3.2 |
 | F3 | FS-3.9 | none (MVP gate and evidence) |
 | F3R | FS-3.13 | SV-F3.2 |
@@ -1408,7 +1408,7 @@ Every module task appears in exactly one global Description. `through` ranges in
 | F3R | FS-3.7 | API-F3.1, UI-F3.2 |
 | F3R | FS-3.8 | none (repository extraction) |
 | F3R | 9.5 (superseded) | CO-9.2 (superseded) |
-| F3R | 10.4 (superseded) | IO-D.2, DE-D.1 (superseded); IO-D.1, IO-D.3, IO-D.4 → FS-3.3 |
+| F3R | 10.4 (superseded) | IO-D.2, DE-D.1 (superseded); IO-D.1, IO-D.3, IO-D.4, IO-D.5 → FS-3.3 |
 | F4 | FS-4.1 | SV-F4.1, SV-F4.2, API-F4.1 |
 | F4 | 0.6 | BE-0.1–BE-0.5 |
 | F4 | 0.11 | CL-0.4 |

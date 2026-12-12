@@ -1,6 +1,6 @@
 # filesquid-ocfl
 
-The OCFL module of FileSquid. It is a FOSS [OCFL 1.1](https://ocfl.io/1.1/spec/) library with a generic API; its commands are planned for the one FileSquid CLI, `fsquid` (Task IO-D.4), and it has no FileSquid or ImageSquid types. Digital preservation programmes can use the library on its own.
+The OCFL module of FileSquid. It is a FOSS [OCFL 1.1](https://ocfl.io/1.1/spec/) library with a generic API; its commands run in the one FileSquid CLI, `fsquid` ([`fsquid` commands](#fsquid-commands)), and it has no FileSquid or ImageSquid types. Digital preservation programmes can use the library on its own.
 
 | | |
 |---|---|
@@ -204,6 +204,56 @@ cargo test -p filesquid-ocfl --locked --test features -- --input "change_model_*
 cargo test -p filesquid-ocfl --locked --test integration_stage_file
 cargo test -p filesquid-ocfl --locked --test features -- --input "streamed_stage_*.feature"
 ```
+
+## `fsquid` commands
+
+The `cli` module is the OCFL command group of `fsquid`, the one FileSquid CLI ([ADR 036](../../../../resources/architecture/036-single-fsquid-cli.md), Task IO-D.4). `filesquid-cli` builds the binary and routes to `cli::run`; this crate ships no binary. FileSquid hosts link the library and never run these commands. The module is part of the `fs` feature, native only.
+
+Every command uses the public API alone ([OCFL-S-015](./resources/srs.md)): the change model for everything that stages or publishes, the read API for `log`, `list` and `cat`, and `validate_object`. Bytes are reached only through `FsBackend`. A run does its work and ends: it starts no background process and opens no socket.
+
+| Command | What it does |
+|---|---|
+| `stage <directory>` | Stage a directory as the whole working state. A directory with no files is refused |
+| `stage --file <file> --path <logical-path>` | Stage one file |
+| `stage --remove <logical-path>`, `stage --rename <from> <to>`, `stage --reset` | Stage a removal or a rename, or discard everything staged |
+| `status` | The object, the base the changes were staged against, the head, and each staged change |
+| `diff`, `diff <from> <to>` | The staged changes, or the changes between two versions |
+| `commit [-m <message>] [--user-name <name>] [--user-address <uri>]` | Publish the staged changes as one version |
+| `log` | The versions, newest first: version, created, user and message, separated by tabs |
+| `checkout <version> <directory>` | Write a version's files to a directory outside every OCFL root |
+| `revert <version>`, `reinstate <version> <logical-path>...` | Publish a new version from existing content; earlier versions are never modified |
+| `list [<version>]`, `list --root <dir>` | The sha256 digest and logical path of each file, or the objects of a storage root |
+| `cat <logical-path> [--version <version>]` | Write a logical file to standard output, checked against its digest |
+| `validate`, `validate --root <dir>` | Check one object, or every object of a storage root, against OCFL 1.1. Always run as `fsquid ocfl validate` |
+
+- `--object <dir>` names an OCFL object directory (default `.`); the object is that directory, wherever it lies in a storage root. `--id` names the object. It is required on every command that opens a directory which holds no object yet (so on the first `stage` and the first `commit`), and it is checked against an existing object's identifier.
+- A command that only this module defines also runs without the group (`fsquid log`). `validate` always needs it.
+- Exit codes: 0 for success. 1 when `validate` finds an error (warnings never make an object invalid), or when `commit`, `revert` or `reinstate` leaves the logical state unchanged and so publishes nothing. 2 for a usage error or a refusal, with its message on standard error. `fsquid` adds 3 and 4 for its journal ([filesquid-cli](../cli/README.md)).
+- Control characters in a logical path, message or finding are printed escaped.
+- Staged changes and version reservations are kept in `filesquid-metadata` in the system temporary directory, outside every OCFL root. The staging area is `ocfl-changes/<sha256 of the object directory>`, in the format of the [change model](#change-model), and later runs find it again, so `stage` and `commit` can be separate runs. It is working data: when the temporary directory is cleared the staged changes are gone and the object is unchanged. The reservations are in `leases/<sha256 of the object directory>`, the place the metadata commands of `fsquid` use, so every `fsquid` writer of one object directory waits on the same reservation ([OCFL-S-016](./resources/srs.md)).
+
+From `apps/filesquid`, with `fsquid` built by `cargo build -p filesquid-cli` (these commands were run as written, in a scratch directory with a `work/` directory of two files):
+
+```bash
+fsquid stage work --object store/object-1 --id urn:uuid:9f3c1a52-7a57-4d0e-8a44-6d0d5e2f8b10
+fsquid commit -m "First deposit" --object store/object-1 --id urn:uuid:9f3c1a52-7a57-4d0e-8a44-6d0d5e2f8b10
+fsquid stage work --object store/object-1
+fsquid diff --object store/object-1
+fsquid commit -m "Correct a.txt" --user-name "Test Archivist" --user-address mailto:archivist@example.org --object store/object-1
+fsquid log --object store/object-1
+fsquid list --object store/object-1
+fsquid cat a.txt --version v1 --object store/object-1
+fsquid checkout v1 out --object store/object-1
+fsquid revert v1 -m "Back to the first deposit" --object store/object-1
+fsquid reinstate v2 a.txt --object store/object-1
+fsquid ocfl validate --object store/object-1
+fsquid list --root store
+fsquid ocfl validate --root store
+```
+
+The last two need the storage root's declaration, a file `0=ocfl_1.1` in `store/` that holds the line `ocfl_1.1`. The engine writes sha256 objects, so `validate` prints W004 for them, and W007 for a version committed without a message and a user; both are warnings.
+
+The Linux release binary is built locally by `scripts/build-fsquid-release.sh` ([root README](../../../../README.md#run-the-application)).
 
 ## UI view API
 

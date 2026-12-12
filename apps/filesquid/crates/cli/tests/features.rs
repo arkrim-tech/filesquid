@@ -42,6 +42,20 @@ fn metadata_handles(world: &mut CliWorld) {
     }
 }
 
+#[then("the ocfl module should handle it")]
+fn ocfl_handles(world: &mut CliWorld) {
+    match resolve(&world.argv) {
+        Route::Run { module, .. } => assert_eq!(module.name, "ocfl"),
+        other => panic!("expected the ocfl module, got {other:?}"),
+    }
+}
+
+#[then("fsquid should resolve it to its version")]
+fn resolves_to_version(world: &mut CliWorld) {
+    assert!(matches!(resolve(&world.argv), Route::Version));
+    assert!(filesquid_cli::version().starts_with("fsquid "));
+}
+
 #[then(expr = "fsquid should refuse and suggest {string}")]
 fn refuses_with_hint(world: &mut CliWorld, hint: String) {
     let err = world.outcome.clone().expect("ran").expect_err("refused");
