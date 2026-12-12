@@ -312,3 +312,7 @@ path = "tests/integration/create_collection.rs"
 [[test]]
 name = "integration_recently_deleted"
 path = "tests/integration/recently_deleted.rs"
+
+[[test]]
+name = "unit_aggregate_profile"
+path = "tests/unit/aggregate_profile.rs"
