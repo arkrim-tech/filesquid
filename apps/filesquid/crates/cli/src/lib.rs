@@ -6,6 +6,10 @@
 //! module group (`fsquid metadata get dcterms:title`). A command listed in
 //! [`QUALIFIED_ONLY`] always needs its module group (`fsquid metadata validate`).
 //!
+//! On native Linux and macOS builds the archive layer's commands are routed too, as the
+//! group `archive` (`fsquid archive deposit`), with `fsquid deposit` and `fsquid sync` as
+//! top-level short forms ([ADR 043]).
+//!
 //! Each module keeps its command logic in its own library; this crate only
 //! routes arguments. [`resolve`] is pure; [`run`] dispatches and performs the
 //! module's I/O. [`journal`] journals every command that changes state or fails
@@ -13,6 +17,7 @@
 //! through it.
 //!
 //! [ADR 036]: ../../../../resources/architecture/036-single-fsquid-cli.md
+//! [ADR 043]: ../../../../resources/architecture/043-archive-node-and-network-deployments.md
 
 use std::path::PathBuf;
 
@@ -36,15 +41,45 @@ pub struct Module {
     pub file_writers: &'static [&'static str],
 }
 
-/// Every module `fsquid` routes to. OCFL and C2PA register here when their commands ship.
-pub const MODULES: &[Module] = &[Module {
+/// The metadata module's commands.
+const METADATA: Module = Module {
     name: "metadata",
     commands: filesquid_metadata::cli::COMMANDS,
     usage: filesquid_metadata::cli::USAGE,
     run: filesquid_metadata::cli::run,
     objects: metadata_objects,
     file_writers: &["export"],
-}];
+};
+
+/// The archive layer's commands (`fsquid archive <command>`, with `fsquid deposit` and
+/// `fsquid sync` as top-level short forms). Linked only into native Linux and macOS builds
+/// with the `archive` feature ([ADR 043], AR-S-002, AR-S-006). Its commands name no OCFL
+/// object on the command line and write no file beside one, so a run is journaled as
+/// `cli.archive.<command>` when it fails.
+///
+/// [ADR 043]: ../../../../resources/architecture/043-archive-node-and-network-deployments.md
+#[cfg(all(feature = "archive", any(target_os = "linux", target_os = "macos")))]
+const ARCHIVE: Module = Module {
+    name: filesquid_archive::GROUP,
+    commands: filesquid_archive::COMMANDS,
+    usage: filesquid_archive::USAGE,
+    run: filesquid_archive::run,
+    objects: no_objects,
+    file_writers: &[],
+};
+
+/// The object directories of a command that names none. Pure.
+#[cfg(all(feature = "archive", any(target_os = "linux", target_os = "macos")))]
+fn no_objects(_args: &[String]) -> Vec<PathBuf> {
+    Vec::new()
+}
+
+/// Every module `fsquid` routes to. OCFL and C2PA register here when their commands ship.
+pub const MODULES: &[Module] = &[
+    METADATA,
+    #[cfg(all(feature = "archive", any(target_os = "linux", target_os = "macos")))]
+    ARCHIVE,
+];
 
 /// The metadata flags that name an OCFL object directory.
 const METADATA_OBJECT_FLAGS: [&str; 2] = ["--object", "--registry"];

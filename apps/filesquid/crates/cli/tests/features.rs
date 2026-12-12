@@ -1,4 +1,5 @@
-//! Cucumber harness for the `fsquid` CLI Gherkin under `tests/features/`: routing (F-050) and
+//! Cucumber harness for the `fsquid` CLI Gherkin under `tests/features/`: routing (F-050), the
+//! archive layer's commands (F-068, AR-S-006; native Linux and macOS builds) and
 //! journaled commands (F-061, Task CLI-0.2, steps in `tests/support/journal_steps.rs`).
 //!
 //! Each run clears `tests/allure-results/` and writes
@@ -39,6 +40,14 @@ fn metadata_handles(world: &mut CliWorld) {
     match resolve(&world.argv) {
         Route::Run { module, .. } => assert_eq!(module.name, "metadata"),
         other => panic!("expected the metadata module, got {other:?}"),
+    }
+}
+
+#[then("the archive module should handle it")]
+fn archive_handles(world: &mut CliWorld) {
+    match resolve(&world.argv) {
+        Route::Run { module, .. } => assert_eq!(module.name, "archive"),
+        other => panic!("expected the archive module, got {other:?}"),
     }
 }
 

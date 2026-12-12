@@ -1366,6 +1366,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "filesquid-archive"
+version = "0.1.0"
+dependencies = [
+ "cucumber",
+ "filesquid-ocfl",
+ "tokio",
+]
+
+[[package]]
 name = "filesquid-c2pa"
 version = "0.1.0"
 dependencies = [
@@ -1391,6 +1400,7 @@ dependencies = [
  "cucumber",
  "dirs",
  "filesquid-api",
+ "filesquid-archive",
  "filesquid-metadata",
  "filesquid-native",
  "serde_json",
