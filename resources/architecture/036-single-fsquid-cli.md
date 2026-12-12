@@ -16,6 +16,8 @@ Amended 2026-10-20 (owner decision, verbatim: "1: A+3a. 2: (a) keep, (b) check, 
 
 Revised: 2026-10-20T05:00:00Z. The metadata module adds `namespace` (`register`, `list`) for its namespace registry (Task MD-0.7, MD-S-012); no other module defines it, so it runs at the top level.
 
+Amended: 2026-12-11 by [ADR 043](./043-archive-node-and-network-deployments.md) and [ADR 045](./045-archive-layer-sync-with-rsync-over-openssh.md) (owner decisions C-096 and C-098). The one `fsquid` binary also carries the archive layer's commands, among them `fsquid deposit` and `fsquid sync`, which run on Linux and macOS first and on Windows through its Linux subsystem. The OCFL command group and Linux release binaries are needed for the archive node, ahead of the first consumer release. The one-binary rule and the command grammar are unchanged.
+
 ## Context / Requirement Reference
 
 - Requirements: [C-057](../product-vision.md#module-rules), [FE-069](../product-vision.md#independent-library), [FE-070](../product-vision.md#independent-library), [FE-072](../product-vision.md#independent-library), [U-40](../product-vision.md#ocfl-module), [U-63](../product-vision.md#metadata-module), [U-67](../product-vision.md#c2pa-module), [T-042](../product-vision.md#canonical-ocfl-state-and-evidence), [T-045](../product-vision.md#canonical-ocfl-state-and-evidence); [PRD F-050](../prd.md#f-050-filesquid-platform-and-distributions), [F-051](../prd.md#f-051-ocfl-module), [F-052](../prd.md#f-052-metadata-module), [F-054](../prd.md#f-054-c2pa-module).

@@ -24,6 +24,7 @@ Progressive disclosure listing for `.agents/kb/` — an [OKF v0.2](./okf.md) Kno
 
 # Implementation playbooks
 
+* [Rust in FileSquid](./rust.md) - Rust language model, FileSquid crate layout, link rules, gate commands, and delivery targets for agents writing or reviewing Rust in this repository.
 * [Tauri 2](./tauri-2.md) - Optional Rust/JS + Tauri stack playbook: desktop host capabilities, IPC, plugins, testing, and distribution (stable major 2).
 
 # Reference specifications
