@@ -59,6 +59,25 @@ struct Written {
     entities: usize,
     /// How long the object versions took; the rest of the time is the snapshot's.
     objects_took: Duration,
+    /// The code of the refusal when the snapshot version was refused.
+    refused: Option<&'static str>,
+}
+
+/// What a snapshot commit that answered `result` wrote, after `objects` object versions.
+fn written(
+    result: Result<Option<CommitReceipt>, ProfileError>,
+    objects: usize,
+    objects_took: Duration,
+) -> Written {
+    let refused = result.as_ref().err().map(ProfileError::code);
+    let receipt = result.ok().flatten();
+    Written {
+        objects,
+        snapshot: usize::from(receipt.is_some()),
+        entities: receipt.map_or(0, |receipt| receipt.written.len()),
+        objects_took,
+        refused,
+    }
 }
 
 /// Bring the snapshot up to date with `changed` under `operation_id`; answer what the
@@ -72,13 +91,8 @@ fn finish(
 ) -> Written {
     let objects_took = started.elapsed();
     let stamp = rig.guard(operation_id).stamp(None);
-    let receipt = ready(rig.profile().sync_snapshot(index, changed, &stamp)).expect("snapshot");
-    Written {
-        objects,
-        snapshot: usize::from(receipt.is_some()),
-        entities: receipt.map_or(0, |receipt| receipt.written.len()),
-        objects_took,
-    }
+    let result = ready(rig.profile().sync_snapshot(index, changed, &stamp));
+    written(result, objects, objects_took)
 }
 
 /// Import `count` files into `parent` as one operation: every file object first, the
@@ -151,6 +165,9 @@ fn measured(what: &str, operation: impl FnOnce() -> Written) {
         written.snapshot,
         written.entities,
     );
+    if let Some(code) = written.refused {
+        println!("MEASURED {what}: the snapshot version was REFUSED ({code})");
+    }
 }
 
 /// A folder's record moved under `parent`.
@@ -215,30 +232,81 @@ fn measure_ten_thousand_files_in_one_folder() {
     assert_eq!(index.home_collection(&last), Some(other.as_str()));
     assert_eq!(rig.versions(&format!("aggregates/{folder}")), 2);
     assert_eq!(rig.versions(&format!("files/{last}")), 2);
+    let pending = ready(rig.profile().pending()).expect("pending");
+    println!(
+        "operations left pending by a refused snapshot version: {}",
+        pending.len()
+    );
+}
+
+/// Commit `count` file objects into `parent` and leave the snapshot as it is.
+fn import_objects(rig: &DiskRig, index: &mut LibraryIndex, count: u32, parent: &str) {
+    for n in 0..count {
+        let name = format!("file-{n}.jpg");
+        commit_upload(rig, index, (n, &name), parent, "op-import");
+    }
+}
+
+/// Rebuild the snapshot of `rig` after its snapshot object was deleted, and print the cost.
+fn measure_rebuild(rig: &DiskRig, scratch: &Scratch, what: &str) {
+    let snapshot = scratch.0.join("root").join("snapshot");
+    std::fs::remove_dir_all(snapshot).expect("delete the snapshot");
+    measured(what, || {
+        let rebuilt = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild")));
+        written(rebuilt.map(|rebuilt| rebuilt.receipt), 0, Duration::ZERO)
+    });
 }
 
 #[test]
 #[ignore = "a measurement, run on request"]
-fn measure_a_snapshot_rebuild_of_a_library_of_100_000_files() {
-    let scratch = Scratch::new("rebuild");
+fn measure_a_snapshot_rebuild_of_a_library_of_10_000_files() {
+    let scratch = Scratch::new("rebuild-10k");
     let rig = Rig::on_disk(&scratch.0);
     let (mut index, _, folder, _) = organised(&rig);
-    measured("setup: import of 100,000 files into one folder", || {
-        import(&rig, &mut index, REBUILD_FILES, &folder)
-    });
-    let before = rig.snapshot_files();
-    std::fs::remove_dir_all(scratch.0.join("root").join("snapshot")).expect("delete the snapshot");
-    measured("snapshot rebuild of a library of 100,000 files", || {
-        let guard = rig.guard("op-rebuild");
-        let rebuilt = ready(rig.profile().rebuild_snapshot(&guard)).expect("rebuild");
-        let receipt = rebuilt.receipt.expect("a snapshot version");
-        Written {
-            objects: 0,
-            snapshot: 1,
-            entities: receipt.written.len(),
-            objects_took: Duration::ZERO,
+    import_objects(&rig, &mut index, FILES, &folder);
+    measure_rebuild(
+        &rig,
+        &scratch,
+        "snapshot rebuild of a library of 10,000 files",
+    );
+    assert_eq!(
+        rig.snapshot_files(),
+        index.snapshot_files().expect("entities")
+    );
+}
+
+/// The rebuild of 100,000 files up to the snapshot commit: reading every object at its head
+/// and deriving every entity file, or the refusal of that read. The commit of 100,000 entity
+/// files in one version is refused by the engine's inventory bound and is not run here
+/// (`resources/tasks/Task-API-F2.36-Conflict.md`).
+#[test]
+#[ignore = "a measurement, run on request"]
+fn measure_reading_a_library_of_100_000_files_from_its_objects() {
+    let scratch = Scratch::new("read-100k");
+    let rig = Rig::on_disk(&scratch.0);
+    let (mut index, _, folder, _) = organised(&rig);
+    let started = Instant::now();
+    import_objects(&rig, &mut index, REBUILD_FILES, &folder);
+    let setup = started.elapsed().as_secs_f64();
+    println!("setup: 100,000 file object versions in {setup:.3} s");
+    let started = Instant::now();
+    let read = match ready(rig.profile().read_objects()) {
+        Ok(read) => read,
+        Err(error) => {
+            let took = started.elapsed().as_secs_f64();
+            let code = error.code();
+            println!("MEASURED snapshot rebuild of a library of 100,000 files: reading the objects was REFUSED ({code}) after {took:.3} s");
+            return;
         }
-    });
-    assert_eq!(before.len(), REBUILD_FILES as usize + 4);
-    assert_eq!(rig.snapshot_files(), before);
+    };
+    let read_took = started.elapsed().as_secs_f64();
+    let started = Instant::now();
+    let files = read.index.snapshot_files().expect("entities");
+    let derive_took = started.elapsed().as_secs_f64();
+    println!(
+        "MEASURED snapshot rebuild of a library of 100,000 files, up to the commit: {read_took:.3} s reading {} objects, {derive_took:.3} s deriving {} entity file(s)",
+        read.index.len(),
+        files.len(),
+    );
+    assert_eq!(read.index, index);
 }
