@@ -675,10 +675,6 @@ fn an_aggregate_record_with_carriage_returns_or_a_byte_order_mark_is_not_read_as
 fn a_text_that_does_not_name_the_aggregate_schema_in_its_front_matter_is_not_an_aggregate_record() {
     let plain = "---\ndcterms:\n  title: Harbour\n---\n";
     let in_body = format!("{plain}\nschema: filesquid.aggregate.v1\n");
-    let other_case = folder().to_markdown().replace(
-        "schema: filesquid.aggregate.v1",
-        "schema: Filesquid.Aggregate.V1",
-    );
     for text in [
         "",
         "no front matter",
@@ -686,7 +682,6 @@ fn a_text_that_does_not_name_the_aggregate_schema_in_its_front_matter_is_not_an_
         &plain.replace('\n', "\r\n"),
         &format!("\u{feff}{plain}"),
         &in_body,
-        &other_case,
         &file_record().to_markdown(),
         &file_record().to_markdown().replace('\n', "\r\n"),
     ] {
@@ -701,4 +696,85 @@ fn a_text_that_does_not_name_the_aggregate_schema_in_its_front_matter_is_not_an_
     rig.seed(OBJECT, &[("metadata.md", in_body.as_bytes())]);
     let record = ready(rig.store().load(&reference)).expect("a plain metadata.md");
     assert_eq!(record.get("dcterms:title").unwrap().value, "Harbour");
+}
+
+/// The shapes of a record that is almost an aggregate record (owner
+/// decision 2026-12-12: each is refused as malformed).
+fn near_misses() -> Vec<(&'static str, String)> {
+    let text = folder().to_markdown();
+    let schema = "schema: filesquid.aggregate.v1\n";
+    assert!(text.contains(schema));
+    let mixed = text.replacen('\n', "\u{0}", 1).replace('\n', "\r\n");
+    vec![
+        (
+            "white space after the schema line",
+            text.replace(schema, "schema: filesquid.aggregate.v1 \n"),
+        ),
+        ("a blank line before the opening line", format!("\n{text}")),
+        ("a space before the opening line", format!(" {text}")),
+        (
+            "carriage returns after the opening line",
+            mixed.replace('\u{0}', "\n"),
+        ),
+        (
+            "a carriage return on one header line",
+            text.replace("hidden: false\n", "hidden: false\r\n"),
+        ),
+        (
+            "the schema identifier in another letter case",
+            text.replace(schema, "schema: Filesquid.Aggregate.V1\n"),
+        ),
+        (
+            "the schema key in another letter case",
+            text.replace(schema, "Schema: filesquid.aggregate.v1\n"),
+        ),
+    ]
+}
+
+#[test]
+fn a_near_miss_of_an_aggregate_record_is_malformed_and_never_read_as_another_record() {
+    for (name, broken) in near_misses() {
+        let parsed = AggregateRecord::from_markdown(&broken);
+        assert!(
+            matches!(parsed, Err(AggregateError::Malformed(_))),
+            "{name}: {parsed:?}"
+        );
+        let rig = Rig::memory();
+        rig.seed(OBJECT, &[(RECORD, broken.as_bytes())]);
+        let store = rig.store();
+        let read = ready(store.read_aggregate_record(&aggregate()));
+        assert!(
+            matches!(
+                read,
+                Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+            ),
+            "{name}: {:?}",
+            read.err()
+        );
+        let load = ready(store.load(&aggregate()));
+        assert!(
+            matches!(
+                load,
+                Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+            ),
+            "{name}: read as a plain record with {:?} statements",
+            load.map(|record| record.statements.len())
+        );
+        let write = ready(store.commit_aggregate_record_with(
+            &aggregate(),
+            &folder(),
+            &CommitOptions::default(),
+        ));
+        assert!(
+            matches!(
+                write,
+                Err(StoreError::Aggregate(AggregateError::Malformed(_)))
+            ),
+            "{name}: {:?}",
+            write.err()
+        );
+        let save = ready(store.save(&aggregate(), &Default::default()));
+        assert!(save.is_err(), "{name}: never written over");
+        assert_eq!(rig.versions(OBJECT), ["v1"], "{name}");
+    }
 }

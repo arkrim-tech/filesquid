@@ -498,9 +498,12 @@ impl AggregateRecord {
     ///
     /// [`AggregateError::UnsupportedSchema`] for text that is not a
     /// `filesquid.aggregate.v1` record; [`AggregateError::Malformed`] for
-    /// a text that opens a front matter and names that schema in it but
-    /// never closes it, starts with a byte order mark or has carriage
-    /// returns at its line ends; [`AggregateError::MissingField`],
+    /// a text that opens a front matter and names that schema in it,
+    /// exactly or in another letter case or spacing, but is not written as
+    /// the record is: it never closes the front matter, starts with a byte
+    /// order mark or white space, has a carriage return in its front
+    /// matter, or its schema line is not exactly
+    /// `schema: filesquid.aggregate.v1`; [`AggregateError::MissingField`],
     /// [`AggregateError::Malformed`] (also for a top-level line the format
     /// does not have, or has twice), [`AggregateError::Item`] (also when
     /// `parent_id` and `dcterms:isPartOf` disagree), any validation
@@ -579,11 +582,45 @@ fn to_json<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| "null".to_string())
 }
 
-/// The front matter between the opening `---` and the closing `---`.
+/// The front matter between the opening `---` line, which is the very
+/// start of the text, and the closing `---`. White space before the opening
+/// line is not skipped: the record is written without any (owner decision
+/// 2026-12-12).
 fn front_matter(text: &str) -> Option<&str> {
-    let rest = text.trim_start().strip_prefix("---")?;
-    let rest = rest.strip_prefix('\n')?;
+    let rest = text.strip_prefix("---\n")?;
     rest.split_once("\n---").map(|(front, _)| front)
+}
+
+/// Check the schema line among the top-level `lines` of a front matter.
+///
+/// # Errors
+///
+/// [`AggregateError::UnsupportedSchema`] when no line names the aggregate
+/// schema ([`names_schema_line`]): the text is some other record.
+/// [`AggregateError::Malformed`] when a line names it but is not exactly
+/// `schema: filesquid.aggregate.v1`: it has trailing white space, other
+/// spacing or another letter case (owner decision 2026-12-12).
+fn check_schema_line(lines: &[&str]) -> Result<(), AggregateError> {
+    let Some(line) = lines.iter().find(|line| names_schema_line(line)) else {
+        return Err(AggregateError::UnsupportedSchema);
+    };
+    if line.strip_prefix("schema: ") == Some(SCHEMA) {
+        return Ok(());
+    }
+    Err(AggregateError::Malformed(
+        "the schema line of an aggregate record is exactly `schema: filesquid.aggregate.v1`",
+    ))
+}
+
+/// Whether `line` names the aggregate schema, exactly or nearly: its key
+/// is `schema` and its value is `filesquid.aggregate.v1`, both compared
+/// without regard to ASCII letter case and to white space around them. A
+/// near miss is an aggregate record that is malformed, never another kind
+/// of record.
+fn names_schema_line(line: &str) -> bool {
+    line.split_once(':').is_some_and(|(key, value)| {
+        key.trim().eq_ignore_ascii_case("schema") && value.trim().eq_ignore_ascii_case(SCHEMA)
+    })
 }
 
 /// Why a text in which [`front_matter`] finds no front matter is not read.
@@ -593,14 +630,15 @@ fn front_matter(text: &str) -> Option<&str> {
 ///
 /// - A text that **names the aggregate schema** ([`names_schema`]) is an
 ///   aggregate record that is broken: [`AggregateError::Malformed`]. It has
-///   no closing `---` line, or it starts with a byte order mark, or its
-///   lines end in a carriage return and a line feed, or its opening `---`
-///   line has trailing white space. The record is written with line feeds
-///   and no byte order mark, so none of these can be an unchanged record.
+///   no closing `---` line, or it starts with a byte order mark or with
+///   white space, or its lines end in a carriage return and a line feed, or
+///   its opening `---` line has trailing white space. The record is written
+///   from its first byte with line feeds and no byte order mark, so none of
+///   these can be an unchanged record.
 /// - Any other text is not an aggregate record at all:
 ///   [`AggregateError::UnsupportedSchema`]. That is an empty text, a text
 ///   without a front matter, a plain `metadata.md`, a file record, and a
-///   text whose schema line names another identifier, however alike.
+///   text whose schema line names another identifier.
 ///
 /// A caller may read a text of the second kind as some other record; it
 /// must never do that with one of the first kind.
@@ -608,23 +646,23 @@ fn unreadable(text: &str) -> AggregateError {
     if !names_schema(text) {
         return AggregateError::UnsupportedSchema;
     }
-    if text.trim_start().starts_with("---\n") && !text.contains('\r') {
+    if text.starts_with("---\n") && !text.contains('\r') {
         return AggregateError::Malformed("the front matter of an aggregate record is not closed");
     }
     AggregateError::Malformed(
-        "an aggregate record opens with a `---` line, has line feed line endings and no byte order mark",
+        "an aggregate record opens with a `---` line at its very start, has line feed line endings and no byte order mark",
     )
 }
 
 /// Whether `text` opens a front matter and names the aggregate schema in
 /// it: after an optional byte order mark and leading white space its first
-/// line is `---`, and a line before the next `---` line, or before the end
-/// of the text when there is none, is `schema: filesquid.aggregate.v1`.
-/// Lines are compared without their trailing white space, so a carriage
-/// return does not hide either line. A schema line in the body does not
-/// count. The loop is bounded by the lines of the text.
+/// line is `---`, and a top-level line before the next `---` line, or
+/// before the end of the text when there is none, names the schema
+/// ([`names_schema_line`]). Lines are compared without their trailing
+/// white space, so a carriage return does not hide either line. A schema
+/// line in the body does not count. The loop is bounded by the lines of
+/// the text.
 fn names_schema(text: &str) -> bool {
-    let schema_line = format!("schema: {SCHEMA}");
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut lines = text.trim_start().lines().map(str::trim_end);
     if lines.next() != Some("---") {
@@ -632,7 +670,7 @@ fn names_schema(text: &str) -> bool {
     }
     lines
         .take_while(|line| *line != "---")
-        .any(|line| line == schema_line)
+        .any(|line| !line.starts_with(' ') && names_schema_line(line))
 }
 
 /// The parsed header lines.
@@ -702,9 +740,11 @@ impl Header {
     /// Read and check the schema and header lines of `front`.
     fn read(front: &str) -> Result<Self, AggregateError> {
         let lines: Vec<&str> = front.lines().filter(|l| !l.starts_with(' ')).collect();
-        let schema = lines.iter().find_map(|l| l.strip_prefix("schema: "));
-        if schema.map(str::trim) != Some(SCHEMA) {
-            return Err(AggregateError::UnsupportedSchema);
+        check_schema_line(&lines)?;
+        if front.contains('\r') {
+            return Err(AggregateError::Malformed(
+                "an aggregate record has line feed line endings, without carriage returns",
+            ));
         }
         check_lines(front)?;
         let find = |key: &str| -> Option<&str> {
