@@ -31,6 +31,7 @@ use filesquid_ocfl::write::{
 use filesquid_ocfl::{DigestAlgorithm, VersionNum};
 use sha2::{Digest, Sha256};
 
+use crate::aggregate::{AggregateError, AggregateRecord};
 use crate::file_record::{FileRecord, RecordError};
 use crate::file_ref::FileRef;
 use crate::import::ImportEntry;
@@ -358,10 +359,57 @@ where
     /// # Errors
     ///
     /// [`StoreError::Record`] when the record is not a valid
-    /// `filesquid.original.v1` file record, otherwise as
-    /// [`read_record`](Self::read_record).
+    /// `filesquid.original.v2` file record
+    /// ([`RecordError::EarlierLayout`] for a `filesquid.original.v1` one),
+    /// otherwise as [`read_record`](Self::read_record).
     pub async fn read_file_record(&self, file: &FileRef) -> Result<Option<FileRecord>, StoreError> {
         self.read_base(file).await
+    }
+
+    /// The aggregate record of the pinned version of `file`, or of the
+    /// head; `None` when the object, the version or the record is absent
+    /// (MD-S-015).
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Aggregate`] when the record is not a valid
+    /// `filesquid.aggregate.v1` record, otherwise as
+    /// [`read_record`](Self::read_record).
+    pub async fn read_aggregate_record(
+        &self,
+        file: &FileRef,
+    ) -> Result<Option<AggregateRecord>, StoreError> {
+        let Some(text) = self.read_text(file).await? else {
+            return Ok(None);
+        };
+        Ok(Some(AggregateRecord::from_markdown(&text)?))
+    }
+
+    /// Commit `record`, an aggregate's whole record, at `file`'s record
+    /// path in exactly one new version with the caller's commit options
+    /// (MD-S-014, MD-S-015), discarding any change set this writer left
+    /// staged first. A move, a rename, a hide, a delete, a restore, a
+    /// placement or a change of a virtual collection's members is such a
+    /// save. `None` when the record is unchanged. A moved head is rebased;
+    /// a concurrent change of the same record is a
+    /// [`StoreError::Conflict`], and nothing is overwritten.
+    ///
+    /// # Errors
+    ///
+    /// [`StoreError::Aggregate`] for an invalid record, an outgoing copy
+    /// with its title withheld ([`AggregateError::TitleWithheld`]), a
+    /// changed identifier, or a path that holds another kind of record;
+    /// otherwise as [`commit_record_with`](Self::commit_record_with).
+    /// Nothing is published on any error.
+    pub async fn commit_aggregate_record_with(
+        &self,
+        file: &FileRef,
+        record: &AggregateRecord,
+        options: &CommitOptions<'_>,
+    ) -> Result<Option<CommitReceipt>, StoreError> {
+        let base = self.read_aggregate_record(file).await?;
+        let bytes = aggregate_record_bytes(base.as_ref(), record)?;
+        self.commit_bytes(file, &bytes, options, true).await
     }
 
     /// The namespace registry recorded at `file`'s record path (for
@@ -623,9 +671,12 @@ fn record_path(file: &FileRef) -> &str {
 }
 
 /// The bytes of a statements-only save of `file`. A record at the path that
-/// is a file record keeps its header and every import entry; a plain
+/// is a file record keeps its header and every import entry, and one that
+/// is an aggregate record keeps its header and member list; a plain
 /// `metadata.md` is replaced by the statements; a file whose caller named a
-/// record path needs the record to exist already.
+/// record path needs the record to exist already. The edited record is
+/// checked, so statements that contradict the parent link or drop an
+/// aggregate's title are refused.
 fn statements_bytes(
     file: &FileRef,
     base: Option<&str>,
@@ -641,14 +692,62 @@ fn statements_bytes(
     match FileRecord::from_markdown(text) {
         Ok(existing) => {
             refuse_withheld(&existing)?;
-            Ok(existing
-                .with_statements(record.clone())
-                .to_markdown()
-                .into_bytes())
+            let edited = existing.with_statements(record.clone());
+            edited.validate()?;
+            Ok(edited.to_markdown().into_bytes())
         }
-        Err(RecordError::UnsupportedSchema) if file.record_path().is_none() => plain(),
+        Err(RecordError::UnsupportedSchema) => aggregate_statements_bytes(file, text, record),
         Err(err) => Err(err.into()),
     }
+}
+
+/// [`statements_bytes`] for a base that is not a file record: an aggregate
+/// record keeps its header and members; any other text is a plain
+/// `metadata.md` when the caller named no record path, and refused
+/// otherwise.
+fn aggregate_statements_bytes(
+    file: &FileRef,
+    text: &str,
+    record: &Record,
+) -> Result<Vec<u8>, StoreError> {
+    match AggregateRecord::from_markdown(text) {
+        Ok(existing) => {
+            refuse_title_withheld(&existing)?;
+            let edited = existing.with_statements(record.clone());
+            edited.validate()?;
+            Ok(edited.to_markdown().into_bytes())
+        }
+        Err(AggregateError::UnsupportedSchema) if file.record_path().is_none() => {
+            Ok(to_markdown(record).into_bytes())
+        }
+        Err(AggregateError::UnsupportedSchema) => Err(RecordError::UnsupportedSchema.into()),
+        Err(err) => Err(err.into()),
+    }
+}
+
+/// The bytes of a save of the whole aggregate record `next` over `base`:
+/// not an outgoing copy with its title withheld, valid, and keeping the
+/// identifier of `base`.
+fn aggregate_record_bytes(
+    base: Option<&AggregateRecord>,
+    next: &AggregateRecord,
+) -> Result<Vec<u8>, StoreError> {
+    refuse_title_withheld(next)?;
+    next.validate()?;
+    if let Some(base) = base {
+        next.check_extends(base)?;
+    }
+    Ok(next.to_markdown().into_bytes())
+}
+
+/// Refuse an outgoing copy whose title is withheld by policy (MD-S-015): it
+/// goes into exports and shares, never into the library.
+fn refuse_title_withheld(record: &AggregateRecord) -> Result<(), StoreError> {
+    if record.title_withheld() {
+        tracing::warn!("refused to save an outgoing copy with the aggregate title withheld");
+        return Err(AggregateError::TitleWithheld.into());
+    }
+    Ok(())
 }
 
 /// The bytes of a save of the whole file record `next` over `base`: not an

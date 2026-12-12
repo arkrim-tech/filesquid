@@ -42,6 +42,8 @@ use filesquid_ocfl::validate::validate_object;
 use filesquid_ocfl::write::{rfc3339_utc, CommitError, LeaseConfig, LeaseStore, SystemClock};
 use filesquid_ocfl::VersionNum;
 
+#[path = "support/aggregate_steps.rs"]
+mod aggregate_steps;
 #[path = "support/import_rig.rs"]
 mod import_rig;
 #[path = "support/ocfl_rig.rs"]
@@ -75,6 +77,8 @@ static OBJECT_DIR_SEQ: AtomicUsize = AtomicUsize::new(0);
 struct MetadataWorld {
     /// Outcome of the last authoring write.
     write_result: Option<Result<(), MetadataError>>,
+    /// The state of the MD-S-015 scenarios (`support/aggregate_steps.rs`).
+    aggregates: aggregate_steps::Scene,
     /// Object directory used for `metadata.md` scenarios.
     object_dir: Option<PathBuf>,
     /// Text captured from the last inspection step.
@@ -1161,7 +1165,7 @@ fn imported_object_is_valid(world: &mut MetadataWorld) {
 fn record_opens_with_schema(world: &mut MetadataWorld) {
     let text = head_text(world);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines[1], "schema: filesquid.original.v1");
+    assert_eq!(lines[1], "schema: filesquid.original.v2");
     assert_eq!(lines[2], r#"original_name: "Holiday 2023.JPG""#);
 }
 

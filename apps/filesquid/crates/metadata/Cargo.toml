@@ -79,6 +79,19 @@ path = "tests/unit/namespace_store.rs"
 required-features = ["ocfl"]
 
 [[test]]
+name = "unit_item_state"
+path = "tests/unit/item_state.rs"
+
+[[test]]
+name = "unit_aggregate_record"
+path = "tests/unit/aggregate_record.rs"
+
+[[test]]
+name = "unit_aggregate_store"
+path = "tests/unit/aggregate_store.rs"
+required-features = ["ocfl"]
+
+[[test]]
 name = "unit_file_ref"
 path = "tests/unit/file_ref.rs"
 

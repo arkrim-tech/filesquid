@@ -61,6 +61,17 @@ const FORMAT_KEYS: &[&str] = &[
     "extension",
     "format",
     "media_type",
+    "parent_id",
+    "hidden",
+    "deleted_at",
+    "purge_after",
+    "order",
+    "identifier",
+    "type",
+    "creation",
+    "retention_days",
+    "title",
+    "members",
 ];
 
 /// The IRIs of the built-in namespaces: registering one under another
