@@ -138,6 +138,58 @@ pub fn from_markdown(text: &str) -> Record {
     record
 }
 
+/// Check that every top-level line of the front matter `front` of a file
+/// or aggregate record is one the record's format knows, and is given once:
+/// a `key: <value>` line whose key is in `keys`, the opening line of a
+/// namespace map (`dcterms:`, `exif:`, `schema:`, `schemaorg:` or an
+/// extension prefix), or the opening line `list:` of the record's own list.
+/// Any other line would be read without complaint and left out when the
+/// record is written again, so it is refused (owner decision 2026-12-12).
+/// Indented and blank lines belong to a map or a list and are not looked
+/// at here. The loop is bounded by the lines of one record.
+///
+/// # Errors
+///
+/// What is wrong with the first line that is refused.
+pub(crate) fn check_top_level_lines(
+    front: &str,
+    keys: &[&str],
+    list: &str,
+) -> Result<(), &'static str> {
+    let mut seen: Vec<&str> = Vec::new();
+    let top_level = front
+        .lines()
+        .filter(|line| !line.starts_with(' ') && !line.trim().is_empty());
+    for line in top_level {
+        let name = top_level_name(line, keys, list)?;
+        if seen.contains(&name) {
+            return Err("a top-level field or map is given twice");
+        }
+        seen.push(name);
+    }
+    Ok(())
+}
+
+/// The name of the top-level line `line`: the key of a known header line,
+/// or the opening line of a known map or of the record's list.
+fn top_level_name<'a>(line: &'a str, keys: &[&str], list: &str) -> Result<&'a str, &'static str> {
+    if let Some((key, _)) = line.split_once(": ") {
+        if keys.contains(&key) {
+            return Ok(key);
+        }
+        return Err("an unknown header field");
+    }
+    let name = line
+        .strip_suffix(':')
+        .ok_or("a top-level line is not a field or a map")?;
+    if name == list || map_namespace(name).is_some() {
+        // With its colon, so the map `schema:` of Schema.org statements
+        // (MD-S-008) is not taken for the header line `schema: <id>`.
+        return Ok(line);
+    }
+    Err("an unknown top-level map")
+}
+
 /// The namespace of the top-level map `key`: a built-in map, or an extension
 /// map for any key that could be a registered prefix. The record is read
 /// without the registry, so a map is kept as it was written; registration

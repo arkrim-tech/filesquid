@@ -326,6 +326,41 @@ fn faulty(fault: &str) -> Result<AggregateRecord, AggregateError> {
         "an order key with a space" => {
             AggregateRecord::from_markdown(&folder_text().replace("order: null", "order: \"a b\""))
         }
+        other => layout_fault(other),
+    }
+}
+
+/// The faults of an identifier that is not canonical and of a line that
+/// belongs to another type (ADR 021; MD-S-015).
+fn layout_fault(fault: &str) -> Result<AggregateRecord, AggregateError> {
+    let text = folder().to_markdown();
+    let mut list = of_type(TYPE_VIRTUAL_COLLECTION, "Favourites")?;
+    match fault {
+        "an identifier in uppercase" => {
+            AggregateRecord::new(&ID.to_uppercase(), TYPE_FOLDER, "Letters")
+        }
+        "a member in uppercase" => list
+            .push_member(&PARENT.to_uppercase())
+            .map(|()| list.clone()),
+        "a folder with a retention line" => AggregateRecord::from_markdown(
+            &text.replace("order: null\n", "order: null\nretention_days: null\n"),
+        ),
+        "a folder with a member list" => {
+            AggregateRecord::from_markdown(&text.replacen("\n---\n", "\nmembers:\n---\n", 1))
+        }
+        "a virtual collection without its member list" => {
+            AggregateRecord::from_markdown(&list.to_markdown().replace("\nmembers:\n", "\n"))
+        }
+        "a purge time before the deletion time" => {
+            let mut record = folder();
+            let deleted = record
+                .item_mut()
+                .set_deleted("2026-12-11T10:00:00Z", "2026-12-10T10:00:00Z");
+            deleted.map(|()| record).map_err(AggregateError::Item)
+        }
+        "a header field the format does not have" => AggregateRecord::from_markdown(
+            &text.replace("order: null\n", "order: null\ncolour: \"red\"\n"),
+        ),
         other => panic!("unknown fault: {other}"),
     }
 }
@@ -342,6 +377,13 @@ fn make_faulty(world: &mut MetadataWorld, fault: String) {
         Err(AggregateError::DuplicateMember) => "duplicate member",
         Err(AggregateError::TooManyMembers) => "too many members",
         Err(AggregateError::RetentionOutOfRange) => "retention out of range",
+        Err(AggregateError::InvalidIdentifier) => "invalid identifier",
+        Err(AggregateError::InvalidMember) => "invalid member",
+        Err(AggregateError::RetentionNotAllowed) => "retention not allowed",
+        Err(AggregateError::MembersNotAllowed) => "members not allowed",
+        Err(AggregateError::MissingField(_)) => "missing field",
+        Err(AggregateError::Item(ItemError::PurgeBeforeDeletion)) => "purge before deletion",
+        Err(AggregateError::Malformed(_)) => "malformed",
         Err(_) => "another refusal",
     };
     world.aggregates.refusal = Some(refusal.to_string());
@@ -350,6 +392,46 @@ fn make_faulty(world: &mut MetadataWorld, fault: String) {
 #[then(expr = "the aggregate record should be refused as {}")]
 fn refused_as(world: &mut MetadataWorld, refusal: String) {
     assert_eq!(world.aggregates.refusal.as_deref(), Some(refusal.as_str()));
+}
+
+#[when("I read a file record with a header field the format does not have")]
+fn read_file_record_with_unknown_field(world: &mut MetadataWorld) {
+    let text = file_record()
+        .to_markdown()
+        .replace("order: null\n", "order: null\ncolour: \"red\"\n");
+    let refusal = match FileRecord::from_markdown(&text) {
+        Err(RecordError::Malformed(_)) => "malformed",
+        Err(_) => "another refusal",
+        Ok(_) => "accepted",
+    };
+    world.aggregates.refusal = Some(refusal.to_string());
+}
+
+#[then(expr = "the file record should be refused as {}")]
+fn file_record_refused_as(world: &mut MetadataWorld, refusal: String) {
+    assert_eq!(world.aggregates.refusal.as_deref(), Some(refusal.as_str()));
+}
+
+#[when("I commit an aggregate record whose identifier names another object")]
+fn commit_under_another_object(world: &mut MetadataWorld) {
+    let other = AggregateRecord::new(PARENT, TYPE_FOLDER, "Letters").expect("record");
+    let result = commit(rig(world), &other);
+    let bound = matches!(
+        result,
+        Err(StoreError::Aggregate(AggregateError::BoundToOtherObject))
+    );
+    assert!(bound, "{:?}", result.err());
+    world.aggregates.refusal = Some("bound to another object".to_string());
+}
+
+#[then(expr = "the save should be refused as {}")]
+fn save_refused_as(world: &mut MetadataWorld, refusal: String) {
+    assert_eq!(world.aggregates.refusal.as_deref(), Some(refusal.as_str()));
+}
+
+#[then("the aggregate object should not exist")]
+fn no_aggregate_object(world: &mut MetadataWorld) {
+    assert!(!rig(world).storage_has_object(OBJECT));
 }
 
 #[when("I commit a virtual collection that lists three members")]

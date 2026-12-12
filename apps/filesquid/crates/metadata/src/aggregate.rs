@@ -52,7 +52,7 @@ use crate::file_record::{
 };
 use crate::import::scrub::IdentityClass;
 use crate::import::time::is_rfc3339_utc;
-use crate::item::{is_uuid_v4, ItemError, ItemState};
+use crate::item::{is_uuid_v4, ItemError, ItemState, ITEM_KEYS, PARENT_URN_PREFIX};
 use crate::markdown;
 use crate::record::Record;
 use crate::MetadataNamespace;
@@ -71,13 +71,13 @@ pub const MAX_TITLE_BYTES: usize = 1024;
 pub const MAX_MEMBERS: usize = 100_000;
 
 /// Shortest retention period of a library, in whole days (owner decision
-/// 2026-12-12, verbatim: "confirm the 1 to 3,650 days range"; ADR 041
-/// Decision 10).
+/// 2026-12-12, verbatim: "confirm the 1 to 3,650 days range"). ADR 041
+/// Decision 10 defines the period.
 pub const MIN_RETENTION_DAYS: u32 = 1;
 
 /// Longest retention period of a library, in whole days (owner decision
-/// 2026-12-12, verbatim: "confirm the 1 to 3,650 days range"; ADR 041
-/// Decision 10).
+/// 2026-12-12, verbatim: "confirm the 1 to 3,650 days range"). ADR 041
+/// Decision 10 defines the period.
 pub const MAX_RETENTION_DAYS: u32 = 3650;
 
 /// The reserved type of a library's one aggregate.
@@ -163,6 +163,11 @@ pub enum AggregateError {
     /// A save changed the recorded identifier.
     #[error("the recorded aggregate identifier cannot change")]
     IdentifierChanged,
+    /// The record's identifier is not the one of the OCFL object it is
+    /// kept in: an aggregate's object is `urn:uuid:<identifier>` (ADR 042
+    /// Decision 1).
+    #[error("the aggregate identifier does not name the object the record is kept in")]
+    BoundToOtherObject,
     /// The record is an outgoing copy whose title is withheld by policy
     /// ([`AggregateRecord::scrubbed`]): it goes into exports and shares
     /// only, never back into the library.
@@ -327,9 +332,13 @@ impl AggregateRecord {
     /// # Errors
     ///
     /// [`AggregateError::RetentionNotAllowed`] for another type than
-    /// `library`; [`AggregateError::RetentionOutOfRange`] outside
+    /// `library`, also when `days` is `None`;
+    /// [`AggregateError::RetentionOutOfRange`] outside
     /// [`MIN_RETENTION_DAYS`] to [`MAX_RETENTION_DAYS`]. Nothing changes.
     pub fn set_retention_days(&mut self, days: Option<u32>) -> Result<(), AggregateError> {
+        if self.kind != TYPE_LIBRARY {
+            return Err(AggregateError::RetentionNotAllowed);
+        }
         check_retention(&self.kind, days)?;
         self.retention_days = days;
         Ok(())
@@ -345,10 +354,14 @@ impl AggregateRecord {
     /// # Errors
     ///
     /// [`AggregateError::MembersNotAllowed`] for another type than
-    /// `virtual-collection`, [`AggregateError::TooManyMembers`],
+    /// `virtual-collection`, also for an empty list;
+    /// [`AggregateError::TooManyMembers`],
     /// [`AggregateError::InvalidMember`] or
     /// [`AggregateError::DuplicateMember`]. Nothing changes.
     pub fn set_members(&mut self, members: Vec<String>) -> Result<(), AggregateError> {
+        if self.kind != TYPE_VIRTUAL_COLLECTION {
+            return Err(AggregateError::MembersNotAllowed);
+        }
         check_members(&self.kind, &members)?;
         self.members = members;
         Ok(())
@@ -456,6 +469,21 @@ impl AggregateRecord {
         Ok(())
     }
 
+    /// The rule of the object a record is kept in: an aggregate's OCFL
+    /// object is `urn:uuid:<identifier>` (ADR 042 Decision 1, ADR 021), so
+    /// `object_id` must be exactly that. The `ocfl` store checks it on every
+    /// save and every read.
+    ///
+    /// # Errors
+    ///
+    /// [`AggregateError::BoundToOtherObject`].
+    pub fn check_object(&self, object_id: &str) -> Result<(), AggregateError> {
+        if object_id.strip_prefix(PARENT_URN_PREFIX) == Some(self.identifier.as_str()) {
+            return Ok(());
+        }
+        Err(AggregateError::BoundToOtherObject)
+    }
+
     /// Render the record as `<aggregate-uuid>.metadata.md` text. The parent
     /// link is written in the header and as `dcterms:isPartOf`.
     pub fn to_markdown(&self) -> String {
@@ -469,9 +497,14 @@ impl AggregateRecord {
     ///
     /// [`AggregateError::UnsupportedSchema`] for text that is not a
     /// `filesquid.aggregate.v1` record, [`AggregateError::MissingField`],
-    /// [`AggregateError::Malformed`], [`AggregateError::Item`] (also when
-    /// `parent_id` and `dcterms:isPartOf` disagree), or any validation
-    /// failure.
+    /// [`AggregateError::Malformed`] (also for a top-level line the format
+    /// does not have, or has twice), [`AggregateError::Item`] (also when
+    /// `parent_id` and `dcterms:isPartOf` disagree), any validation
+    /// failure, or a text that would not be written back as it is: a
+    /// `creation`, `retention_days` or `members:` line on a type that does
+    /// not have the field, even when its value is null or empty, or a
+    /// `library` without `retention_days` or a `virtual-collection` without
+    /// `members:`.
     pub fn from_markdown(text: &str) -> Result<Self, AggregateError> {
         let front = front_matter(text).ok_or(AggregateError::UnsupportedSchema)?;
         let header = Header::read(front)?;
@@ -487,6 +520,7 @@ impl AggregateRecord {
             title_withheld: header.title_withheld,
         };
         record.validate()?;
+        header.lines.check_for(&record.kind)?;
         Ok(record)
     }
 
@@ -562,6 +596,53 @@ struct Header {
     retention_days: Option<u32>,
     /// Whether a `title` header line lists the title as withheld by policy.
     title_withheld: bool,
+    /// Which of the lines that only some types have are in the text.
+    lines: TypeLines,
+}
+
+/// Which of the lines that belong to one type only a text holds, whatever
+/// their value. A line that is null or empty still shows in the text, so a
+/// record that accepted it on another type would not be written back byte
+/// for byte (MD-S-015).
+struct TypeLines {
+    /// A `creation:` line.
+    creation: bool,
+    /// A `retention_days:` line.
+    retention_days: bool,
+    /// The `members:` line.
+    members: bool,
+}
+
+impl TypeLines {
+    /// The lines of `front`.
+    fn read(front: &str) -> Self {
+        let has = |start: &str| front.lines().any(|line| line.starts_with(start));
+        Self {
+            creation: has("creation: "),
+            retention_days: has("retention_days: "),
+            members: front.lines().any(|line| line == "members:"),
+        }
+    }
+
+    /// Check the lines against the type `kind`: a `library` has
+    /// `creation` and `retention_days`, a `virtual-collection` has
+    /// `members:`, and no other type has any of the three.
+    fn check_for(&self, kind: &str) -> Result<(), AggregateError> {
+        let library = kind == TYPE_LIBRARY;
+        let list = kind == TYPE_VIRTUAL_COLLECTION;
+        match (library, self.creation, self.retention_days) {
+            (false, true, _) => return Err(AggregateError::CreationNotAllowed),
+            (false, _, true) => return Err(AggregateError::RetentionNotAllowed),
+            (true, false, _) => return Err(AggregateError::CreationRequired),
+            (true, _, false) => return Err(AggregateError::MissingField("retention_days")),
+            _ => {}
+        }
+        match (list, self.members) {
+            (false, true) => Err(AggregateError::MembersNotAllowed),
+            (true, false) => Err(AggregateError::MissingField("members")),
+            _ => Ok(()),
+        }
+    }
 }
 
 impl Header {
@@ -572,6 +653,7 @@ impl Header {
         if schema.map(str::trim) != Some(SCHEMA) {
             return Err(AggregateError::UnsupportedSchema);
         }
+        check_lines(front)?;
         let find = |key: &str| -> Option<&str> {
             let prefix = format!("{key}: ");
             lines.iter().find_map(|l| l.strip_prefix(prefix.as_str()))
@@ -588,8 +670,30 @@ impl Header {
                 .transpose()?
                 .flatten(),
             title_withheld: find(TITLE).map(read_withheld).transpose()?.is_some(),
+            lines: TypeLines::read(front),
         })
     }
+}
+
+/// The keys of the header lines of an aggregate record besides the item
+/// state: the schema, the identifier, the type, a library's two lines and
+/// the withheld title of an outgoing copy.
+const HEADER_KEYS: [&str; 6] = [
+    "schema",
+    "identifier",
+    "type",
+    "creation",
+    "retention_days",
+    TITLE,
+];
+
+/// Refuse a front matter with a top-level line an aggregate record does
+/// not have, or has twice: it would be read and then left out of the next
+/// save.
+fn check_lines(front: &str) -> Result<(), AggregateError> {
+    let mut keys = HEADER_KEYS.to_vec();
+    keys.extend(ITEM_KEYS);
+    markdown::check_top_level_lines(front, &keys, "members").map_err(AggregateError::Malformed)
 }
 
 /// The error of reading the item state lines, as an aggregate error.

@@ -614,7 +614,8 @@ impl FileRecord {
     /// [`RecordError::EarlierLayout`] for a `filesquid.original.v1` record,
     /// [`RecordError::UnsupportedSchema`] for any other text that is not a
     /// `filesquid.original.v2` record, [`RecordError::MissingField`],
-    /// [`RecordError::Malformed`], [`RecordError::Item`] (also when
+    /// [`RecordError::Malformed`] (also for a top-level line the format
+    /// does not have, or has twice), [`RecordError::Item`] (also when
     /// `parent_id` and `dcterms:isPartOf` disagree), or any validation
     /// failure.
     pub fn from_markdown(text: &str) -> Result<Self, RecordError> {
@@ -710,9 +711,11 @@ fn is_parent(statement: &crate::record::Statement) -> bool {
     statement.namespace == MetadataNamespace::Dcterms && statement.term == IS_PART_OF
 }
 
-/// The `dcterms:isPartOf` value among `statements`, if any.
-fn parent_statement(statements: &Record) -> Option<&str> {
-    let found = statements.statements.iter().find(|s| is_parent(s));
+/// The value of every `dcterms:isPartOf` among `statements`, in order. A
+/// caller can add more than one through the public statement list, so each
+/// is checked, not only the first.
+fn parent_statements(statements: &Record) -> impl Iterator<Item = &str> {
+    let found = statements.statements.iter().filter(|s| is_parent(s));
     found.map(|s| s.value.as_str())
 }
 
@@ -721,31 +724,34 @@ fn parent_statement(statements: &Record) -> Option<&str> {
 ///
 /// # Errors
 ///
-/// [`ItemError::ParentLinkDisagrees`] when the text's statement and the
-/// header's `parent_id` name different parents, or only one names one.
+/// [`ItemError::ParentLinkDisagrees`] when any statement of the text and
+/// the header's `parent_id` name different parents, or only one names one.
 pub(crate) fn take_parent_statement(
     item: &ItemState,
     mut statements: Record,
 ) -> Result<Record, ItemError> {
-    item.check_is_part_of(parent_statement(&statements))?;
+    if parent_statements(&statements).next().is_none() {
+        item.check_is_part_of(None)?;
+    }
+    check_parent_statement(item, &statements)?;
     statements.statements.retain(|s| !is_parent(s));
     Ok(statements)
 }
 
-/// An edited record may hold no `dcterms:isPartOf` of its own, or the one
-/// that names `item`'s parent.
+/// An edited record may hold no `dcterms:isPartOf` of its own, or
+/// statements that each name `item`'s parent. Every occurrence is checked,
+/// because the record is written with all of them replaced by the one of
+/// the parent link.
 ///
 /// # Errors
 ///
-/// [`ItemError::ParentLinkDisagrees`].
+/// [`ItemError::ParentLinkDisagrees`] for the first statement that names
+/// another parent, or any statement when the item has no parent.
 pub(crate) fn check_parent_statement(
     item: &ItemState,
     statements: &Record,
 ) -> Result<(), ItemError> {
-    match parent_statement(statements) {
-        None => Ok(()),
-        Some(value) => item.check_is_part_of(Some(value)),
-    }
+    parent_statements(statements).try_for_each(|value| item.check_is_part_of(Some(value)))
 }
 
 /// One header line `key: <json>`.
@@ -798,6 +804,7 @@ impl Header {
             Some(EARLIER_SCHEMA) => return Err(RecordError::EarlierLayout),
             _ => return Err(RecordError::UnsupportedSchema),
         }
+        check_lines(front)?;
         let value = |key: &'static str| -> Result<&str, RecordError> {
             let prefix = format!("{key}: ");
             let line = lines.iter().find_map(|l| l.strip_prefix(prefix.as_str()));
@@ -818,6 +825,15 @@ impl Header {
             names_withheld,
         })
     }
+}
+
+/// Refuse a front matter with a top-level line a file record does not
+/// have, or has twice: it would be read and then left out of the next save.
+fn check_lines(front: &str) -> Result<(), RecordError> {
+    let mut keys = vec!["schema"];
+    keys.extend(HEADER_KEYS);
+    keys.extend(ITEM_KEYS);
+    markdown::check_top_level_lines(front, &keys, "import").map_err(RecordError::Malformed)
 }
 
 /// Read the five item state lines through `value`, which answers a header

@@ -14,6 +14,22 @@ pub(crate) fn is_rfc3339_utc(text: &str) -> bool {
     valid_date(date) && valid_time(time)
 }
 
+/// The order in time of two timestamps that both pass
+/// [`is_rfc3339_utc`]. The date and clock are fixed-width digits, so they
+/// compare as text; the fractions compare as text once their trailing
+/// zeros are dropped, so `.5` equals `.50` and `.125` is before `.25`.
+pub(crate) fn cmp_rfc3339_utc(a: &str, b: &str) -> std::cmp::Ordering {
+    instant_parts(a).cmp(&instant_parts(b))
+}
+
+/// The whole-second part and the fraction digits, without trailing zeros,
+/// of a timestamp that passes [`is_rfc3339_utc`].
+fn instant_parts(text: &str) -> (&str, &str) {
+    let body = text.strip_suffix('Z').unwrap_or(text);
+    let (seconds, fraction) = body.split_once('.').unwrap_or((body, ""));
+    (seconds, fraction.trim_end_matches('0'))
+}
+
 /// Parse `digits` as a number when it is exactly `len` ASCII digits.
 fn number(digits: &str, len: usize) -> Option<u32> {
     if digits.len() != len || !digits.bytes().all(|b| b.is_ascii_digit()) {

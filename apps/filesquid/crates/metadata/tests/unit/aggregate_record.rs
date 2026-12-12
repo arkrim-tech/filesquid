@@ -13,6 +13,7 @@ use filesquid_metadata::import::scrub::IdentityClass;
 use filesquid_metadata::import::NameForm;
 use filesquid_metadata::item::ItemError;
 use filesquid_metadata::raw::Raw;
+use filesquid_metadata::record::Statement;
 use filesquid_metadata::MetadataNamespace;
 
 #[path = "../support/import_rig.rs"]
@@ -451,4 +452,272 @@ fn the_original_name_class_withholds_an_aggregates_title() {
     assert_eq!(back.to_markdown(), text);
     let mut copy = copy;
     assert_eq!(copy.set_title("Guess"), Err(AggregateError::TitleWithheld));
+}
+
+#[test]
+fn an_uppercase_uuid_is_refused_for_an_aggregate_a_parent_and_a_member() {
+    let upper = ID.to_uppercase();
+    assert_eq!(
+        AggregateRecord::new(&upper, TYPE_FOLDER, "Letters").err(),
+        Some(AggregateError::InvalidIdentifier),
+        "ADR 021: the stored string is lowercase"
+    );
+    let mut folder = AggregateRecord::new(ID, TYPE_FOLDER, "Letters").unwrap();
+    assert_eq!(
+        folder
+            .item_mut()
+            .set_parent_id(Some(&PARENT.to_uppercase())),
+        Err(ItemError::InvalidParentId)
+    );
+    let mut file = file_record();
+    assert_eq!(
+        file.item_mut().set_parent_id(Some(&PARENT.to_uppercase())),
+        Err(ItemError::InvalidParentId)
+    );
+    let mut list = AggregateRecord::new(ID, TYPE_VIRTUAL_COLLECTION, "Favourites").unwrap();
+    assert_eq!(
+        list.push_member(&PARENT.to_uppercase()),
+        Err(AggregateError::InvalidMember)
+    );
+    assert_eq!(
+        list.set_members(vec![PARENT.to_uppercase()]),
+        Err(AggregateError::InvalidMember)
+    );
+    list.push_member(PARENT).unwrap();
+    folder.item_mut().set_parent_id(Some(PARENT)).unwrap();
+    let text = folder.to_markdown();
+    assert_eq!(
+        AggregateRecord::from_markdown(&text.replace(ID, &upper)),
+        Err(AggregateError::InvalidIdentifier)
+    );
+    assert_eq!(
+        AggregateRecord::from_markdown(&text.replace(PARENT, &PARENT.to_uppercase())),
+        Err(AggregateError::Item(ItemError::InvalidParentId))
+    );
+    let listed = list.to_markdown();
+    assert_eq!(
+        AggregateRecord::from_markdown(&listed.replace(PARENT, &PARENT.to_uppercase())),
+        Err(AggregateError::InvalidMember)
+    );
+}
+
+#[test]
+fn a_virtual_collection_text_without_its_member_list_is_refused() {
+    let list = AggregateRecord::new(ID, TYPE_VIRTUAL_COLLECTION, "Favourites").unwrap();
+    let text = list.to_markdown();
+    assert!(text.contains("\nmembers:\n---\n"), "{text}");
+    assert_eq!(AggregateRecord::from_markdown(&text).unwrap(), list);
+    let without = text.replace("\nmembers:\n---\n", "\n---\n");
+    assert_eq!(
+        AggregateRecord::from_markdown(&without),
+        Err(AggregateError::MissingField("members")),
+        "it would be written back with the list, so not byte for byte"
+    );
+}
+
+#[test]
+fn a_library_text_without_its_retention_line_is_refused() {
+    let library = AggregateRecord::library(ID, "My library", creation()).unwrap();
+    let text = library.to_markdown();
+    assert!(text.contains("\nretention_days: null\n"), "{text}");
+    let without = text.replace("\nretention_days: null\n", "\n");
+    assert_eq!(
+        AggregateRecord::from_markdown(&without),
+        Err(AggregateError::MissingField("retention_days"))
+    );
+    let no_creation = text.replace("\ncreation: {", "\nx-creation: {");
+    assert!(AggregateRecord::from_markdown(&no_creation).is_err());
+}
+
+#[test]
+fn a_field_of_another_type_is_refused_even_when_null_or_empty() {
+    let folder = AggregateRecord::new(ID, TYPE_FOLDER, "Letters").unwrap();
+    let text = folder.to_markdown();
+    let with = |line: &str| text.replace("order: null\n", &format!("order: null\n{line}\n"));
+    assert_eq!(
+        AggregateRecord::from_markdown(&with("creation: null")),
+        Err(AggregateError::CreationNotAllowed)
+    );
+    assert_eq!(
+        AggregateRecord::from_markdown(&with("retention_days: null")),
+        Err(AggregateError::RetentionNotAllowed)
+    );
+    let pos = text.rfind("---\n").unwrap();
+    let listed = format!("{}members:\n{}", &text[..pos], &text[pos..]);
+    assert_eq!(
+        AggregateRecord::from_markdown(&listed),
+        Err(AggregateError::MembersNotAllowed)
+    );
+    let library = AggregateRecord::library(ID, "My library", creation()).unwrap();
+    let text = library.to_markdown();
+    let pos = text.rfind("---\n").unwrap();
+    let listed = format!("{}members:\n{}", &text[..pos], &text[pos..]);
+    assert_eq!(
+        AggregateRecord::from_markdown(&listed),
+        Err(AggregateError::MembersNotAllowed)
+    );
+}
+
+#[test]
+fn the_setters_refuse_a_field_of_another_type_even_to_clear_it() {
+    let mut folder = AggregateRecord::new(ID, TYPE_FOLDER, "Letters").unwrap();
+    assert_eq!(
+        folder.set_retention_days(None),
+        Err(AggregateError::RetentionNotAllowed)
+    );
+    assert_eq!(
+        folder.set_members(Vec::new()),
+        Err(AggregateError::MembersNotAllowed)
+    );
+    let mut library = AggregateRecord::library(ID, "My library", creation()).unwrap();
+    assert_eq!(
+        library.set_members(Vec::new()),
+        Err(AggregateError::MembersNotAllowed)
+    );
+    library.set_retention_days(Some(30)).unwrap();
+    library.set_retention_days(None).unwrap();
+    assert_eq!(library.retention_days(), None);
+    let mut list = AggregateRecord::new(ID, TYPE_VIRTUAL_COLLECTION, "Favourites").unwrap();
+    assert_eq!(
+        list.set_retention_days(None),
+        Err(AggregateError::RetentionNotAllowed)
+    );
+    list.push_member(PARENT).unwrap();
+    list.set_members(Vec::new()).unwrap();
+    assert!(list.members().is_empty());
+    assert_eq!(folder.validate(), Ok(()));
+}
+
+/// A `dcterms:isPartOf` statement naming `parent`.
+fn is_part_of(parent: &str) -> Statement {
+    Statement {
+        namespace: MetadataNamespace::Dcterms,
+        term: "isPartOf".to_string(),
+        value: format!("urn:uuid:{parent}"),
+    }
+}
+
+#[test]
+fn every_is_part_of_statement_must_name_the_parent() {
+    let other = "99999999-9999-4999-8999-999999999999";
+    let mut folder = AggregateRecord::new(ID, TYPE_FOLDER, "Letters").unwrap();
+    folder.item_mut().set_parent_id(Some(PARENT)).unwrap();
+    folder.statements_mut().statements.push(is_part_of(PARENT));
+    assert_eq!(folder.validate(), Ok(()), "the same parent, said again");
+    folder.statements_mut().statements.push(is_part_of(other));
+    assert_eq!(
+        folder.validate(),
+        Err(AggregateError::Item(ItemError::ParentLinkDisagrees)),
+        "a later statement that names another parent"
+    );
+    let mut file = file_record();
+    file.item_mut().set_parent_id(Some(PARENT)).unwrap();
+    file.statements_mut().statements.push(is_part_of(PARENT));
+    file.statements_mut().statements.push(is_part_of(other));
+    assert_eq!(
+        file.validate(),
+        Err(RecordError::Item(ItemError::ParentLinkDisagrees))
+    );
+}
+
+#[test]
+fn a_record_whose_purge_time_precedes_its_deletion_time_is_refused_on_read() {
+    let mut folder = AggregateRecord::new(ID, TYPE_FOLDER, "Letters").unwrap();
+    folder
+        .item_mut()
+        .set_deleted("2026-12-11T10:00:00Z", "2027-01-10T10:00:00Z")
+        .unwrap();
+    let swapped = folder
+        .to_markdown()
+        .replace("purge_after: \"2027-01-10", "purge_after: \"2026-01-10");
+    assert_eq!(
+        AggregateRecord::from_markdown(&swapped),
+        Err(AggregateError::Item(ItemError::PurgeBeforeDeletion))
+    );
+    let mut file = file_record();
+    file.item_mut()
+        .set_deleted("2026-12-11T10:00:00Z", "2027-01-10T10:00:00Z")
+        .unwrap();
+    let swapped = file
+        .to_markdown()
+        .replace("purge_after: \"2027-01-10", "purge_after: \"2026-01-10");
+    assert_eq!(
+        FileRecord::from_markdown(&swapped),
+        Err(RecordError::Item(ItemError::PurgeBeforeDeletion))
+    );
+}
+
+/// `text` with `line` added as a top-level line after its `order` line.
+fn with_line(text: &str, line: &str) -> String {
+    text.replace("order: null\n", &format!("order: null\n{line}\n"))
+}
+
+#[test]
+fn an_aggregate_record_with_an_unknown_or_repeated_top_level_line_is_refused() {
+    let folder = AggregateRecord::new(ID, TYPE_FOLDER, "Letters").unwrap();
+    let text = folder.to_markdown();
+    for line in [
+        "colour: \"red\"",
+        "display_name: \"Letters\"",
+        "Notes:",
+        "import:",
+        "hidden: false",
+        "type: \"collection\"",
+    ] {
+        let result = AggregateRecord::from_markdown(&with_line(&text, line));
+        assert!(
+            matches!(result, Err(AggregateError::Malformed(_))),
+            "{line}: {result:?}"
+        );
+    }
+    let twice = text.replace("dcterms:\n", "dcterms:\n  description: one\ndcterms:\n");
+    let result = AggregateRecord::from_markdown(&twice);
+    assert!(
+        matches!(result, Err(AggregateError::Malformed(_))),
+        "a map given twice: {result:?}"
+    );
+    let extended = with_line(&text, "rico:\n  scopeAndContent: Family letters");
+    let read = AggregateRecord::from_markdown(&extended).expect("a namespace map is not a field");
+    assert_eq!(
+        read.statements().get("rico:scopeAndContent").unwrap().value,
+        "Family letters"
+    );
+    assert!(read
+        .to_markdown()
+        .contains("rico:\n  scopeAndContent: Family letters\n"));
+}
+
+#[test]
+fn a_file_record_with_an_unknown_or_repeated_top_level_line_is_refused() {
+    let text = file_record().to_markdown();
+    for line in [
+        "colour: \"red\"",
+        "identifier: \"0f3e9a52-aaaa-4bbb-8ccc-0123456789ab\"",
+        "Notes:",
+        "members:",
+        "hidden: false",
+        "format: null",
+    ] {
+        let result = FileRecord::from_markdown(&with_line(&text, line));
+        assert!(
+            matches!(result, Err(RecordError::Malformed(_))),
+            "{line}: {result:?}"
+        );
+    }
+    let extended = with_line(&text, "rico:\n  scopeAndContent: Holiday");
+    let read = FileRecord::from_markdown(&extended).expect("a namespace map is not a field");
+    assert_eq!(
+        read.statements().get("rico:scopeAndContent").unwrap().value,
+        "Holiday"
+    );
+    let schema_org = with_line(&text, "schema:\n  keywords: harbour");
+    let read = FileRecord::from_markdown(&schema_org).expect("MD-S-008: read from `schema:` too");
+    assert_eq!(
+        read.statements().get("schema:keywords").unwrap().value,
+        "harbour"
+    );
+    assert_eq!(
+        FileRecord::from_markdown(&text).unwrap().to_markdown(),
+        text
+    );
 }
