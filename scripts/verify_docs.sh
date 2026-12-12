@@ -10,13 +10,16 @@
 #   - check_plan_traceability.py: every PRD, SRS and module SRS requirement is cited by a plan task.
 #   - check_links.py: every relative Markdown link and anchor resolves.
 #   - check_distribution_links.py: no link crosses the FileSquid/ImageSquid boundary.
-#   - check_derived_parts.py: the parts derived from the task rows (the checklist's MVP progress
-#     block and its bar, the count under "## MVP", the plan's phase hours table and its Total
-#     Estimated Time bullet). On a task branch they must be unchanged since the commit shared with
-#     origin/main. On a regeneration branch (docs/progress-<date>) they must match the rows
-#     instead (update_mvp_progress.py --check, offline: no GitHub call).
+#   - check_derived_parts.py: the parts derived from the task rows of the plans (the whole
+#     checklist resources/implementation-plan-checklist.md with its MVP progress block, the bar,
+#     the plan's phase hours table and its Total Estimated Time bullet). On a task branch they
+#     must be unchanged since the commit shared with origin/main; for the checklist that is any
+#     difference at all. On a regeneration branch (docs/progress-<date>) the checklist's ticks
+#     must equal the plans' ticks (sync_checklist_ticks.py --check) and the other parts must match
+#     the rows (update_mvp_progress.py --check, offline: no GitHub call).
 #   - test_mvp_queue.py: unit tests for the checklist's In progress and Up next logic.
 #   - test_derived_parts.py: the derived-parts check, against throwaway git repositories.
+#   - test_checklist_ticks.py: copying the plans' ticks into the checklist, and its two reports.
 #   - test_merge_mvp_progress.py: the MVP progress merge driver, against throwaway git repositories.
 #   - verify_task_cleanup.sh: no Plan/ToDos file survives next to its Walkthrough, under apps/ and the root resources/tasks/.
 #
@@ -44,7 +47,7 @@ run_check "PRD allocation" python3 scripts/docs/check_prd_allocation.py
 run_check "Plan traceability" python3 scripts/docs/check_plan_traceability.py
 run_check "Relative links and anchors" python3 scripts/docs/check_links.py
 run_check "FileSquid and ImageSquid document boundary" python3 scripts/docs/check_distribution_links.py
-run_check "MVP queue, derived parts and merge driver tests" python3 -m unittest discover -s scripts/docs -p 'test_*.py'
+run_check "MVP queue, derived parts, checklist ticks and merge driver tests" python3 -m unittest discover -s scripts/docs -p 'test_*.py'
 run_check "Derived progress parts" python3 scripts/docs/check_derived_parts.py
 run_check "Task cleanup" ./scripts/verify_task_cleanup.sh
 

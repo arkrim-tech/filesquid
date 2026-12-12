@@ -36,11 +36,11 @@ The standing rules are all below, so the owner's prompt carries only what change
 
 Rebuild state from the repository, never from memory or from a previous chat's summary.
 
-1. Read `AGENTS.md`, every file in `.agents/rules/`, and the checklist. The checklist's generated "In progress" and "Up next" sections are a starting point only; confirm them against the plans.
+1. Read `AGENTS.md`, every file in `.agents/rules/`, and the checklist. The checklist is a starting point only: it is brought up to date on a regeneration branch, so between regenerations its ticks, its lines and its generated "In progress" and "Up next" sections can be behind the plans ([task-workflow.md](../../.agents/rules/task-workflow.md#derived-progress-parts)). Confirm everything it says against the plans.
 2. Find the live work:
    - List open PRs with `gh api 'repos/arkrim-tech/filesquid/pulls?state=open&per_page=100&page=<n>'`, starting at page 1 and stopping at the first page with fewer than 100 PRs. Read at most 10 pages; if the cap is reached, tell the owner the list may be incomplete and do not dispatch any task whose PR you could not rule out.
    - List the live worker sessions the harness still has. Match titles that start with "FileSquid lane".
-   - Find which tasks are ticked in the plans and the checklist.
+   - Find which tasks are ticked in the plans: each module `resources/plan.md` and `resources/implementation-plan.md`. The plans are the record. Do not read ticks from the checklist.
    - For each live worker, read its latest hand-back before deciding what to send it next.
    - Session IDs handed over by a previous chat may no longer exist. Open new workers for their work.
 3. Pick the next tasks whose dependencies are all merged, and show the owner the plan in a short table before dispatching anything.
@@ -113,11 +113,16 @@ INSTRUCTIONS FOR EVERY AGENT AND SESSION
   own scripts by hand (an `IS-` task). Scratch files use a unique <task>- prefix. The
   logging verifier rejects a quoted ".log" literal.
 - `bash scripts/pre-commit.sh` passes before every push. Never --no-verify. Quality gates stay on this hook. Do not add a hosted workflow.
-- Tick your own checklist boxes and plan rows only. Do not run
-  `python3 scripts/docs/update_mvp_progress.py` in a task branch and do not edit the progress
-  block, its bar, the phase hours table or the Total Estimated Time bullet: the hook fails
-  when a task branch changes them (.agents/rules/task-workflow.md, "Derived progress parts").
-  If it does, run `python3 scripts/docs/check_derived_parts.py --restore`.
+- Tick your own plan rows only: the box in the module plan.md and, for a global task, in
+  resources/implementation-plan.md. Do not tick, add or edit anything in
+  resources/implementation-plan-checklist.md, whatever the row's Agent Prompt says. It is
+  brought up to date on a regeneration branch once the batch's pull requests are merged
+  (owner decision 2026-12-12). Do not run `python3 scripts/docs/sync_checklist_ticks.py` or
+  `python3 scripts/docs/update_mvp_progress.py` in a task branch, and do not edit the
+  progress block, its bar, the phase hours table or the Total Estimated Time bullet: the
+  hook fails when a task branch changes any of them (.agents/rules/task-workflow.md,
+  "Derived progress parts"). If it does, run
+  `python3 scripts/docs/check_derived_parts.py --restore`.
 - Conventional Commits. The attribution trailer your own session supplies is the only
   place a model or tool name may appear. No model identifiers in commits, pull request
   text or code.
@@ -185,7 +190,7 @@ Read a lane's hand-back from its session record. The hand-back is the message th
   - The other merge conditions in [pr-review-loop.md](../../.agents/rules/pr-review-loop.md#merge-conditions) also hold.
 - Merge with a merge commit, and pass the expected head SHA when the host supports it.
 - When several PRs are ready together, merge them back to back, then send each remaining open PR's agent one "merge origin/main" notice.
-- After a batch of task PRs that ticked boxes or changed estimates has merged, and at most once per check-in, dispatch one docs worktree worker to open the regeneration pull request: branch `docs/progress-<date>` from the latest `origin/main`, run `python3 scripts/docs/update_mvp_progress.py`, bring the `Total Estimated Time` bullet in line with the phase table, and change nothing else ([task-workflow.md](../../.agents/rules/task-workflow.md#derived-progress-parts)). Keep one such pull request open at a time. It runs the review loop like any other pull request.
+- Once every open task PR of the batch is merged, and at most once per check-in, dispatch one docs worktree worker to open the regeneration pull request when a merged PR changed a task row of a plan in any way: a tick, an added, removed, renamed or moved row, or an estimate. A PR left open for the owner does not hold it back. The worker takes branch `docs/progress-<date>` from the latest `origin/main`, does every numbered step of the regeneration branch in [task-workflow.md](../../.agents/rules/task-workflow.md#derived-progress-parts), in order, and changes nothing else. The steps are listed there only, so that this bullet cannot fall behind them. Keep one such pull request open at a time. It runs the review loop like any other pull request. Task branches never change the checklist (owner decision 2026-12-12), so until that pull request merges the checklist on `main` is behind the plans.
 - If a merge commit carries code changes beyond conflict resolution, have the agent push a normal commit on top before you merge.
 - If the host refuses branch deletion, leave the merged task branch and do not retry.
 - **Never self-merge** a PR that changes `.agents/rules/`, `AGENTS.md`, a gate under `scripts/` (`pre-commit.sh`, `changed_scope.sh`, `verify_*.sh`, `lib/`) or `.agents/agents/`, that adds or amends an ADR, or anything the owner said they will approve. Send the owner the link instead.
@@ -202,7 +207,7 @@ Read a lane's hand-back from its session record. The hand-back is the message th
 
 - Do not subscribe the orchestrator chat to pull-request activity. Check in every 30 to 60 minutes while agents or lanes are working. At each check-in: check PRs, read lane hand-backs, merge what qualifies, and dispatch the next ready tasks.
 - Report in short tables, with one paragraph only for decisions the owner must make.
-- Stop the chat after the per-chat merge budget the owner sets in the prompt (default **8 merged PRs**). End with a summary of those PRs and the next 10 tasks from the checklist, so the owner can start a fresh chat.
+- Stop the chat after the per-chat merge budget the owner sets in the prompt (default **8 merged PRs**). End with a summary of those PRs and the next 10 tasks in the checklist's order that are still open in the plans, so the owner can start a fresh chat.
 
 ## Owner decisions
 
