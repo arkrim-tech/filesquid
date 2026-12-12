@@ -728,6 +728,26 @@ fn near_misses() -> Vec<(&'static str, String)> {
             "the schema key in another letter case",
             text.replace(schema, "Schema: filesquid.aggregate.v1\n"),
         ),
+        (
+            "a line of four hyphens between two lines before the schema line",
+            text.replacen("---\n", "---\nexif:\n----\n", 1),
+        ),
+        (
+            "a line that only starts with three hyphens",
+            text.replacen("---\n", "---\nexif:\n---notes\n", 1),
+        ),
+        (
+            "white space and then a byte order mark",
+            format!(" \u{feff}{text}"),
+        ),
+        (
+            "a byte order mark and then white space",
+            format!("\u{feff}\n{text}"),
+        ),
+        (
+            "a closing line with trailing white space",
+            text.replace("\n---\n", "\n--- \n"),
+        ),
     ]
 }
 

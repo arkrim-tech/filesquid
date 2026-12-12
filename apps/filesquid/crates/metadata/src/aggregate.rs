@@ -583,12 +583,23 @@ fn to_json<T: Serialize>(value: &T) -> String {
 }
 
 /// The front matter between the opening `---` line, which is the very
-/// start of the text, and the closing `---`. White space before the opening
-/// line is not skipped: the record is written without any (owner decision
-/// 2026-12-12).
+/// start of the text, and the closing line, which is exactly `---`. White
+/// space before the opening line is not skipped: the record is written
+/// without any (owner decision 2026-12-12). A line that only starts with
+/// `---` (`----`, `---notes`, `--- `) does not close the front matter, so
+/// it cannot hide the lines after it from the checks. The loop is bounded
+/// by the lines of the text.
 fn front_matter(text: &str) -> Option<&str> {
     let rest = text.strip_prefix("---\n")?;
-    rest.split_once("\n---").map(|(front, _)| front)
+    let mut end = 0;
+    for line in rest.split_inclusive('\n') {
+        if line == "---\n" || line == "---" {
+            let front = &rest[..end];
+            return Some(front.strip_suffix('\n').unwrap_or(front));
+        }
+        end += line.len();
+    }
+    None
 }
 
 /// Check the schema line among the top-level `lines` of a front matter.
@@ -630,8 +641,8 @@ fn names_schema_line(line: &str) -> bool {
 ///
 /// - A text that **names the aggregate schema** ([`names_schema`]) is an
 ///   aggregate record that is broken: [`AggregateError::Malformed`]. It has
-///   no closing `---` line, or it starts with a byte order mark or with
-///   white space, or its lines end in a carriage return and a line feed, or
+///   no line that is exactly `---` to close it, or it starts with a byte
+///   order mark or with white space, or its lines end in a carriage return and a line feed, or
 ///   its opening `---` line has trailing white space. The record is written
 ///   from its first byte with line feeds and no byte order mark, so none of
 ///   these can be an unchanged record.
@@ -655,16 +666,16 @@ fn unreadable(text: &str) -> AggregateError {
 }
 
 /// Whether `text` opens a front matter and names the aggregate schema in
-/// it: after an optional byte order mark and leading white space its first
-/// line is `---`, and a top-level line before the next `---` line, or
+/// it: after any leading white space and byte order marks, in either
+/// order, its first line is `---`, and a top-level line before the next `---` line, or
 /// before the end of the text when there is none, names the schema
 /// ([`names_schema_line`]). Lines are compared without their trailing
 /// white space, so a carriage return does not hide either line. A schema
 /// line in the body does not count. The loop is bounded by the lines of
 /// the text.
 fn names_schema(text: &str) -> bool {
-    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let mut lines = text.trim_start().lines().map(str::trim_end);
+    let text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let mut lines = text.lines().map(str::trim_end);
     if lines.next() != Some("---") {
         return false;
     }
