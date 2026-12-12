@@ -129,6 +129,36 @@ async function scrollTree(page: Page, top: number): Promise<void> {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(null))));
 }
 
+/** The text and the ARIA place of one drawn tree item. */
+interface DrawnItem {
+  /** The item's text. */
+  text: string;
+  /** Its `aria-level`. */
+  level: string | null;
+  /** Its `aria-setsize`. */
+  setsize: string | null;
+  /** Its `aria-posinset`. */
+  posinset: string | null;
+}
+
+/**
+ * The drawn tree items of the Collections section, read in one evaluation so that every item
+ * comes from the same drawn window.
+ *
+ * @param page - The page under test.
+ * @returns Each drawn item's text and ARIA place, in document order.
+ */
+function drawnItems(page: Page): Promise<DrawnItem[]> {
+  return items(page).evaluateAll((elements) =>
+    elements.map((el) => ({
+      text: (el as HTMLElement).innerText.trim(),
+      level: el.getAttribute("aria-level"),
+      setsize: el.getAttribute("aria-setsize"),
+      posinset: el.getAttribute("aria-posinset"),
+    })),
+  );
+}
+
 /** The most tree items the window may hold for an area this tall. */
 const bound = (client: number) => Math.ceil(client / ROW_PX) + 1 + 2 * OVERSCAN;
 
@@ -149,14 +179,20 @@ test("the tree holds only its window of a 10,000-node level, counted over the wh
     expect(now.drawn, `at ${top}`).toBeGreaterThan(0);
   }
   await scrollTree(page, 150_000);
-  const middle = items(page);
-  const count = await middle.count();
-  for (let i = 0; i < count; i += 1) {
-    const item = middle.nth(i);
-    const place = Number((await item.innerText()).replace("Harbour ", ""));
-    await expect(item).toHaveAttribute("aria-level", "1");
-    await expect(item).toHaveAttribute("aria-setsize", "10000");
-    await expect(item).toHaveAttribute("aria-posinset", String(place));
+  // One read of every drawn item: the window can be drawn again between two reads, so a count
+  // followed by a read of each place could ask for an item the window no longer holds.
+  const middle = await drawnItems(page);
+  expect(middle.length).toBeGreaterThan(0);
+  expect(middle.length).toBeLessThanOrEqual(bound(start.client));
+  for (const item of middle) {
+    const place = Number(item.text.replace("Harbour ", ""));
+    expect(place, item.text).toBeGreaterThanOrEqual(1);
+    expect(place, item.text).toBeLessThanOrEqual(10_000);
+    expect(item, item.text).toMatchObject({
+      level: "1",
+      setsize: "10000",
+      posinset: String(place),
+    });
   }
   await expect(tree(page).locator('[data-section="collection"] [role="tree"]')).toHaveAttribute(
     "aria-labelledby",

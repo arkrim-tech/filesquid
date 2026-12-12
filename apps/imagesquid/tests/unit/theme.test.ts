@@ -13,9 +13,49 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { REQUIRED_LABEL_KEYS, tokenValues } from "@filesquid/ui/theme";
+import defaultLabels from "@filesquid/ui/theme/labels.en.json";
 import labels from "../../src/theme/labels.en.json";
 
 const tokensCss = readFileSync(new URL("../../src/theme/tokens.css", import.meta.url), "utf8");
+
+/** The internal nouns an ImageSquid owner must never read (ImageSquid U-05). */
+const INTERNAL_NOUNS = ["repository", "virtual collection", "virtual exhibit", "collection"];
+
+/** A placeholder as `formatLabel` of `@filesquid/ui` reads it: a name in braces. */
+const PLACEHOLDER = /\{[a-zA-Z_]+\}/g;
+
+/**
+ * The names of the placeholders in a label, for example `["{collection}", "{folder}"]`.
+ *
+ * @param template A label from a label table.
+ * @returns Each placeholder of the label, with its braces, in order.
+ */
+function placeholders(template: string): string[] {
+  return template.match(PLACEHOLDER) ?? [];
+}
+
+/**
+ * The wording an owner reads from a label: the label without its placeholders. A placeholder's
+ * name is set by `@filesquid/ui`, which replaces it with a value before the label is shown, so
+ * the name itself (for example `{collection}`) never reaches the screen.
+ *
+ * @param template A label from a label table.
+ * @returns The label in lower case with every placeholder removed.
+ */
+function shownWording(template: string): string {
+  return template.replace(PLACEHOLDER, "").toLowerCase();
+}
+
+/**
+ * The internal nouns in the wording an owner reads from a label.
+ *
+ * @param template A label from a label table.
+ * @returns The internal nouns the shown wording contains; empty when it has none.
+ */
+function internalNounsShown(template: string): string[] {
+  const wording = shownWording(template);
+  return INTERNAL_NOUNS.filter((noun) => wording.includes(noun));
+}
 
 describe("ImageSquid label table", () => {
   it("uses repo, album, gallery and exhibit for the internal nouns", () => {
@@ -28,13 +68,34 @@ describe("ImageSquid label table", () => {
     const nounKeys = REQUIRED_LABEL_KEYS.filter(
       (key) => !key.startsWith("api") && key !== "searchPlaceholder",
     );
-    const nouns = nounKeys
-      .map((key) => labels[key])
-      .join(" ")
-      .toLowerCase();
-    for (const internal of ["repository", "virtual collection", "virtual exhibit", "collection"]) {
-      expect(nouns).not.toContain(internal);
-    }
+    const offending = nounKeys
+      .map((key) => ({ key, nouns: internalNounsShown(labels[key]) }))
+      .filter(({ nouns }) => nouns.length > 0);
+    expect(offending).toEqual([]);
+  });
+  it("refuses an internal noun in the wording, and only a placeholder's name is left out", () => {
+    expect(internalNounsShown("Upload into {collection} › {folder}")).toEqual([]);
+    expect(internalNounsShown("Upload into this collection")).toEqual(["collection"]);
+    expect(internalNounsShown("{collection} in the Repository")).toEqual(["repository"]);
+    expect(internalNounsShown("Open the Virtual Collection {name}")).toEqual([
+      "virtual collection",
+      "collection",
+    ]);
+    // Braces that formatLabel would not fill are wording, so their text is still checked.
+    expect(internalNounsShown("Upload into {the collection}")).toEqual(["collection"]);
+    expect(internalNounsShown("Upload into {collection2}")).toEqual(["collection"]);
+  });
+  it("uses only the placeholders @filesquid/ui fills for the same label", () => {
+    // formatLabel fills whatever names its caller passes, and leaves any other placeholder as
+    // written. The check assumes that each call site passes the names the default table has
+    // for the key, so a placeholder outside them would be shown by its name.
+    const unfilled = REQUIRED_LABEL_KEYS.flatMap((key) => {
+      const filled = new Set(placeholders(defaultLabels[key]));
+      return placeholders(labels[key])
+        .filter((name) => !filled.has(name))
+        .map((name) => `${key}: ${name}`);
+    });
+    expect(unfilled).toEqual([]);
   });
   it("carries the screenshot wording (IS-S-004)", () => {
     expect(labels.automaticGalleriesHeading).toBe("Collections");

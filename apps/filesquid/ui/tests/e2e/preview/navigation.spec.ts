@@ -159,17 +159,18 @@ test("navigation.change reads only the named level again, without a reload", asy
   const shell = await serveShell(page);
   const api = await serveNavigation(page);
   await page.goto("/");
-  await expect(treeItem(page, "inbox")).toBeVisible();
+  await expect(treeItem(page, "Hobbies")).toBeVisible();
   await page.evaluate(() => ((window as unknown as { marker: string }).marker = "same page"));
   // The read at start, then the whole tree again when the event channel opens.
   await expect.poll(() => callsFor(api, "l1").length).toBeGreaterThanOrEqual(2);
-  await expect(treeItem(page, "inbox")).toBeVisible();
+  await expect(treeItem(page, "Hobbies")).toBeVisible();
   const before = api.calls.length;
   const lib = FAMILY.children?.[0] as FixtureNode;
-  const renamed = lib.children?.map((c) => (c.node === "f9" ? { ...c, name: "Inbox" } : c));
+  const renamed = lib.children?.map((c) => (c.node === "c2" ? { ...c, name: "Crafts" } : c));
   api.source.replace({ ...FAMILY, children: [{ ...lib, children: renamed }] }, { parents: [] });
   shell.send({ topic: "navigation.change", data: { parents: ["l1"] } });
-  await expect(treeItem(page, "Inbox")).toBeVisible();
+  await expect(treeItem(page, "Crafts")).toBeVisible();
+  await expect(treeItem(page, "Hobbies")).toHaveCount(0);
   expect(api.calls.slice(before).map((call) => call.node)).toEqual(["l1"]);
   expect(await page.evaluate(() => (window as unknown as { marker: string }).marker)).toBe(
     "same page",
