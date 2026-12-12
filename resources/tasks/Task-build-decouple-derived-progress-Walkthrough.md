@@ -45,7 +45,7 @@ This pull request changes no derived part itself.
 
 ## Open pull requests when this merges
 
-A branch that already redrew the block (#212 and #213 on 2026-12-12) fails the new check after it merges `main`. Its author merges `origin/main`, resolves any conflict in the block or the totals by taking `main`'s side, runs `python3 scripts/docs/check_derived_parts.py --restore`, and commits. Its ticks and rows stay. The first `docs/progress-<date>` pull request after this one then redraws everything, including the block's new sentence.
+A branch that already redrew the block (#213 on 2026-12-12) fails the new check after it merges `main`. Its author merges `origin/main`, resolves any conflict in the block or the totals by taking `main`'s side, runs `python3 scripts/docs/check_derived_parts.py --restore`, and commits. Its ticks and rows stay. The first `docs/progress-<date>` pull request after this one then redraws everything, including the block's new sentence.
 
 ## Left open
 
