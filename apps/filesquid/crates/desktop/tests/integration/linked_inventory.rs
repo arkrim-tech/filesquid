@@ -556,12 +556,24 @@ fn it_never_runs_a_program_from_the_inspected_installation() {
         "a program beside the library was run: {text}"
     );
     #[cfg(target_os = "macos")]
-    assert!(
-        rows(&text, "vips")
-            .iter()
-            .any(|row| row.starts_with("vips\tversion\t") && row.ends_with(" (current version)")),
-        "{text}"
-    );
+    {
+        let otool = Command::new("otool")
+            .args(["-L", &library])
+            .output()
+            .expect("otool -L on stand-in");
+        let line = String::from_utf8_lossy(&otool.stdout)
+            .lines()
+            .nth(1)
+            .expect("second otool -L line")
+            .to_owned();
+        let ver = line
+            .split("current version ")
+            .nth(1)
+            .and_then(|rest| rest.split(')').next())
+            .expect("current version in otool -L");
+        let expected = format!("vips\tversion\t{ver} (current version)");
+        assert!(rows(&text, "vips").contains(&expected.as_str()), "{text}");
+    }
     #[cfg(not(target_os = "macos"))]
     assert!(
         rows(&text, "vips").contains(&"vips\tversion\t42.17.1 (from the file name)"),
