@@ -595,35 +595,36 @@ test.describe("behaviour", () => {
   }) => {
     const errors = trackErrors(page);
     const api = await open(page);
+    // A choice sends its query after the click returns, so each query is polled, not read once.
     await choose(page, "range", label(labels, "logsRangeHour"));
     await expect(page.locator('fs-logs button[data-chip="range"]')).toHaveText(
       label(labels, "logsRangeHour"),
     );
-    expect(pages(api).at(-1)?.from).toBe("2026-10-19T10:10:00.000Z");
+    await expect.poll(() => pages(api).at(-1)?.from).toBe("2026-10-19T10:10:00.000Z");
     await choose(page, "range", label(labels, "logsRangeDay"));
     await choose(page, "library", "Family archive");
-    expect(pages(api).at(-1)?.library).toBe(LIBRARY);
+    await expect.poll(() => pages(api).at(-1)?.library).toBe(LIBRARY);
     await expect(page.locator('fs-logs button[data-chip="library"]')).toHaveText(
       "Library: Family archive",
     );
     await expect(page.locator("fs-logs tbody tr[data-key]")).toHaveCount(14);
     await choose(page, "library", label(labels, "logsMenuAllLibraries"));
     await choose(page, "operation", "metadata.set");
-    expect(pages(api).at(-1)?.operation).toBe("metadata.set");
+    await expect.poll(() => pages(api).at(-1)?.operation).toBe("metadata.set");
     await expect(page.locator("fs-logs tbody tr[data-key]")).toHaveCount(1);
     await choose(page, "operation", label(labels, "logsMenuAllOperations"));
     await choose(page, "outcome", label(labels, "logsOutcomeFailed"));
-    expect(pages(api).at(-1)?.outcome).toBe("failed");
+    await expect.poll(() => pages(api).at(-1)?.outcome).toBe("failed");
     // The two failed operations and the refusal, whose outcome is failed too.
     await expect(page.locator("fs-logs tbody tr[data-key]")).toHaveCount(3);
     await choose(page, "outcome", label(labels, "logsOutcomeRefused"));
-    expect(pages(api).at(-1)?.operation).toBe("api.auth.denied");
+    await expect.poll(() => pages(api).at(-1)?.operation).toBe("api.auth.denied");
     await expect(page.locator("fs-logs tbody tr[data-key] .chip")).toHaveText(
       label(labels, "logsOutcomeRefused"),
     );
     await choose(page, "outcome", label(labels, "logsMenuAllOutcomes"));
     await choose(page, "level", label(labels, "logsLevelError"));
-    expect(pages(api).at(-1)?.level).toBe("error");
+    await expect.poll(() => pages(api).at(-1)?.level).toBe("error");
     await expect(page.locator("fs-logs tbody tr[data-key]")).toHaveCount(2);
     expect(errors).toEqual([]);
   });

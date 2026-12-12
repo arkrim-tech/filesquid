@@ -97,36 +97,43 @@ for (const scheme of SCHEMES) {
       await expect(description).toHaveAttribute("data-state", "ready");
       const tab = panel.locator('[role="tab"][aria-selected="true"]');
       await expect(tab).toHaveText(label(labels, "filePanelDescription"));
-      // The active colour fades in over --fs-motion-duration.
+      // Colours fade in over --fs-motion-duration when the page starts, so each style read
+      // before the first interaction waits for the settled value.
       await expect
         .poll(() => look(tab))
         .toMatchObject({ size: "13px", weight: "600", colour: rgbOf(c.active) });
-      expect(await endEdge(tab)).toEqual({ width: "2px", colour: rgbOf(c.primary) });
+      await expect.poll(() => endEdge(tab)).toEqual({ width: "2px", colour: rgbOf(c.primary) });
       const other = panel.locator('[role="tab"]').first();
-      expect(await look(other)).toMatchObject({
-        size: "13px",
-        weight: "500",
-        colour: rgbOf(c.variant),
-      });
+      await expect
+        .poll(() => look(other))
+        .toMatchObject({
+          size: "13px",
+          weight: "500",
+          colour: rgbOf(c.variant),
+        });
       const filter = description.locator("input.filter");
       await expectBox(filter, { x: 1140, y: 168, width: 280, height: 32 });
       await expect(filter).toHaveAttribute("placeholder", label(labels, "metadataFilter"));
-      expect(await look(filter)).toMatchObject({
-        size: "13px",
-        borderWidth: await renderedBorder(page, "1.5px"),
-        borderColour: rgbOf(c.control),
-        radius: "6px",
-        background: rgbOf(c.card),
-      });
+      await expect
+        .poll(() => look(filter))
+        .toMatchObject({
+          size: "13px",
+          borderWidth: await renderedBorder(page, "1.5px"),
+          borderColour: rgbOf(c.control),
+          radius: "6px",
+          background: rgbOf(c.card),
+        });
       const count = description.locator(".count");
       await expect(count).toHaveText(fill("metadataCount", { count: "8" }));
-      expect(await look(count)).toMatchObject({
-        size: "11px",
-        weight: "400",
-        transform: "uppercase",
-        spacing: "1.1px",
-        colour: rgbOf(c.muted),
-      });
+      await expect
+        .poll(() => look(count))
+        .toMatchObject({
+          size: "11px",
+          weight: "400",
+          transform: "uppercase",
+          spacing: "1.1px",
+          colour: rgbOf(c.muted),
+        });
       const rows = description.locator(".row");
       await expect(rows).toHaveCount(8);
       await expectBox(rows.first(), { x: 1121, y: 238, width: 319, height: 44 });
@@ -152,36 +159,46 @@ for (const scheme of SCHEMES) {
         "2026",
       ]);
       const ownerKey = rows.first().locator("dt .key");
-      expect(await look(ownerKey)).toMatchObject({
-        size: "13px",
-        weight: "500",
-        colour: rgbOf(c.primary),
-      });
+      await expect
+        .poll(() => look(ownerKey))
+        .toMatchObject({
+          size: "13px",
+          weight: "500",
+          colour: rgbOf(c.primary),
+        });
       expect((await look(ownerKey)).family).toMatch(/Mono|monospace/);
       const extracted = rows.nth(4);
-      expect(await look(extracted.locator("dt .key"))).toMatchObject({ colour: rgbOf(c.variant) });
-      expect(await look(rows.first().locator(".value"))).toMatchObject({
-        size: "13px",
-        colour: rgbOf(c.body),
-      });
+      await expect
+        .poll(() => look(extracted.locator("dt .key")))
+        .toMatchObject({ colour: rgbOf(c.variant) });
+      await expect
+        .poll(() => look(rows.first().locator(".value")))
+        .toMatchObject({
+          size: "13px",
+          colour: rgbOf(c.body),
+        });
       const you = rows.first().locator(".chip.source");
       await expect(you).toHaveText(label(labels, "metadataSourceOwner"));
       await expectBox(you, { y: 243, height: 18 });
       const youBox = await you.boundingBox();
       expect(Math.abs((youBox?.x ?? 0) + (youBox?.width ?? 0) - 1420)).toBeLessThanOrEqual(2);
-      expect(await look(you)).toMatchObject({
-        size: "11px",
-        weight: "500",
-        radius: "4px",
-        colour: rgbOf(c.active),
-        background: rgbOf(c.tint),
-      });
+      await expect
+        .poll(() => look(you))
+        .toMatchObject({
+          size: "11px",
+          weight: "500",
+          radius: "4px",
+          colour: rgbOf(c.active),
+          background: rgbOf(c.tint),
+        });
       const file = extracted.locator(".chip.source");
       await expect(file).toHaveText(label(labels, "metadataSourceFile"));
-      expect(await look(file)).toMatchObject({
-        colour: rgbOf(c.variant),
-        background: rgbOf(c.raised),
-      });
+      await expect
+        .poll(() => look(file))
+        .toMatchObject({
+          colour: rgbOf(c.variant),
+          background: rgbOf(c.raised),
+        });
       await expect(extracted.locator("button.edit")).toHaveCount(0);
       await expect(extracted.locator("button.remove")).toHaveCount(0);
       await expect(extracted.locator("button.copy")).toHaveCount(1);

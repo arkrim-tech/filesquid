@@ -491,12 +491,18 @@ test("keyboard: arrows move across the three tabs and the activities toggle with
   await page.keyboard.press("Space");
   await expect(toggles.nth(1)).toHaveAttribute("aria-expanded", "false");
   await expect(toggles.nth(1)).toBeFocused();
-  // The ring on a toggle is the 2 px solid --fs-focus-ring outline offset by 2 px.
-  const ring = await toggles.nth(1).evaluate((el) => {
-    const css = getComputedStyle(el);
-    return { width: css.outlineWidth, style: css.outlineStyle, offset: css.outlineOffset };
-  });
-  expect(ring).toEqual({ width: "2px", style: "solid", offset: "2px" });
+  // The ring on a toggle is the 2 px solid --fs-focus-ring outline offset by 2 px. The record
+  // of v3 can arrive now and draw the list again; the panel then puts focus back on the same
+  // activity's toggle. So the ring is polled on the toggle that is in the list, not read once
+  // from an element the list may just have replaced, and focus is checked again after it.
+  const ring = () =>
+    toggles.nth(1).evaluate((el) => {
+      const css = getComputedStyle(el);
+      return { width: css.outlineWidth, style: css.outlineStyle, offset: css.outlineOffset };
+    });
+  await expect.poll(ring).toEqual({ width: "2px", style: "solid", offset: "2px" });
+  await expect(toggles.nth(1)).toBeFocused();
+  await expect(toggles.nth(1)).toHaveAttribute("aria-expanded", "false");
   expect(errors).toEqual([]);
 });
 
