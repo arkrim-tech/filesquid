@@ -5,7 +5,7 @@
 #
 # Master pre-commit hook: runs every local verification gate in order and stops at the first failure.
 #
-# Steps 0 to 9 run on every commit; step 7 skips only its Rust format check
+# Steps 0 to 9, and step 5b (archive layer isolation), run on every commit; step 7 skips only its Rust format check
 # when the scope is docs or npm-only. Step 10 (lint and tests) is change-aware:
 # scripts/changed_scope.sh picks docs, rust:<crates>, npm:<packages> or full
 # from the diff against the merge-base with origin/main. The scope is detected
@@ -66,6 +66,13 @@ fi
 ./scripts/verify_workspace_boundaries.sh
 if [ $? -ne 0 ]; then
   echo "❌ pre-commit failed: Workspace Boundary Validation"
+  exit 1
+fi
+
+# 5b. Validate archive layer isolation (only native fsquid builds link filesquid-archive)
+./scripts/verify_archive_isolation.sh
+if [ $? -ne 0 ]; then
+  echo "❌ pre-commit failed: Archive Layer Isolation Validation"
   exit 1
 fi
 

@@ -10,7 +10,8 @@ Purpose:
        `resources/prd.md`) is cited, directly or as `SRS-<ID>`, in the Related
        Requirements of at least one active task in `resources/implementation-plan.md`
        or a module `apps/filesquid/**/resources/plan.md`.
-    2. FileSquid modules: every module SRS row (`| <MOD>-S-### ...`) names a PRD
+    2. FileSquid modules: every module SRS row (`| <MOD>-S-### ...`, the archive
+       layer's `AR-S-` rows included) names a PRD
        or product-SRS requirement ID (`F-`, `NFR-`, `TC-`, optionally `SRS-`
        prefixed) in its last cell and is cited by a plan task. A bare link to
        prd.md or srs.md without a requirement ID does not count.
@@ -33,7 +34,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-ID = r"(?:SRS-(?:F|NFR|TC|UI)|F|NFR|TC|RC|IS-S|UI-S|CORE-S|OCFL-S|MD-S|C2PA-S|PROV-S|API-S|DE-S|SV-S|BE-S)-\d+"
+ID = r"(?:SRS-(?:F|NFR|TC|UI)|F|NFR|TC|RC|IS-S|UI-S|CORE-S|OCFL-S|MD-S|C2PA-S|PROV-S|API-S|DE-S|SV-S|BE-S|AR-S)-\d+"
 LINKED = rf"\[?(?:PRD )?({ID})\]?(?:\([^)]*\))?"
 RANGE = re.compile(rf"{LINKED}\s*[–-]\s*{LINKED}")
 TASK = re.compile(r"^- \[[ x]\] \*\*Task ([A-Za-z0-9.\-]+):")
@@ -93,6 +94,34 @@ def prd_ids(path: pathlib.Path) -> list:
     return re.findall(r"^## ((?:F|NFR|TC|RC)-\d+):", path.read_text(), re.M)
 
 
+MODULE_ROW = re.compile(r"^\|\s*((?:CORE|OCFL|MD|C2PA|PROV|API|DE|SV|BE|UI|AR)-S-\d+)\b")
+
+
+def module_row_problems(srs: pathlib.Path, root: pathlib.Path, cited: set) -> list:
+    """Return the problems of one module SRS file's requirement rows.
+
+    Args:
+        srs: A module `resources/srs.md`.
+        root: The directory the reported path is made relative to.
+        cited: IDs cited by active plan tasks, from `active_task_citations`.
+
+    Returns:
+        One line for each row whose last cell names no PRD or product-SRS
+        requirement, and one for each row no active plan task cites.
+    """
+    problems = []
+    rel = srs.relative_to(root)
+    for line in srs.read_text().splitlines():
+        row = MODULE_ROW.match(line)
+        if not row:
+            continue
+        if not PARENT.search(line.rstrip(" |").rsplit("|", 1)[-1]):
+            problems.append(f"{rel} {row.group(1)}: parent names no PRD or product-SRS requirement")
+        if row.group(1) not in cited:
+            problems.append(f"{rel} {row.group(1)}: no active plan task cites it")
+    return problems
+
+
 def check_filesquid() -> list:
     """Return problems in the FileSquid PRD -> plan and module SRS -> plan steps."""
     plans = [ROOT / "resources" / "implementation-plan.md",
@@ -102,15 +131,7 @@ def check_filesquid() -> list:
                 for rid in prd_ids(ROOT / "resources" / "prd.md")
                 if rid not in cited and f"SRS-{rid}" not in cited]
     for srs in sorted((ROOT / "apps" / "filesquid").glob("**/resources/srs.md")):
-        for line in srs.read_text().splitlines():
-            row = re.match(r"^\|\s*((?:CORE|OCFL|MD|C2PA|PROV|API|DE|SV|BE|UI)-S-\d+)\b", line)
-            if not row:
-                continue
-            rel = srs.relative_to(ROOT)
-            if not PARENT.search(line.rstrip(" |").rsplit("|", 1)[-1]):
-                problems.append(f"{rel} {row.group(1)}: parent names no PRD or product-SRS requirement")
-            if row.group(1) not in cited:
-                problems.append(f"{rel} {row.group(1)}: no active plan task cites it")
+        problems += module_row_problems(srs, ROOT, cited)
     return problems
 
 
