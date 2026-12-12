@@ -3,7 +3,7 @@
 <!-- mvp-progress:start -->
 ![MVP progress: 92% complete](./assets/mvp-progress.svg)
 
-**MVP progress: 92%**, about 1167 of 1275 estimated hours. 25 of 28 tasks are done and 1 more are under way. Each segment of the bar is one task below, as wide as its estimated hours in the implementation plan; an open task fills by the share of its module rows that are ticked. Below the bar, In progress lists the open tasks being worked on (global tasks with at least one module row ticked, including those whose module rows are all ticked but whose own box is still open, and tasks with an open pull request); the count of tasks under way is the number of distinct open tasks listed there. Up next lists the next five new module tasks whose listed dependencies are done or in progress. Regenerate with `python3 scripts/docs/update_mvp_progress.py` after ticking boxes or opening a pull request; the check run by `scripts/verify_docs.sh` does not call GitHub and uses the pull requests recorded in the block. In a clone that registers the `mvp-progress` git merge driver (see the README), merging two pull requests that both redraw it merges their ticks and redraws it when it can, and otherwise leaves a conflict.
+**MVP progress: 92%**, about 1167 of 1275 estimated hours. 25 of 28 tasks are done and 1 more are under way. Each segment of the bar is one task below, as wide as its estimated hours in the implementation plan; an open task fills by the share of its module rows that are ticked. Below the bar, In progress lists the open tasks being worked on (global tasks with at least one module row ticked, including those whose module rows are all ticked but whose own box is still open, and tasks with an open pull request); the count of tasks under way is the number of distinct open tasks listed there. Up next lists the next five new module tasks whose listed dependencies are done or in progress. This block is redrawn with `python3 scripts/docs/update_mvp_progress.py` on a `docs/progress-<date>` branch only, after task pull requests merge, so it can be behind the ticks below; a task branch does not change it (`.agents/rules/task-workflow.md`, Derived progress parts).
 
 **In progress**
 
@@ -14,8 +14,8 @@
 
 - [MD-0.11](../apps/filesquid/crates/metadata/resources/plan.md#phase-f2-aggregate-record-and-parent-link-global-task-fs-212) Parent link, item state and the aggregate record (part of [Task FS-2.12](./implementation-plan.md#task-fs-2.12))
 
-Generated 2026-12-12T01:35:05Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
-<!-- generated-at: 2026-12-12T01:35:05Z -->
+Generated 2026-12-12T02:29:54Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
+<!-- generated-at: 2026-12-12T02:29:54Z -->
 <!-- in-progress-prs: none -->
 <!-- mvp-progress:end -->
 
