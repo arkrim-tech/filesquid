@@ -14,6 +14,8 @@ Five SVG diagrams were added to [`resources/assets/archivesnetworkxyz/`](../asse
 | 04 | [`d-04-replicate-audit-exit.svg`](../assets/archivesnetworkxyz/d-04-replicate-audit-exit.svg) | [Core Features](../product-vision-archivesnetworkxyz.md#core-features) | Pull-only replication, audit and repair, node rebuild, exit, and removal under two signatures |
 | 05 | [`d-05-sync.svg`](../assets/archivesnetworkxyz/d-05-sync.svg) | [Sync in outline](../product-vision-archivesnetworkxyz.md#sync-in-outline) | `fsquid sync` between two devices and a node, and how a working set becomes a deposit |
 
+Each diagram also has a PNG rendering beside it, with the same file name and the extension `.png`, 2400 pixels wide, made from the SVG with Inkscape (`inkscape <file>.svg --export-type=png --export-width=2400 -o <file>.png`). The vision embeds the SVG files; the PNG files are for uses that cannot take SVG, and MUST be rendered again whenever their SVG changes.
+
 The diagrams restate the vision and add no requirement. Diagram 05 is marked as a proposed outline, as the section it sits in is.
 
 ## Limits
@@ -24,7 +26,7 @@ The diagrams restate the vision and add no requirement. Diagram 05 is marked as 
 
 ## Verification
 
-Each file was rendered to PNG with Inkscape while it was drafted and checked by eye for text that overflowed or collided. Diagram 05 was not rendered again after its last change, which shortened one label in its key.
+Each file was rendered to PNG with Inkscape while it was drafted and checked by eye for text that overflowed or collided. The committed PNG of diagram 05, rendered after its last change, was checked the same way.
 
 `xmllint --noout` on each file:
 
