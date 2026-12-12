@@ -540,9 +540,10 @@ where
     ///
     /// # Errors
     ///
-    /// [`StoreError::InvalidPath`]; [`StoreError::Aggregate`] with
-    /// [`AggregateError::BoundToOtherObject`] for an aggregate record that
-    /// names another object than `file`'s; or [`StoreError::Backend`] for a
+    /// [`StoreError::InvalidPath`]; [`StoreError::Aggregate`] for a record
+    /// under the aggregate schema that is not a valid aggregate record, or
+    /// that names another object than `file`'s
+    /// ([`AggregateError::BoundToOtherObject`]); or [`StoreError::Backend`] for a
     /// version the object lacks, a record that is not UTF-8 (so a later save never
     /// overwrites it with a lossy copy) or larger than [`MAX_RECORD_BYTES`],
     /// or a read failure.
@@ -756,13 +757,16 @@ fn aggregate_record_bytes(
     Ok(next.to_markdown().into_bytes())
 }
 
-/// [`check_aggregate_object`] for a statements-only read: `text` is checked
-/// when it is a valid aggregate record, and any other text (a file record,
-/// a plain `metadata.md`) is left to its own reader.
+/// [`check_aggregate_object`] for a statements-only read. A text that is
+/// not an aggregate record at all (a file record, a plain `metadata.md`)
+/// is left to its own reader; one that is an aggregate record but breaks a
+/// rule of the format is an error here, because the plain reader that
+/// follows would read it without complaint.
 fn check_object_if_aggregate(file: &FileRef, text: &str) -> Result<(), StoreError> {
     match AggregateRecord::from_markdown(text) {
         Ok(record) => check_aggregate_object(file, &record),
-        Err(_) => Ok(()),
+        Err(AggregateError::UnsupportedSchema) => Ok(()),
+        Err(err) => Err(err.into()),
     }
 }
 

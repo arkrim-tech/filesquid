@@ -27,9 +27,9 @@ Every finding is against [MD-S-015](../srs.md). The table gives what was done wi
 | 15 | P3 walkthrough: the conflict row speaks of fields, the store conflicts per record | Fixed: MD-S-015, the row, the README, the scenario title and the earlier walkthrough say "the same record"; a test of a change to another field was added (owner decision: conflicts stay per record) | `unit_aggregate_store::a_concurrent_change_of_another_field_of_the_same_record_is_a_conflict` |
 | 16 | P3 walkthrough: no coverage report | Not met, left open for the owner. See "Coverage" below | None |
 
-## Review round 1 on this pull request
+## Review round 1 on pull request 221
 
-The reviewer's first review of this branch (head `81bdc43`) had 10 findings.
+The reviewer's first review of pull request 221 (head `81bdc43`) had 10 findings.
 
 | Finding | Outcome | Test or evidence |
 |---|---|---|
@@ -45,6 +45,26 @@ The reviewer's first review of this branch (head `81bdc43`) had 10 findings.
 | P3 `plan.md`: the row omits the new refusals | Fixed: the row's Description lists them | Wording |
 
 A known gap that round 1 brought to light and that is left as it is: reading keeps one value per term, so any other term given twice in one map of a record (not `dcterms:isPartOf`) still reads as its last value. That is how the plain `metadata.md` codec has always read, for every record kind.
+
+## Review round 2: the finding left open on pull request 221
+
+The review of head `2052ecf` had one finding. Pull request 221 was merged at that head before the fix was pushed, so the fix is on its own branch, `fix/md-0.11-aggregate-read-errors`, with its own pull request.
+
+| Finding | Outcome | Test |
+|---|---|---|
+| P2 `store/ocfl.rs`: the statements-only read discards the error of a malformed aggregate record and then reads it with the permissive plain reader | Fixed: only "not an aggregate record at all" falls through to the plain reader; a record under the aggregate schema that breaks a rule of the format is returned as `StoreError::Aggregate`. A plain `metadata.md` and a file record load as before | `unit_aggregate_store::a_statements_only_read_reports_a_malformed_aggregate_record` |
+
+This changes one more input: `read_record` and `MetadataStore::load` used to return the statements of a malformed aggregate record; they now return its error, as `read_aggregate_record` and the statements-only save already did.
+
+## Review round 3: the review of pull request 222
+
+The review of head `8e087b7` had three findings.
+
+| Finding | Outcome | Test or evidence |
+|---|---|---|
+| P2 `store/ocfl.rs`: a record that names the aggregate schema but never closes its front matter is still "not an aggregate record", so the plain reader returns an empty record | Fixed: `AggregateRecord::from_markdown` reports such a text as malformed; a text of no schema is still `UnsupportedSchema` | `unit_aggregate_store::an_aggregate_record_whose_front_matter_is_not_closed_is_reported_not_read_as_empty` |
+| P2 walkthrough: no coverage report | Not met, left open for the owner, for the reason under "Coverage": no approved tool, none installed, no exemption recorded. It is the same finding as number 16 of pull request 218 | None |
+| P3 `plan.md`: the Status line gave both branches to the findings of pull request 218 | Fixed: the line says which branch fixed which review | Wording |
 
 ## Owner decisions applied
 
@@ -341,7 +361,7 @@ error: 2 targets failed:
     `-p filesquid-metadata --test unit_item_state`
 ```
 
-### Review round 1 on this pull request, before its fixes: exit 101
+### Review round 1 on pull request 221, before its fixes: exit 101
 
 `cargo test -p filesquid-metadata --features ocfl --test unit_aggregate_record --test unit_aggregate_store --locked --no-fail-fast`, with the three tests of round 1 and none of its fixes.
 
@@ -440,9 +460,106 @@ error: 2 targets failed:
     `-p filesquid-metadata --test unit_aggregate_store`
 ```
 
+### Review round 2, before its fix: exit 101
+
+`cargo test -p filesquid-metadata --features ocfl --test unit_aggregate_store --locked --no-fail-fast`, with the test of round 2 and not its fix.
+
+```text
+   Compiling filesquid-metadata v0.1.0 (<repo>/apps/filesquid/crates/metadata)
+    Finished `test` profile [unoptimized] target(s) in 2.28s
+     Running tests/unit/aggregate_store.rs (target/debug/deps/unit_aggregate_store-b0236a44c71d0a34)
+
+running 17 tests
+test a_commit_uses_the_callers_user_and_message_and_returns_its_receipt ... ok
+test a_collection_can_be_saved_where_no_record_was ... ok
+test a_concurrent_change_of_the_same_field_is_a_conflict_that_overwrites_nothing ... ok
+test a_concurrent_change_of_another_field_of_the_same_record_is_a_conflict ... ok
+test a_first_save_binds_the_records_identifier_to_its_object ... ok
+test a_save_cannot_change_the_identifier_and_an_aggregate_is_not_read_as_a_file ... ok
+test a_save_cannot_replace_another_kind_of_record ... ok
+test a_statements_only_read_reports_a_malformed_aggregate_record ... FAILED
+test a_record_of_the_earlier_layout_is_reported_and_never_written_over ... ok
+test a_stored_record_that_names_another_object_is_refused_on_read_and_never_extended ... ok
+test an_aggregate_object_holds_only_its_record_and_is_valid_ocfl ... ok
+test a_statements_only_save_keeps_the_aggregates_header_and_members ... ok
+test an_outgoing_copy_with_its_title_withheld_is_not_saved ... ok
+test an_edit_made_from_a_version_that_is_no_longer_the_head_is_a_conflict ... ok
+test an_edit_whose_base_head_moved_is_rebased ... ok
+test moving_hiding_deleting_or_placing_a_file_writes_one_version_of_its_record ... ok
+test every_change_is_exactly_one_version_and_an_unchanged_record_publishes_nothing ... ok
+
+failures:
+
+---- a_statements_only_read_reports_a_malformed_aggregate_record stdout ----
+
+thread 'a_statements_only_read_reports_a_malformed_aggregate_record' (1497) panicked at crates/metadata/tests/unit/aggregate_store.rs:590:5:
+not read as if it were a plain metadata.md: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    a_statements_only_read_reports_a_malformed_aggregate_record
+
+test result: FAILED. 16 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p filesquid-metadata --test unit_aggregate_store`
+error: 1 target failed:
+    `-p filesquid-metadata --test unit_aggregate_store`
+```
+
+### Review round 3, before its fix: exit 101
+
+The same command as round 2, with the test of round 3 and not its fix.
+
+```text
+   Compiling filesquid-metadata v0.1.0 (<repo>/apps/filesquid/crates/metadata)
+    Finished `test` profile [unoptimized] target(s) in 2.26s
+     Running tests/unit/aggregate_store.rs (target/debug/deps/unit_aggregate_store-b0236a44c71d0a34)
+
+running 18 tests
+test a_commit_uses_the_callers_user_and_message_and_returns_its_receipt ... ok
+test a_collection_can_be_saved_where_no_record_was ... ok
+test a_concurrent_change_of_the_same_field_is_a_conflict_that_overwrites_nothing ... ok
+test a_first_save_binds_the_records_identifier_to_its_object ... ok
+test a_concurrent_change_of_another_field_of_the_same_record_is_a_conflict ... ok
+test a_save_cannot_change_the_identifier_and_an_aggregate_is_not_read_as_a_file ... ok
+test a_save_cannot_replace_another_kind_of_record ... ok
+test a_record_of_the_earlier_layout_is_reported_and_never_written_over ... ok
+test an_aggregate_object_holds_only_its_record_and_is_valid_ocfl ... ok
+test a_stored_record_that_names_another_object_is_refused_on_read_and_never_extended ... ok
+test an_aggregate_record_whose_front_matter_is_not_closed_is_reported_not_read_as_empty ... FAILED
+test a_statements_only_save_keeps_the_aggregates_header_and_members ... ok
+test a_statements_only_read_reports_a_malformed_aggregate_record ... ok
+test an_outgoing_copy_with_its_title_withheld_is_not_saved ... ok
+test an_edit_made_from_a_version_that_is_no_longer_the_head_is_a_conflict ... ok
+test an_edit_whose_base_head_moved_is_rebased ... ok
+test every_change_is_exactly_one_version_and_an_unchanged_record_publishes_nothing ... ok
+test moving_hiding_deleting_or_placing_a_file_writes_one_version_of_its_record ... ok
+
+failures:
+
+---- an_aggregate_record_whose_front_matter_is_not_closed_is_reported_not_read_as_empty stdout ----
+
+thread 'an_aggregate_record_whose_front_matter_is_not_closed_is_reported_not_read_as_empty' (9019) panicked at crates/metadata/tests/unit/aggregate_store.rs:620:5:
+assertion `left == right` failed
+  left: Err(UnsupportedSchema)
+ right: Err(Malformed("the front matter of an aggregate record is not closed"))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    an_aggregate_record_whose_front_matter_is_not_closed_is_reported_not_read_as_empty
+
+test result: FAILED. 17 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `-p filesquid-metadata --test unit_aggregate_store`
+error: 1 target failed:
+    `-p filesquid-metadata --test unit_aggregate_store`
+```
+
 ## Test runs after the fixes
 
-The output below is that of the head after review round 1.
+The output below is that of the head after review round 3.
 
 All commands run from `apps/filesquid/` through `cargo_locked` ([shared Cargo target](../../../../../../.agents/rules/local-verification.md#shared-cargo-target)).
 
@@ -452,13 +569,13 @@ All commands run from `apps/filesquid/` through `cargo_locked` ([shared Cargo ta
 
 ```text
    Compiling filesquid-metadata v0.1.0 (<repo>/apps/filesquid/crates/metadata)
-    Finished `test` profile [unoptimized] target(s) in 7.56s
+    Finished `test` profile [unoptimized] target(s) in 5.22s
      Running unittests src/lib.rs (target/debug/deps/filesquid_metadata-64e45866c6c55722)
 
 running 3 tests
+test tests::name_is_unknown ... ok
 test tests::accrual_is_rejected_on_file ... ok
 test tests::title_is_allowed ... ok
-test tests::name_is_unknown ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -506,15 +623,15 @@ Canonical store: metadata.md (YAML front matter + Markdown body), a logical
 file of the OCFL object. Each edit commits a new OCFL version; earlier
 versions are never modified.
    ✔  When I inspect the filesquid-metadata public API
-exported json to <tmp>/filesquid-metadata-features-28848-4.json
-exported json to <tmp>/filesquid-metadata-features-28848-5.json
-exported json to <tmp>/filesquid-metadata-features-28848-6.json
+exported json to <tmp>/filesquid-metadata-features-9476-4.json
+exported json to <tmp>/filesquid-metadata-features-9476-5.json
+exported json to <tmp>/filesquid-metadata-features-9476-6.json
 lido:title: namespace prefix lido is not registered
-imported json from <tmp>/filesquid-metadata-features-28848-5.json: committed v2
+imported json from <tmp>/filesquid-metadata-features-9476-5.json: committed v2
    ✔  Then dcterms register and statement operations should be available
 rico:title is a valid term
    ✔  And FileSquid catalog, recipe, C2PA, and collection-snapshot types should be absent
-exported json to <tmp>/filesquid-metadata-features-28848-12.json
+exported json to <tmp>/filesquid-metadata-features-9476-12.json
   Scenario: Unknown dcterms local names are rejected
    ✔  When I author dcterms:name on a file
    ✔  Then the write should be rejected
@@ -868,100 +985,102 @@ test a_field_of_another_type_is_refused_even_when_null_or_empty ... ok
 test a_file_record_whose_parent_and_is_part_of_disagree_is_refused ... ok
 test a_file_record_is_written_as_filesquid_original_v2_with_its_item_state ... ok
 test a_file_record_with_an_unknown_or_repeated_top_level_line_is_refused ... ok
-test a_later_type_name_is_accepted_and_a_malformed_one_refused ... ok
 test a_file_record_with_half_a_deleted_state_is_refused ... ok
 test a_filesquid_original_v1_record_is_reported_as_an_earlier_layout ... ok
 test a_file_record_without_a_parent_writes_an_empty_parent_and_no_is_part_of ... ok
+test a_later_type_name_is_accepted_and_a_malformed_one_refused ... ok
 test a_library_text_without_its_retention_line_is_refused ... ok
 test a_record_whose_purge_time_precedes_its_deletion_time_is_refused_on_read ... ok
 test a_library_keeps_its_creation_record_and_a_retention_of_1_to_3650_days ... ok
-test a_text_that_gives_is_part_of_twice_is_refused_whichever_comes_last ... ok
 test a_virtual_collection_keeps_its_members_in_order_without_duplicates ... ok
 test a_virtual_collection_text_without_its_member_list_is_refused ... ok
 test an_aggregate_carries_the_same_item_state_as_a_file ... ok
+test a_text_that_gives_is_part_of_twice_is_refused_whichever_comes_last ... ok
 test an_aggregate_record_with_an_unknown_or_repeated_top_level_line_is_refused ... ok
-test every_is_part_of_statement_must_name_the_parent ... ok
-test an_uppercase_uuid_is_refused_for_an_aggregate_a_parent_and_a_member ... ok
 test an_unchanged_aggregate_record_round_trips_byte_for_byte_with_statements_and_a_body ... ok
+test an_uppercase_uuid_is_refused_for_an_aggregate_a_parent_and_a_member ... ok
+test each_built_in_type_makes_a_record_with_its_required_title ... ok
+test every_is_part_of_statement_must_name_the_parent ... ok
 test the_setters_refuse_a_field_of_another_type_even_to_clear_it ... ok
 test the_original_name_class_withholds_an_aggregates_title ... ok
 test the_title_is_required_1_to_1024_bytes_and_not_blank ... ok
 test the_two_spellings_of_the_schema_org_map_are_one_map ... ok
-test each_built_in_type_makes_a_record_with_its_required_title ... ok
 test member_100_001_of_a_virtual_collection_is_refused ... ok
 
-test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
 
      Running tests/unit/aggregate_store.rs (target/debug/deps/unit_aggregate_store-baf8c169bc34fcaf)
 
-running 16 tests
+running 18 tests
 test a_commit_uses_the_callers_user_and_message_and_returns_its_receipt ... ok
 test a_collection_can_be_saved_where_no_record_was ... ok
 test a_first_save_binds_the_records_identifier_to_its_object ... ok
 test a_concurrent_change_of_another_field_of_the_same_record_is_a_conflict ... ok
-test a_record_of_the_earlier_layout_is_reported_and_never_written_over ... ok
-test a_concurrent_change_of_the_same_field_is_a_conflict_that_overwrites_nothing ... ok
 test a_save_cannot_change_the_identifier_and_an_aggregate_is_not_read_as_a_file ... ok
+test a_concurrent_change_of_the_same_field_is_a_conflict_that_overwrites_nothing ... ok
+test a_record_of_the_earlier_layout_is_reported_and_never_written_over ... ok
 test a_save_cannot_replace_another_kind_of_record ... ok
-test an_aggregate_object_holds_only_its_record_and_is_valid_ocfl ... ok
 test a_stored_record_that_names_another_object_is_refused_on_read_and_never_extended ... ok
+test an_aggregate_object_holds_only_its_record_and_is_valid_ocfl ... ok
+test a_statements_only_read_reports_a_malformed_aggregate_record ... ok
 test a_statements_only_save_keeps_the_aggregates_header_and_members ... ok
-test an_edit_made_from_a_version_that_is_no_longer_the_head_is_a_conflict ... ok
+test an_aggregate_record_whose_front_matter_is_not_closed_is_reported_not_read_as_empty ... ok
 test an_outgoing_copy_with_its_title_withheld_is_not_saved ... ok
+test an_edit_made_from_a_version_that_is_no_longer_the_head_is_a_conflict ... ok
 test an_edit_whose_base_head_moved_is_rebased ... ok
 test moving_hiding_deleting_or_placing_a_file_writes_one_version_of_its_record ... ok
 test every_change_is_exactly_one_version_and_an_unchanged_record_publishes_nothing ... ok
 
-test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
      Running tests/unit/cli.rs (target/debug/deps/unit_cli-f8eb104b4c651202)
 
 running 31 tests
 test export_csv_contains_header ... ok
-test a_separate_registry_object_is_named_with_registry ... ok
 test csv_export_still_ignores_json_flags ... ok
-test a_registered_extension_statement_is_set_in_its_own_map ... ok
 test export_xmp_writes_the_head_record ... ok
+test a_registered_extension_statement_is_set_in_its_own_map ... ok
+test a_separate_registry_object_is_named_with_registry ... ok
 test extract_reads_a_plain_file_through_a_reader_into_metadata_md ... ok
 test extract_refuses_a_path_and_a_logical_file_together ... ok
-test extract_reads_a_logical_file_through_filesquid_ocfl ... ok
+test extract_reports_a_missing_file ... ok
 test help_lists_json_interchange ... ok
 test help_prints_commands ... ok
-test extract_reports_a_missing_file ... ok
+test extract_reads_a_logical_file_through_filesquid_ocfl ... ok
+test extension_statements_round_trip_through_cli_csv_and_xmp ... ok
 test extension_statements_round_trip_through_cli_json ... ok
-test json_export_then_import_round_trips_through_metadata_md ... ok
 test import_csv_and_xmp_commit_new_versions ... ok
 test json_rejects_a_file_the_object_does_not_hold ... ok
-test json_import_rejects_other_object_id ... ok
 test json_rejects_a_flag_as_the_id_value ... ok
 test json_requires_file ... ok
 test json_import_rejects_digest_mismatch_and_publishes_nothing ... ok
+test json_export_then_import_round_trips_through_metadata_md ... ok
 test namespace_subcommands_refuse_extra_operands ... ok
+test json_import_rejects_other_object_id ... ok
 test set_keeps_json_flag_names_as_literal_values ... ok
-test namespace_register_refuses_a_built_in_prefix_and_another_iri ... ok
 test set_on_a_new_object_needs_an_identifier ... ok
 test unknown_command_errors ... ok
 test validate_name_fails ... ok
-test set_rejects_an_unregistered_prefix_or_an_unlisted_term_by_name ... ok
 test set_and_get_round_trip_with_one_version_per_edit ... ok
+test namespace_register_refuses_a_built_in_prefix_and_another_iri ... ok
 test validate_title_ok ... ok
 test validate_reads_a_named_registry_without_an_object ... ok
-test extension_statements_round_trip_through_cli_csv_and_xmp ... ok
+test set_rejects_an_unregistered_prefix_or_an_unlisted_term_by_name ... ok
 test validate_reports_unregistered_prefixes ... ok
 
-test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.32s
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
 
      Running tests/unit/csv.rs (target/debug/deps/unit_csv-d42996220894686a)
 
 running 10 tests
-test line_skips_id_column ... ok
 test dcterms_title_header ... ok
+test line_skips_id_column ... ok
 test quoted_cell_maps_to_its_own_column ... ok
 test quoted_whitespace_value_is_kept ... ok
 test physically_blank_lines_are_skipped ... ok
 test round_trip_keeps_commas ... ok
-test round_trip_keeps_quotes ... ok
 test round_trip_keeps_newlines ... ok
+test round_trip_keeps_quotes ... ok
 test unknown_dcterms_header_rejected ... ok
 test unterminated_quote_is_rejected ... ok
 
@@ -971,17 +1090,17 @@ test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 13 tests
 test a_name_that_only_starts_like_xmpmeta_is_not_a_packet ... ok
-test an_embedded_xmp_packet_maps_onto_dcterms ... ok
 test a_reader_can_be_extracted_twice ... ok
+test an_embedded_xmp_packet_maps_onto_dcterms ... ok
 test an_unterminated_cdata_section_is_kept_as_written ... ok
 test an_unterminated_xmp_packet_is_not_an_error ... ok
 test bytes_without_an_xmp_packet_report_none ... ok
-test exif_from_bytes_sets_native_and_dcterms_statements ... ok
 test bytes_without_tags_extract_nothing_and_are_not_an_error ... ok
-test id3_from_a_reader_maps_title_and_artist ... ok
-test whitespace_before_attributes_does_not_end_the_scan ... ok
+test exif_from_bytes_sets_native_and_dcterms_statements ... ok
 test truncated_tag_blocks_are_not_an_error ... ok
+test id3_from_a_reader_maps_title_and_artist ... ok
 test xmp_values_decode_every_entity_reference_and_cdata ... ok
+test whitespace_before_attributes_does_not_end_the_scan ... ok
 test an_unclosed_element_ends_the_scan_without_an_error ... ok
 
 test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -989,49 +1108,49 @@ test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running tests/unit/file_record_store.rs (target/debug/deps/unit_file_record_store-39302c38ff4b30ab)
 
 running 34 tests
-test a_non_utf8_name_survives_the_store ... ok
 test a_failed_import_leaves_its_change_set_so_a_retry_can_publish ... ok
 test a_plain_metadata_md_is_unchanged_by_the_per_file_path ... ok
-test a_re_import_appends_an_entry_in_a_new_version_and_leaves_v1_untouched ... ok
+test a_non_utf8_name_survives_the_store ... ok
 test a_re_import_must_cite_content_the_object_holds ... ok
+test a_re_import_appends_an_entry_in_a_new_version_and_leaves_v1_untouched ... ok
 test a_record_path_must_be_a_valid_logical_path ... ok
 test a_record_saved_at_the_content_path_is_refused ... ok
-test a_re_import_uses_the_callers_commit_options ... ok
-test a_re_import_still_commits_the_callers_bound_files ... ok
 test a_referenced_import_commits_its_record_without_content ... ok
+test a_re_import_still_commits_the_callers_bound_files ... ok
+test a_re_import_uses_the_callers_commit_options ... ok
 test a_re_import_whose_original_is_replaced_before_its_commit_is_a_conflict ... ok
-test a_rename_is_a_new_version_that_changes_only_the_display_name ... ok
-test a_save_that_changes_the_original_name_is_refused ... ok
 test a_save_that_changes_an_import_entry_is_refused_and_publishes_nothing ... ok
+test a_save_that_changes_the_original_name_is_refused ... ok
+test a_rename_is_a_new_version_that_changes_only_the_display_name ... ok
 test an_entry_must_cite_the_object_and_the_path_of_the_file_it_is_committed_for ... ok
-test an_import_without_its_staged_content_is_refused ... ok
 test a_statements_only_save_without_a_file_record_is_refused ... ok
-test a_save_that_removes_an_import_entry_is_refused ... ok
-test a_statements_only_save_keeps_the_header_and_every_import_entry ... ok
-test an_unchanged_record_publishes_nothing ... ok
-test cited_version_and_scrub::a_re_import_citing_an_earlier_version_is_a_conflict ... ok
-test cited_version_and_scrub::an_import_commit_citing_another_version_is_a_conflict ... ok
-test cited_version_and_scrub::a_statements_edit_still_rebases_over_a_moved_head ... ok
+test an_import_without_its_staged_content_is_refused ... ok
 test appending_to_a_missing_record_is_refused ... ok
-test cited_version_and_scrub::a_re_import_that_would_rebase_is_a_retryable_conflict_that_publishes_nothing ... ok
-test cited_version_and_scrub::the_store_refuses_to_append_an_entry_whose_source_name_is_withheld ... ok
-test cited_version_and_scrub::the_store_refuses_to_import_a_scrubbed_record ... ok
-test staged_content_that_is_not_the_verified_content_is_refused ... ok
+test a_save_that_removes_an_import_entry_is_refused ... ok
+test an_unchanged_record_publishes_nothing ... ok
+test a_statements_only_save_keeps_the_header_and_every_import_entry ... ok
+test cited_version_and_scrub::an_import_commit_citing_another_version_is_a_conflict ... ok
+test cited_version_and_scrub::a_re_import_citing_an_earlier_version_is_a_conflict ... ok
 test cited_version_and_scrub::an_import_commit_whose_cited_version_matches_publishes_it ... ok
+test cited_version_and_scrub::a_statements_edit_still_rebases_over_a_moved_head ... ok
+test cited_version_and_scrub::the_store_refuses_to_import_a_scrubbed_record ... ok
+test cited_version_and_scrub::the_store_refuses_to_append_an_entry_whose_source_name_is_withheld ... ok
+test staged_content_that_is_not_the_verified_content_is_refused ... ok
+test cited_version_and_scrub::a_re_import_that_would_rebase_is_a_retryable_conflict_that_publishes_nothing ... ok
 test cited_version_and_scrub::an_import_commit_that_would_rebase_is_a_retryable_conflict_that_publishes_nothing ... ok
-test the_record_lives_beside_the_original_in_the_same_version_as_its_content ... ok
-test the_record_reads_back_exactly ... ok
 test cited_version_and_scrub::the_store_refuses_to_save_a_scrubbed_record ... ok
+test the_record_lives_beside_the_original_in_the_same_version_as_its_content ... ok
 test the_store_type_is_usable_with_the_default_commit_helper ... ok
+test the_record_reads_back_exactly ... ok
 
-test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 34 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 
      Running tests/unit/file_ref.rs (target/debug/deps/unit_file_ref-dd696835047c0e18)
 
 running 3 tests
-test version_is_optional_and_object_id_may_be_empty ... ok
 test accessors_return_what_the_caller_supplied ... ok
 test escaping_or_empty_logical_paths_are_rejected ... ok
+test version_is_optional_and_object_id_may_be_empty ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -1039,86 +1158,86 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 71 tests
 test attribute_bounds::a_value_cut_short_has_an_incomplete_digest ... ok
-test attribute_bounds::a_larger_value_is_kept_as_size_and_digest_only ... ok
 test attribute_bounds::a_non_utf8_name_and_value_are_stored_as_base64 ... ok
+test attribute_bounds::a_larger_value_is_kept_as_size_and_digest_only ... ok
 test attribute_bounds::a_hand_built_entry_over_a_bound_is_rejected ... ok
-test attribute_bounds::a_value_up_to_64_kib_is_stored_whole ... ok
 test attribute_bounds::dropping_names_without_marking_truncation_is_rejected ... ok
-test entry_validation::a_managed_import_cites_its_logical_path_and_a_referenced_one_does_not ... ok
+test attribute_bounds::a_value_up_to_64_kib_is_stored_whole ... ok
 test attribute_bounds::the_257th_name_is_refused_and_the_entry_is_marked_truncated ... ok
+test entry_validation::a_managed_import_cites_its_logical_path_and_a_referenced_one_does_not ... ok
 test entry_validation::an_unavailable_fact_serializes_with_its_reason ... ok
 test entry_validation::differing_reported_and_verified_sizes_are_rejected ... ok
 test entry_validation::an_unavailable_reported_size_is_allowed ... ok
-test attribute_bounds::the_read_budget_is_one_mebibyte_across_the_entry ... ok
 test entry_validation::every_time_field_accepts_valid_timestamps ... ok
-test entry_validation::json_round_trips_and_every_field_must_be_present ... ok
 test entry_validation::the_cited_digest_is_64_lowercase_hex_digits ... ok
 test entry_validation::the_cited_size_must_be_the_verified_size ... ok
+test attribute_bounds::the_read_budget_is_one_mebibyte_across_the_entry ... ok
 test entry_validation::the_upload_profile_is_valid_and_lists_what_an_upload_cannot_know ... ok
 test file_record::a_new_record_starts_with_the_original_name_as_its_display_name ... ok
-test file_record::a_re_import_appends_and_leaves_earlier_entries_unchanged ... ok
 test entry_validation::every_time_field_must_be_rfc_3339_utc ... ok
+test entry_validation::json_round_trips_and_every_field_must_be_present ... ok
+test file_record::a_re_import_appends_and_leaves_earlier_entries_unchanged ... ok
+test file_record::a_rename_changes_only_the_display_name ... ok
 test file_record::a_missing_header_field_or_a_broken_entry_is_refused ... ok
 test file_record::a_non_utf8_original_name_round_trips_exactly ... ok
-test file_record::a_rename_changes_only_the_display_name ... ok
 test file_record::a_record_without_an_import_entry_is_invalid ... ok
 test file_record::a_save_that_removes_an_import_entry_is_refused ... ok
-test file_record::a_save_that_changes_an_import_entry_is_refused ... ok
 test file_record::a_save_that_changes_the_original_name_is_refused ... ok
+test file_record::a_save_that_changes_an_import_entry_is_refused ... ok
 test file_record::a_wrong_or_missing_schema_is_refused ... ok
 test file_record::statements_and_the_display_name_may_change ... ok
 test file_record::names_and_types_are_validated ... ok
 test file_record::markdown_round_trips_statements_body_and_imports ... ok
-test file_record::with_statements_keeps_the_header_and_the_imports ... ok
 test names::the_extension_is_what_follows_the_last_dot ... ok
-test names::the_stored_extension_is_one_to_sixteen_ascii_letters_or_digits ... ok
+test file_record::with_statements_keeps_the_header_and_the_imports ... ok
 test file_record::the_markdown_opens_with_the_schema_and_the_names ... ok
 test names::the_record_name_is_the_file_uuid_plus_metadata_md ... ok
+test names::the_stored_extension_is_one_to_sixteen_ascii_letters_or_digits ... ok
 test original_name_class::a_header_name_unavailable_for_another_reason_is_malformed ... ok
 test original_name_class::a_record_scrub_applies_the_other_classes_to_every_entry ... ok
-test original_name_class::a_renamed_display_name_is_withheld_too ... ok
+test original_name_class::a_record_with_only_one_header_name_withheld_is_malformed ... ok
 test original_name_class::a_record_scrub_withholds_the_header_names_and_every_source_name ... ok
 test original_name_class::a_scrubbed_record_cannot_be_renamed ... ok
-test original_name_class::a_record_with_only_one_header_name_withheld_is_malformed ... ok
+test original_name_class::a_renamed_display_name_is_withheld_too ... ok
 test original_name_class::a_scrub_without_the_original_name_keeps_every_name ... ok
 test original_name_class::every_class_includes_the_original_name ... ok
 test original_name_class::an_entry_scrub_withholds_the_source_name ... ok
 test original_name_class::a_source_name_is_known_and_never_empty_or_unavailable_for_another_reason ... ok
 test projection_and_scrub::each_identity_class_reaches_its_own_fields ... ok
-test projection_and_scrub::scrubbing_a_class_withholds_exactly_its_fields ... ok
 test projection_and_scrub::known_attributes_are_withheld_by_their_class_and_keep_name_and_size ... ok
+test projection_and_scrub::scrubbing_a_class_withholds_exactly_its_fields ... ok
 test original_name_class::a_scrubbed_record_reads_back_as_scrubbed ... ok
 test original_name_class::the_original_name_is_withheld_in_the_whole_record_or_nowhere ... ok
 test projection_and_scrub::scrubbing_every_class_leaves_no_identity_value ... ok
 test projection_and_scrub::the_projection_names_the_file_and_the_import_but_no_location_or_account ... ok
 test raw_values::base64_follows_rfc_4648_vectors ... ok
 test raw_values::invalid_base64_or_an_unknown_encoding_is_refused ... ok
-test raw_values::other_bytes_are_base64_marked_with_their_encoding ... ok
 test raw_values::every_byte_value_round_trips ... ok
+test raw_values::other_bytes_are_base64_marked_with_their_encoding ... ok
 test raw_values::utf8_is_a_plain_string ... ok
 test review_fixes::a_managed_entry_cites_a_valid_logical_path ... ok
 test review_fixes::a_raw_envelope_with_a_duplicate_field_is_refused ... ok
+test review_fixes::an_extension_unrelated_to_the_original_name_is_refused ... ok
+test review_fixes::a_line_after_import_that_is_not_an_entry_is_refused_not_dropped ... ok
 test review_fixes::an_upload_keeps_a_utf8_extension_of_a_non_utf8_name ... ok
 test review_fixes::an_upload_lists_the_missing_uti_as_unavailable_with_a_reason ... ok
-test review_fixes::a_line_after_import_that_is_not_an_entry_is_refused_not_dropped ... ok
-test review_fixes::an_extension_unrelated_to_the_original_name_is_refused ... ok
-test review_fixes::the_display_name_is_transformed_once_for_the_projection ... ok
 test review_fixes::stored_whole_values_cannot_exceed_the_bytes_the_entry_says_it_read ... ok
 test review_fixes_three::a_digest_is_only_kept_for_a_value_over_64_kib ... ok
-test review_fixes_two::a_whole_value_must_be_its_declared_size_and_a_digest_must_be_sha256_hex ... ok
-test review_fixes::schema_org_statements_do_not_collide_with_the_record_schema_key ... ok
+test review_fixes::the_display_name_is_transformed_once_for_the_projection ... ok
 test review_fixes_two::a_refused_257th_name_still_marks_the_entry_truncated ... ok
+test review_fixes::schema_org_statements_do_not_collide_with_the_record_schema_key ... ok
+test review_fixes_two::a_whole_value_must_be_its_declared_size_and_a_digest_must_be_sha256_hex ... ok
 test review_fixes::each_acquisition_gets_its_own_attribute_budget ... ok
 
-test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests/unit/isolation.rs (target/debug/deps/unit_isolation-fe89ed4e9fb9abd2)
 
 running 4 tests
 test default_features_exclude_filesquid_ocfl ... ok
-test excludes_hosts_codecs_and_filesquid_core ... ok
 test filesquid_ocfl_is_an_optional_dependency ... ok
 test the_ocfl_feature_enables_the_optional_dependency ... ok
+test excludes_hosts_codecs_and_filesquid_core ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -1127,10 +1246,10 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 9 tests
 test a_key_between_two_neighbours_sorts_bytewise_between_them ... ok
 test a_new_item_has_no_parent_is_shown_is_not_deleted_and_has_no_key ... ok
-test a_purge_time_earlier_than_the_deletion_time_is_refused ... ok
 test a_parent_is_a_uuid_v4_or_empty_and_reads_as_is_part_of ... ok
 test an_order_key_is_1_to_64_bytes_of_digits_and_ascii_letters ... ok
 test neighbours_that_leave_no_key_between_them_are_refused ... ok
+test a_purge_time_earlier_than_the_deletion_time_is_refused ... ok
 test siblings_are_ordered_by_key_then_name_then_identifier ... ok
 test the_deleted_state_is_two_rfc_3339_utc_times_or_none ... ok
 test placing_many_items_at_one_end_never_rewrites_a_neighbour ... ok
@@ -1141,24 +1260,24 @@ test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 19 tests
 test digest_algorithm_is_sha256 ... ok
-test export_is_utf8_without_escaping_unicode ... ok
 test array_of_objects_is_rejected ... ok
 test export_binds_object_id_and_digest ... ok
-test export_then_import_reproduces_statements ... ok
 test export_writes_namespace_term_value_statements ... ok
-test import_merges_into_existing_record ... ok
 test import_accepts_uppercase_digest_hex ... ok
-test import_rejects_accrual_term_on_file ... ok
-test import_rejects_digest_mismatch ... ok
-test import_rejects_other_digest_algorithm ... ok
+test export_then_import_reproduces_statements ... ok
+test export_is_utf8_without_escaping_unicode ... ok
 test import_maps_dc_onto_dcterms ... ok
+test import_merges_into_existing_record ... ok
+test import_rejects_accrual_term_on_file ... ok
+test import_rejects_other_digest_algorithm ... ok
 test import_rejects_other_object_id ... ok
 test import_rejects_unknown_dcterms_term ... ok
-test malformed_json_is_rejected ... ok
 test import_rejects_unregistered_namespace_by_name ... ok
-test rejected_import_leaves_record_unchanged ... ok
+test malformed_json_is_rejected ... ok
 test missing_digest_is_rejected ... ok
+test rejected_import_leaves_record_unchanged ... ok
 test sha256_matches_fips_vector ... ok
+test import_rejects_digest_mismatch ... ok
 
 test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -1174,43 +1293,43 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
      Running tests/unit/namespace.rs (target/debug/deps/unit_namespace-7b9ef4455f2c009e)
 
 running 47 tests
-test csv::a_csv_header_line_resolves_registered_prefixes ... ok
 test csv::a_csv_header_outside_a_term_list_is_rejected ... ok
+test csv::a_csv_header_line_resolves_registered_prefixes ... ok
 test csv::a_csv_header_with_an_unregistered_prefix_is_rejected_by_name ... ok
-test json::extension_statements_round_trip_through_json ... ok
 test csv::extension_statements_round_trip_through_csv ... ok
 test markdown::a_blank_line_inside_a_map_keeps_the_map_open ... ok
 test json::json_import_rejects_a_term_outside_the_list ... ok
+test json::extension_statements_round_trip_through_json ... ok
 test json::json_import_applies_the_registry ... ok
-test markdown::a_map_of_an_unregistered_prefix_is_kept_on_read ... ok
 test markdown::each_extension_prefix_is_its_own_yaml_map ... ok
-test markdown::only_indented_lines_belong_to_a_map ... ok
+test markdown::a_map_of_an_unregistered_prefix_is_kept_on_read ... ok
 test markdown::extension_statements_round_trip_unchanged ... ok
+test markdown::only_indented_lines_belong_to_a_map ... ok
 test persistence::a_registry_save_may_only_add ... ok
 test persistence::a_stored_registration_that_breaks_a_rule_is_refused_on_read ... ok
 test persistence::a_malformed_registry_record_is_refused ... ok
-test persistence::the_registry_round_trips_through_its_markdown_record ... ok
 test registration::a_built_in_iri_cannot_be_registered_under_another_prefix ... ok
 test registration::a_custom_namespace_cannot_become_an_extension ... ok
+test persistence::the_registry_round_trips_through_its_markdown_record ... ok
 test registration::a_distribution_registers_an_extension_with_a_term_list ... ok
 test registration::a_module_registers_an_extension_without_a_term_list ... ok
 test registration::an_identical_re_registration_changes_nothing ... ok
 test registration::a_term_list_cannot_be_dropped_and_an_open_namespace_cannot_gain_one ... ok
 test registration::an_iri_belongs_to_one_prefix ... ok
 test registration::duplicate_terms_in_a_list_are_refused ... ok
-test registration::re_registering_a_prefix_with_another_iri_is_rejected ... ok
 test registration::an_owner_declares_a_custom_namespace_of_free_keys ... ok
-test registration::the_built_in_namespaces_cannot_be_redefined ... ok
+test registration::re_registering_a_prefix_with_another_iri_is_rejected ... ok
 test registration::the_record_format_keys_cannot_be_prefixes ... ok
-test registration::prefixes_terms_and_iris_must_be_well_formed ... ok
+test registration::the_built_in_namespaces_cannot_be_redefined ... ok
 test statements::a_curie_resolves_a_registered_prefix_and_names_an_unregistered_one ... ok
-test statements::a_custom_key_must_be_a_valid_term_name ... ok
 test registration::the_same_iri_may_add_terms_but_never_remove_them ... ok
-test statements::an_extension_statement_is_never_a_dcterms_statement ... ok
+test statements::a_custom_key_must_be_a_valid_term_name ... ok
+test registration::prefixes_terms_and_iris_must_be_well_formed ... ok
 test statements::a_term_list_rejects_unknown_terms ... ok
+test statements::an_extension_statement_is_never_a_dcterms_statement ... ok
+test statements::an_unregistered_prefix_is_rejected_by_name ... ok
 test statements::the_registry_keeps_the_dcterms_register_and_the_dc_mapping ... ok
 test statements::without_a_registry_an_extension_statement_is_unregistered ... ok
-test statements::an_unregistered_prefix_is_rejected_by_name ... ok
 test xmp::xmp_export_rejects_a_term_that_is_not_an_element_name ... ok
 test xmp::xmp_export_rejects_an_unregistered_prefix_by_name ... ok
 test xmp::extension_statements_round_trip_through_xmp ... ok
@@ -1228,11 +1347,11 @@ test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 6 tests
 test an_existing_object_without_a_registry_record_reads_as_empty ... ok
-test an_object_without_a_registry_reads_as_empty ... ok
 test a_save_that_drops_a_registration_is_refused_and_publishes_nothing ... ok
+test an_object_without_a_registry_reads_as_empty ... ok
 test a_registration_is_committed_in_one_version_and_read_back ... ok
-test a_new_registration_is_a_new_version ... ok
 test an_unchanged_registry_publishes_nothing ... ok
+test a_new_registration_is_a_new_version ... ok
 
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -1240,14 +1359,14 @@ test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 10 tests
 test close_and_unmatched_terms_do_not_alias ... ok
+test creator_is_accepted ... ok
 test one_to_one_map_has_22_rows_of_registered_terms ... ok
 test dc_title_maps_to_dcterms_title ... ok
-test creator_is_accepted ... ok
-test one_to_one_map_is_injective_both_ways ... ok
 test one_to_one_map_matches_expected_table ... ok
-test renamed_equivalents_map ... ok
+test one_to_one_map_is_injective_both_ways ... ok
 test title_maps_to_schema_name_both_ways ... ok
 test unknown_dc_name_does_not_map ... ok
+test renamed_equivalents_map ... ok
 test unknown_term_is_rejected ... ok
 
 test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -1255,10 +1374,10 @@ test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
      Running tests/unit/sidecar.rs (target/debug/deps/unit_sidecar-30b3633ae5cccd94)
 
 running 8 tests
-test a_file_without_a_sidecar_loads_an_empty_record ... ok
-test a_git_working_tree_is_refused ... ok
-test a_sidecar_that_is_not_utf8_is_an_error_not_a_lossy_record ... ok
 test a_missing_parent_directory_is_a_backend_error ... ok
+test a_file_without_a_sidecar_loads_an_empty_record ... ok
+test a_sidecar_that_is_not_utf8_is_an_error_not_a_lossy_record ... ok
+test a_git_working_tree_is_refused ... ok
 test save_replaces_the_earlier_record ... ok
 test save_then_load_round_trips_beside_the_file ... ok
 test a_symlinked_directory_cannot_leave_the_root ... ok
@@ -1271,35 +1390,35 @@ test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 29 tests
 test a_missing_object_or_metadata_md_is_an_empty_record ... ok
 test a_committed_record_that_is_not_utf8_is_an_error ... ok
-test a_csv_line_break_survives_commit_and_load ... ok
 test a_head_without_its_version_inventory_stays_refused ... ok
+test a_csv_line_break_survives_commit_and_load ... ok
 test an_object_root_that_could_escape_is_an_invalid_path ... ok
-test an_unchanged_record_publishes_nothing ... ok
-test a_pinned_version_that_is_not_the_head_is_a_conflict ... ok
-test an_edit_never_modifies_an_earlier_version ... ok
 test a_stale_change_set_of_this_writer_is_discarded_before_staging ... ok
-test commit_options::a_failing_bound_file_function_publishes_nothing ... ok
+test an_unchanged_record_publishes_nothing ... ok
+test an_edit_never_modifies_an_earlier_version ... ok
+test a_pinned_version_that_is_not_the_head_is_a_conflict ... ok
 test commit_options::a_no_op_save_commits_nothing_and_binds_no_files ... ok
 test commit_options::user_message_and_bound_files_are_committed_in_the_same_version ... ok
+test commit_options::a_failing_bound_file_function_publishes_nothing ... ok
 test commit_options::without_options_the_store_keeps_its_stand_alone_defaults ... ok
+test local_object::a_git_working_tree_is_refused ... ok
+test local_object::a_new_object_directory_needs_an_identifier ... ok
 test file_sha256_hashes_the_logical_file_through_filesquid_ocfl ... ok
 test each_edit_commits_exactly_one_new_version ... ok
-test local_object::a_new_object_directory_needs_an_identifier ... ok
-test local_object::a_git_working_tree_is_refused ... ok
 test local_object::another_identifier_is_refused ... ok
 test commit_options::a_rebased_edit_regenerates_its_bound_file_for_the_new_version ... ok
-test local_object::each_save_is_a_new_version_of_a_valid_object ... ok
 test metadata_md_is_a_logical_file_inside_a_version ... ok
+test local_object::each_save_is_a_new_version_of_a_valid_object ... ok
 test reading_a_root_that_holds_another_object_is_refused ... ok
 test per_edit_versions_on_a_filesystem_backend ... ok
-test local_object::the_digest_of_a_missing_logical_file_is_an_error ... ok
 test staging_is_cleared_after_each_edit ... ok
+test local_object::the_digest_of_a_missing_logical_file_is_an_error ... ok
 test the_first_edit_of_a_new_object_creates_v1 ... ok
 test local_object::an_edit_from_a_head_another_writer_moved_is_a_conflict ... ok
 test two_local_objects_in_one_process_stage_apart ... ok
 test records_larger_than_one_put_round_trip ... ok
 
-test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.60s
+test result: ok. 29 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
 
    Doc-tests filesquid_metadata
 
@@ -1314,13 +1433,13 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ```text
    Compiling filesquid-metadata v0.1.0 (<repo>/apps/filesquid/crates/metadata)
-    Finished `test` profile [unoptimized] target(s) in 2.51s
+    Finished `test` profile [unoptimized] target(s) in 1.98s
      Running unittests src/lib.rs (target/debug/deps/filesquid_metadata-789ba0773cfdf0fb)
 
 running 3 tests
 test tests::accrual_is_rejected_on_file ... ok
-test tests::name_is_unknown ... ok
 test tests::title_is_allowed ... ok
+test tests::name_is_unknown ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -1328,46 +1447,46 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 25 tests
 test a_field_of_another_type_is_refused_even_when_null_or_empty ... ok
-test a_file_record_is_written_as_filesquid_original_v2_with_its_item_state ... ok
 test a_file_record_whose_parent_and_is_part_of_disagree_is_refused ... ok
+test a_file_record_is_written_as_filesquid_original_v2_with_its_item_state ... ok
 test a_file_record_with_an_unknown_or_repeated_top_level_line_is_refused ... ok
 test a_later_type_name_is_accepted_and_a_malformed_one_refused ... ok
 test a_filesquid_original_v1_record_is_reported_as_an_earlier_layout ... ok
 test a_file_record_with_half_a_deleted_state_is_refused ... ok
 test a_file_record_without_a_parent_writes_an_empty_parent_and_no_is_part_of ... ok
 test a_library_text_without_its_retention_line_is_refused ... ok
-test a_library_keeps_its_creation_record_and_a_retention_of_1_to_3650_days ... ok
 test a_record_whose_purge_time_precedes_its_deletion_time_is_refused_on_read ... ok
 test a_virtual_collection_keeps_its_members_in_order_without_duplicates ... ok
+test a_library_keeps_its_creation_record_and_a_retention_of_1_to_3650_days ... ok
 test a_virtual_collection_text_without_its_member_list_is_refused ... ok
 test an_aggregate_carries_the_same_item_state_as_a_file ... ok
 test an_aggregate_record_with_an_unknown_or_repeated_top_level_line_is_refused ... ok
 test a_text_that_gives_is_part_of_twice_is_refused_whichever_comes_last ... ok
 test an_unchanged_aggregate_record_round_trips_byte_for_byte_with_statements_and_a_body ... ok
 test an_uppercase_uuid_is_refused_for_an_aggregate_a_parent_and_a_member ... ok
+test each_built_in_type_makes_a_record_with_its_required_title ... ok
 test every_is_part_of_statement_must_name_the_parent ... ok
 test the_setters_refuse_a_field_of_another_type_even_to_clear_it ... ok
 test the_original_name_class_withholds_an_aggregates_title ... ok
-test each_built_in_type_makes_a_record_with_its_required_title ... ok
 test the_title_is_required_1_to_1024_bytes_and_not_blank ... ok
 test the_two_spellings_of_the_schema_org_map_are_one_map ... ok
 test member_100_001_of_a_virtual_collection_is_refused ... ok
 
-test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.51s
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.50s
 
      Running tests/unit/csv.rs (target/debug/deps/unit_csv-d24cb5585cf0cf93)
 
 running 10 tests
-test line_skips_id_column ... ok
 test dcterms_title_header ... ok
 test physically_blank_lines_are_skipped ... ok
+test line_skips_id_column ... ok
 test quoted_cell_maps_to_its_own_column ... ok
 test quoted_whitespace_value_is_kept ... ok
 test round_trip_keeps_commas ... ok
-test round_trip_keeps_newlines ... ok
 test round_trip_keeps_quotes ... ok
-test unterminated_quote_is_rejected ... ok
 test unknown_dcterms_header_rejected ... ok
+test unterminated_quote_is_rejected ... ok
+test round_trip_keeps_newlines ... ok
 
 test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
@@ -1378,13 +1497,13 @@ test a_name_that_only_starts_like_xmpmeta_is_not_a_packet ... ok
 test a_reader_can_be_extracted_twice ... ok
 test an_embedded_xmp_packet_maps_onto_dcterms ... ok
 test an_unterminated_cdata_section_is_kept_as_written ... ok
-test an_unterminated_xmp_packet_is_not_an_error ... ok
 test bytes_without_an_xmp_packet_report_none ... ok
+test an_unterminated_xmp_packet_is_not_an_error ... ok
 test bytes_without_tags_extract_nothing_and_are_not_an_error ... ok
 test exif_from_bytes_sets_native_and_dcterms_statements ... ok
-test whitespace_before_attributes_does_not_end_the_scan ... ok
 test truncated_tag_blocks_are_not_an_error ... ok
 test id3_from_a_reader_maps_title_and_artist ... ok
+test whitespace_before_attributes_does_not_end_the_scan ... ok
 test xmp_values_decode_every_entity_reference_and_cdata ... ok
 test an_unclosed_element_ends_the_scan_without_an_error ... ok
 
@@ -1403,85 +1522,85 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 running 71 tests
 test attribute_bounds::a_value_cut_short_has_an_incomplete_digest ... ok
-test attribute_bounds::a_value_up_to_64_kib_is_stored_whole ... ok
 test attribute_bounds::a_non_utf8_name_and_value_are_stored_as_base64 ... ok
+test attribute_bounds::a_hand_built_entry_over_a_bound_is_rejected ... ok
+test attribute_bounds::a_larger_value_is_kept_as_size_and_digest_only ... ok
+test attribute_bounds::a_value_up_to_64_kib_is_stored_whole ... ok
 test attribute_bounds::dropping_names_without_marking_truncation_is_rejected ... ok
 test attribute_bounds::the_257th_name_is_refused_and_the_entry_is_marked_truncated ... ok
-test attribute_bounds::a_larger_value_is_kept_as_size_and_digest_only ... ok
-test attribute_bounds::a_hand_built_entry_over_a_bound_is_rejected ... ok
-test attribute_bounds::the_read_budget_is_one_mebibyte_across_the_entry ... ok
+test entry_validation::a_managed_import_cites_its_logical_path_and_a_referenced_one_does_not ... ok
+test entry_validation::an_unavailable_reported_size_is_allowed ... ok
 test entry_validation::differing_reported_and_verified_sizes_are_rejected ... ok
 test entry_validation::an_unavailable_fact_serializes_with_its_reason ... ok
-test entry_validation::an_unavailable_reported_size_is_allowed ... ok
-test entry_validation::a_managed_import_cites_its_logical_path_and_a_referenced_one_does_not ... ok
 test entry_validation::every_time_field_accepts_valid_timestamps ... ok
-test entry_validation::the_cited_size_must_be_the_verified_size ... ok
 test entry_validation::the_cited_digest_is_64_lowercase_hex_digits ... ok
+test entry_validation::the_cited_size_must_be_the_verified_size ... ok
 test entry_validation::the_upload_profile_is_valid_and_lists_what_an_upload_cannot_know ... ok
-test file_record::a_new_record_starts_with_the_original_name_as_its_display_name ... ok
 test entry_validation::json_round_trips_and_every_field_must_be_present ... ok
-test file_record::a_missing_header_field_or_a_broken_entry_is_refused ... ok
 test entry_validation::every_time_field_must_be_rfc_3339_utc ... ok
+test attribute_bounds::the_read_budget_is_one_mebibyte_across_the_entry ... ok
+test file_record::a_new_record_starts_with_the_original_name_as_its_display_name ... ok
 test file_record::a_re_import_appends_and_leaves_earlier_entries_unchanged ... ok
-test file_record::a_non_utf8_original_name_round_trips_exactly ... ok
-test file_record::a_rename_changes_only_the_display_name ... ok
 test file_record::a_record_without_an_import_entry_is_invalid ... ok
+test file_record::a_non_utf8_original_name_round_trips_exactly ... ok
+test file_record::a_missing_header_field_or_a_broken_entry_is_refused ... ok
+test file_record::a_rename_changes_only_the_display_name ... ok
 test file_record::a_save_that_removes_an_import_entry_is_refused ... ok
 test file_record::a_wrong_or_missing_schema_is_refused ... ok
 test file_record::a_save_that_changes_an_import_entry_is_refused ... ok
 test file_record::a_save_that_changes_the_original_name_is_refused ... ok
-test file_record::statements_and_the_display_name_may_change ... ok
 test file_record::names_and_types_are_validated ... ok
+test file_record::statements_and_the_display_name_may_change ... ok
 test names::the_extension_is_what_follows_the_last_dot ... ok
-test file_record::markdown_round_trips_statements_body_and_imports ... ok
 test file_record::with_statements_keeps_the_header_and_the_imports ... ok
 test file_record::the_markdown_opens_with_the_schema_and_the_names ... ok
+test file_record::markdown_round_trips_statements_body_and_imports ... ok
 test names::the_record_name_is_the_file_uuid_plus_metadata_md ... ok
 test names::the_stored_extension_is_one_to_sixteen_ascii_letters_or_digits ... ok
 test original_name_class::a_header_name_unavailable_for_another_reason_is_malformed ... ok
 test original_name_class::a_record_with_only_one_header_name_withheld_is_malformed ... ok
-test original_name_class::a_record_scrub_applies_the_other_classes_to_every_entry ... ok
 test original_name_class::a_renamed_display_name_is_withheld_too ... ok
 test original_name_class::a_record_scrub_withholds_the_header_names_and_every_source_name ... ok
+test original_name_class::a_record_scrub_applies_the_other_classes_to_every_entry ... ok
 test original_name_class::a_scrubbed_record_cannot_be_renamed ... ok
-test original_name_class::an_entry_scrub_withholds_the_source_name ... ok
 test original_name_class::a_scrub_without_the_original_name_keeps_every_name ... ok
 test original_name_class::every_class_includes_the_original_name ... ok
-test original_name_class::a_source_name_is_known_and_never_empty_or_unavailable_for_another_reason ... ok
+test original_name_class::an_entry_scrub_withholds_the_source_name ... ok
+test original_name_class::a_scrubbed_record_reads_back_as_scrubbed ... ok
 test projection_and_scrub::each_identity_class_reaches_its_own_fields ... ok
 test projection_and_scrub::known_attributes_are_withheld_by_their_class_and_keep_name_and_size ... ok
-test original_name_class::a_scrubbed_record_reads_back_as_scrubbed ... ok
+test original_name_class::a_source_name_is_known_and_never_empty_or_unavailable_for_another_reason ... ok
 test projection_and_scrub::scrubbing_a_class_withholds_exactly_its_fields ... ok
 test original_name_class::the_original_name_is_withheld_in_the_whole_record_or_nowhere ... ok
+test raw_values::base64_follows_rfc_4648_vectors ... ok
 test projection_and_scrub::scrubbing_every_class_leaves_no_identity_value ... ok
 test projection_and_scrub::the_projection_names_the_file_and_the_import_but_no_location_or_account ... ok
-test raw_values::base64_follows_rfc_4648_vectors ... ok
 test raw_values::invalid_base64_or_an_unknown_encoding_is_refused ... ok
-test raw_values::other_bytes_are_base64_marked_with_their_encoding ... ok
 test raw_values::every_byte_value_round_trips ... ok
+test raw_values::other_bytes_are_base64_marked_with_their_encoding ... ok
 test raw_values::utf8_is_a_plain_string ... ok
 test review_fixes::a_managed_entry_cites_a_valid_logical_path ... ok
 test review_fixes::a_raw_envelope_with_a_duplicate_field_is_refused ... ok
-test review_fixes::an_extension_unrelated_to_the_original_name_is_refused ... ok
-test review_fixes::a_line_after_import_that_is_not_an_entry_is_refused_not_dropped ... ok
 test review_fixes::an_upload_keeps_a_utf8_extension_of_a_non_utf8_name ... ok
 test review_fixes::an_upload_lists_the_missing_uti_as_unavailable_with_a_reason ... ok
+test review_fixes::an_extension_unrelated_to_the_original_name_is_refused ... ok
+test review_fixes::a_line_after_import_that_is_not_an_entry_is_refused_not_dropped ... ok
 test review_fixes::stored_whole_values_cannot_exceed_the_bytes_the_entry_says_it_read ... ok
 test review_fixes::the_display_name_is_transformed_once_for_the_projection ... ok
 test review_fixes_three::a_digest_is_only_kept_for_a_value_over_64_kib ... ok
 test review_fixes_two::a_refused_257th_name_still_marks_the_entry_truncated ... ok
-test review_fixes_two::a_whole_value_must_be_its_declared_size_and_a_digest_must_be_sha256_hex ... ok
 test review_fixes::schema_org_statements_do_not_collide_with_the_record_schema_key ... ok
+test review_fixes_two::a_whole_value_must_be_its_declared_size_and_a_digest_must_be_sha256_hex ... ok
 test review_fixes::each_acquisition_gets_its_own_attribute_budget ... ok
 
-test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 71 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests/unit/isolation.rs (target/debug/deps/unit_isolation-c4581b79a6d08eb3)
 
 running 4 tests
-test the_ocfl_feature_enables_the_optional_dependency ... ok
-test excludes_hosts_codecs_and_filesquid_core ... ok
 test default_features_exclude_filesquid_ocfl ... ok
+test excludes_hosts_codecs_and_filesquid_core ... ok
+test the_ocfl_feature_enables_the_optional_dependency ... ok
 test filesquid_ocfl_is_an_optional_dependency ... ok
 
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
@@ -1491,9 +1610,9 @@ test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 9 tests
 test a_key_between_two_neighbours_sorts_bytewise_between_them ... ok
 test a_new_item_has_no_parent_is_shown_is_not_deleted_and_has_no_key ... ok
+test a_parent_is_a_uuid_v4_or_empty_and_reads_as_is_part_of ... ok
 test a_purge_time_earlier_than_the_deletion_time_is_refused ... ok
 test an_order_key_is_1_to_64_bytes_of_digits_and_ascii_letters ... ok
-test a_parent_is_a_uuid_v4_or_empty_and_reads_as_is_part_of ... ok
 test neighbours_that_leave_no_key_between_them_are_refused ... ok
 test siblings_are_ordered_by_key_then_name_then_identifier ... ok
 test the_deleted_state_is_two_rfc_3339_utc_times_or_none ... ok
@@ -1506,83 +1625,83 @@ test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 running 19 tests
 test digest_algorithm_is_sha256 ... ok
 test array_of_objects_is_rejected ... ok
-test export_is_utf8_without_escaping_unicode ... ok
 test export_binds_object_id_and_digest ... ok
+test import_accepts_uppercase_digest_hex ... ok
+test export_is_utf8_without_escaping_unicode ... ok
 test export_writes_namespace_term_value_statements ... ok
 test export_then_import_reproduces_statements ... ok
-test import_accepts_uppercase_digest_hex ... ok
 test import_merges_into_existing_record ... ok
-test import_rejects_accrual_term_on_file ... ok
 test import_maps_dc_onto_dcterms ... ok
-test import_rejects_digest_mismatch ... ok
+test import_rejects_accrual_term_on_file ... ok
 test import_rejects_other_digest_algorithm ... ok
 test import_rejects_other_object_id ... ok
-test import_rejects_unknown_dcterms_term ... ok
+test import_rejects_digest_mismatch ... ok
 test import_rejects_unregistered_namespace_by_name ... ok
 test malformed_json_is_rejected ... ok
 test missing_digest_is_rejected ... ok
-test rejected_import_leaves_record_unchanged ... ok
+test import_rejects_unknown_dcterms_term ... ok
 test sha256_matches_fips_vector ... ok
+test rejected_import_leaves_record_unchanged ... ok
 
 test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests/unit/markdown.rs (target/debug/deps/unit_markdown-2b10dc576be40c44)
 
 running 3 tests
-test line_breaks_survive_metadata_md ... ok
 test quotes_and_backslashes_survive_metadata_md ... ok
 test yaml_front_matter_round_trip ... ok
+test line_breaks_survive_metadata_md ... ok
 
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests/unit/namespace.rs (target/debug/deps/unit_namespace-e25ef392e270b26d)
 
 running 47 tests
-test csv::a_csv_header_line_resolves_registered_prefixes ... ok
 test csv::a_csv_header_outside_a_term_list_is_rejected ... ok
+test csv::a_csv_header_line_resolves_registered_prefixes ... ok
 test csv::a_csv_header_with_an_unregistered_prefix_is_rejected_by_name ... ok
 test csv::extension_statements_round_trip_through_csv ... ok
-test markdown::a_blank_line_inside_a_map_keeps_the_map_open ... ok
-test markdown::a_map_of_an_unregistered_prefix_is_kept_on_read ... ok
 test json::json_import_rejects_a_term_outside_the_list ... ok
 test json::extension_statements_round_trip_through_json ... ok
 test json::json_import_applies_the_registry ... ok
+test markdown::a_map_of_an_unregistered_prefix_is_kept_on_read ... ok
+test markdown::a_blank_line_inside_a_map_keeps_the_map_open ... ok
 test markdown::each_extension_prefix_is_its_own_yaml_map ... ok
-test markdown::extension_statements_round_trip_unchanged ... ok
 test markdown::only_indented_lines_belong_to_a_map ... ok
 test persistence::a_registry_save_may_only_add ... ok
 test persistence::a_stored_registration_that_breaks_a_rule_is_refused_on_read ... ok
 test persistence::a_malformed_registry_record_is_refused ... ok
+test markdown::extension_statements_round_trip_unchanged ... ok
 test registration::a_built_in_iri_cannot_be_registered_under_another_prefix ... ok
+test persistence::the_registry_round_trips_through_its_markdown_record ... ok
 test registration::a_custom_namespace_cannot_become_an_extension ... ok
 test registration::a_distribution_registers_an_extension_with_a_term_list ... ok
 test registration::a_module_registers_an_extension_without_a_term_list ... ok
-test registration::an_identical_re_registration_changes_nothing ... ok
 test registration::a_term_list_cannot_be_dropped_and_an_open_namespace_cannot_gain_one ... ok
 test registration::an_iri_belongs_to_one_prefix ... ok
-test persistence::the_registry_round_trips_through_its_markdown_record ... ok
 test registration::an_owner_declares_a_custom_namespace_of_free_keys ... ok
 test registration::duplicate_terms_in_a_list_are_refused ... ok
 test registration::re_registering_a_prefix_with_another_iri_is_rejected ... ok
+test registration::an_identical_re_registration_changes_nothing ... ok
 test registration::the_built_in_namespaces_cannot_be_redefined ... ok
 test registration::prefixes_terms_and_iris_must_be_well_formed ... ok
 test registration::the_record_format_keys_cannot_be_prefixes ... ok
 test registration::the_same_iri_may_add_terms_but_never_remove_them ... ok
 test statements::a_curie_resolves_a_registered_prefix_and_names_an_unregistered_one ... ok
 test statements::a_custom_key_must_be_a_valid_term_name ... ok
-test statements::a_term_list_rejects_unknown_terms ... ok
 test statements::an_extension_statement_is_never_a_dcterms_statement ... ok
 test statements::an_unregistered_prefix_is_rejected_by_name ... ok
+test statements::a_term_list_rejects_unknown_terms ... ok
 test statements::the_registry_keeps_the_dcterms_register_and_the_dc_mapping ... ok
 test statements::without_a_registry_an_extension_statement_is_unregistered ... ok
 test xmp::xmp_export_rejects_a_term_that_is_not_an_element_name ... ok
 test xmp::xmp_export_rejects_an_unregistered_prefix_by_name ... ok
 test xmp::extension_statements_round_trip_through_xmp ... ok
-test xmp::xmp_import_reads_declarations_only_from_start_tags ... ok
 test xmp::xmp_import_reads_a_namespace_by_its_iri_under_any_packet_prefix ... ok
+test xmp::xmp_import_reads_every_packet_prefix_of_a_registered_iri_in_one_pass ... ok
+test xmp::xmp_import_reads_declarations_only_from_start_tags ... ok
 test xmp::xmp_import_reads_registered_properties_nested_in_another ... ok
 test xmp::xmp_import_skips_a_packet_prefix_bound_to_two_iris ... ok
-test xmp::xmp_import_reads_every_packet_prefix_of_a_registered_iri_in_one_pass ... ok
 test xmp::xmp_import_tokenizes_quoted_attributes_and_processing_instructions ... ok
 test registration::registrations_and_term_lists_are_bounded ... ok
 
@@ -1592,29 +1711,29 @@ test result: ok. 47 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 running 10 tests
 test close_and_unmatched_terms_do_not_alias ... ok
-test creator_is_accepted ... ok
-test one_to_one_map_is_injective_both_ways ... ok
-test one_to_one_map_has_22_rows_of_registered_terms ... ok
 test dc_title_maps_to_dcterms_title ... ok
+test creator_is_accepted ... ok
+test one_to_one_map_has_22_rows_of_registered_terms ... ok
 test one_to_one_map_matches_expected_table ... ok
-test unknown_dc_name_does_not_map ... ok
 test renamed_equivalents_map ... ok
-test unknown_term_is_rejected ... ok
+test one_to_one_map_is_injective_both_ways ... ok
 test title_maps_to_schema_name_both_ways ... ok
+test unknown_dc_name_does_not_map ... ok
+test unknown_term_is_rejected ... ok
 
 test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
      Running tests/unit/sidecar.rs (target/debug/deps/unit_sidecar-0261bf70275e1c43)
 
 running 8 tests
-test a_file_without_a_sidecar_loads_an_empty_record ... ok
 test a_missing_parent_directory_is_a_backend_error ... ok
-test a_sidecar_that_is_not_utf8_is_an_error_not_a_lossy_record ... ok
+test a_file_without_a_sidecar_loads_an_empty_record ... ok
 test a_git_working_tree_is_refused ... ok
+test a_sidecar_that_is_not_utf8_is_an_error_not_a_lossy_record ... ok
 test save_replaces_the_earlier_record ... ok
-test save_then_load_round_trips_beside_the_file ... ok
 test a_symlinked_staging_file_cannot_redirect_the_write ... ok
 test a_symlinked_directory_cannot_leave_the_root ... ok
+test save_then_load_round_trips_beside_the_file ... ok
 
 test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 

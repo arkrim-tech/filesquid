@@ -497,7 +497,9 @@ impl AggregateRecord {
     /// # Errors
     ///
     /// [`AggregateError::UnsupportedSchema`] for text that is not a
-    /// `filesquid.aggregate.v1` record, [`AggregateError::MissingField`],
+    /// `filesquid.aggregate.v1` record (a text that opens a front matter,
+    /// names that schema and never closes it is
+    /// [`AggregateError::Malformed`]), [`AggregateError::MissingField`],
     /// [`AggregateError::Malformed`] (also for a top-level line the format
     /// does not have, or has twice), [`AggregateError::Item`] (also when
     /// `parent_id` and `dcterms:isPartOf` disagree), any validation
@@ -507,7 +509,7 @@ impl AggregateRecord {
     /// `library` without `retention_days` or a `virtual-collection` without
     /// `members:`.
     pub fn from_markdown(text: &str) -> Result<Self, AggregateError> {
-        let front = front_matter(text).ok_or(AggregateError::UnsupportedSchema)?;
+        let front = front_matter(text).ok_or_else(|| unreadable(text))?;
         let header = Header::read(front)?;
         let statements = take_parent_statement(&header.item, markdown::from_markdown(text))?;
         let record = Self {
@@ -581,6 +583,19 @@ fn front_matter(text: &str) -> Option<&str> {
     let rest = text.trim_start().strip_prefix("---")?;
     let rest = rest.strip_prefix('\n')?;
     rest.split_once("\n---").map(|(front, _)| front)
+}
+
+/// Why a text without a closed front matter is not read: malformed when it
+/// opens one and names the aggregate schema, so that it is not taken for
+/// some other kind of record and read as empty; otherwise not an aggregate
+/// record at all.
+fn unreadable(text: &str) -> AggregateError {
+    let schema_line = format!("schema: {SCHEMA}");
+    let opens = text.trim_start().starts_with("---\n");
+    if opens && text.lines().any(|line| line.trim_end() == schema_line) {
+        return AggregateError::Malformed("the front matter of an aggregate record is not closed");
+    }
+    AggregateError::UnsupportedSchema
 }
 
 /// The parsed header lines.
