@@ -2,18 +2,22 @@
 """Name, compare, restore and compute the derived parts of the plan and checklist.
 
 Purpose:
-    Some lines of `resources/implementation-plan-checklist.md` and
-    `resources/implementation-plan.md` are computed from the task rows:
+    `resources/implementation-plan-checklist.md` and some lines of
+    `resources/implementation-plan.md` are computed from the task rows of the
+    plans:
 
-    - the MVP progress block between the `mvp-progress` markers of the checklist;
-    - the `(N of M done)` count in the paragraph under the checklist's `## MVP`;
+    - the whole checklist (since the owner's decision of 2026-12-12): its
+      ticks are copied from the plans (`checklist_ticks.py`), and its lines
+      are added or moved on a regeneration branch only;
+    - inside it, the MVP progress block between the `mvp-progress` markers;
+    - inside it, the `(N of M done)` count in the paragraph under `## MVP`;
     - the hours column of the plan's `| Phase | Hours |` table;
     - the plan's `- **Total Estimated Time:**` bullet, which is written by hand
       from the same numbers.
 
     When every pull request rewrites them, every pull request conflicts with
-    the next one that merges. So a task branch changes only its own rows, and
-    the derived parts are redrawn on a regeneration branch
+    the next one that merges. So a task branch changes only its own rows in
+    the plans, and the derived parts are redrawn on a regeneration branch
     (`check_derived_parts.py`). This module holds the pure functions for that:
     it reads and writes no file and calls no program.
 
@@ -35,6 +39,7 @@ TASK_ROW = re.compile(r"^- \[[ x]\] \*\*Task ")
 STATUS_SUPERSEDED = "  - **Status:** **Superseded**"
 ESTIMATE = re.compile(r"^  - \*\*Estimated Time:\*\* (\d+) hours")
 
+CHECKLIST_NAME = "the checklist resources/implementation-plan-checklist.md (the whole file: a task branch ticks the plans only)"
 BLOCK_NAME = "the MVP progress block of the checklist (between the mvp-progress markers)"
 COUNT_NAME = "the '(N of M done)' count under '## MVP' in the checklist"
 TABLE_NAME = "the '| Phase | Hours |' table of the implementation plan"
@@ -80,14 +85,20 @@ def total_bullet(plan: str) -> str:
 def changed_checklist_parts(base: str, work: str) -> list:
     """Return the names of the checklist's derived parts that differ between two versions.
 
+    The whole checklist is derived, so any difference is reported under
+    `CHECKLIST_NAME`. The progress block and the MVP count are still named
+    after it when they differ, so the message says what was redrawn.
+
     Args:
         base: The checklist the branch started from.
         work: The checklist in the working tree.
 
     Returns:
-        A list of part names, empty when only rows and hand-written text differ.
+        A list of part names, empty only when the two versions are identical.
     """
-    changed = []
+    if base == work:
+        return []
+    changed = [CHECKLIST_NAME]
     if progress_block(base) != progress_block(work):
         changed.append(BLOCK_NAME)
     if mvp_count(base) != mvp_count(work):
@@ -114,23 +125,22 @@ def changed_plan_parts(base: str, work: str) -> list:
 
 
 def restore_checklist(work: str, base: str) -> str:
-    """Return `work` with the base's progress block and MVP count put back.
+    """Return the checklist as the branch must carry it: the base's, whole.
+
+    Until 2026-12-12 this kept the branch's rows and ticks and put back only
+    the progress block and the MVP count. The whole file is derived now, so
+    nothing of the working copy is kept; the ticks live in the plans.
 
     Args:
-        work: The checklist in the working tree; its rows and ticks are kept.
+        work: The checklist in the working tree. Not used; kept so the two
+            restore functions take the same arguments.
         base: The checklist the branch started from.
 
     Returns:
-        The restored checklist. A part that either version lacks is left as it is.
+        The base checklist.
     """
-    old_block, new_block = progress_block(work), progress_block(base)
-    if old_block and new_block:
-        work = work.replace(old_block, new_block, 1)
-    count = mvp_count(base)
-    if count and mvp_count(work):
-        head, rest = work.split(MVP_HEADING, 1)
-        work = head + MVP_HEADING + DONE_COUNT.sub(count, rest, count=1)
-    return work
+    del work
+    return base
 
 
 def restore_plan(work: str, base: str) -> str:
