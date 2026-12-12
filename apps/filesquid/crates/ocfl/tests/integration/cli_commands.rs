@@ -591,3 +591,51 @@ fn object_dirs_names_the_object_directory_a_command_edits() {
     assert_eq!(object_dirs(&args(&["status"])), [PathBuf::from(".")]);
     assert!(object_dirs(&args(&["validate", "--root", "store"])).is_empty());
 }
+
+#[test]
+fn stage_refuses_an_empty_directory_and_any_overlap_with_the_object() {
+    let scratch = Scratch::new("stage-refuse");
+    let object = two_versions(&scratch);
+    let empty = scratch.path("empty");
+    fs::create_dir_all(&empty).expect("empty dir");
+    let (result, _) = fsq(&["stage", &empty, "--object", &object]);
+    assert!(result.expect_err("empty dir").contains("holds no files"));
+    let (result, _) = fsq(&["stage", &object, "--object", &object]);
+    assert!(result.expect_err("object root").contains("overlaps"));
+    let parent = scratch.0.to_string_lossy().into_owned();
+    let (result, _) = fsq(&["stage", &parent, "--object", &object]);
+    assert!(result.expect_err("parent dir").contains("overlaps"));
+    let inside = format!("{object}/v1");
+    let (result, _) = fsq(&["stage", &inside, "--object", &object]);
+    assert!(result.expect_err("inside object").contains("overlaps"));
+}
+
+#[test]
+fn cat_emits_no_bytes_for_a_corrupted_file_and_accepts_dash_prefixed_paths() {
+    let scratch = Scratch::new("cat-verify");
+    let object = two_versions(&scratch);
+    let dash_file = scratch.path("dash.txt");
+    write(&dash_file, b"dashed");
+    ok(&[
+        "stage",
+        "--file",
+        &dash_file,
+        "--path",
+        "-notes.txt",
+        "--object",
+        &object,
+    ]);
+    ok(&["commit", "-m", "dash", "--object", &object]);
+    assert_eq!(
+        ok(&["cat", "--object", &object, "--", "-notes.txt"]),
+        "dashed"
+    );
+    let corrupt_path = format!("{object}/v1/content/a.txt");
+    fs::write(&corrupt_path, b"corrupted").expect("corrupt content");
+    let (result, out) = fsq(&["cat", "a.txt", "--version", "v1", "--object", &object]);
+    assert!(result.is_err(), "corrupted file must fail");
+    assert!(
+        out.is_empty(),
+        "corrupted file must not emit partial bytes, got {out:?}"
+    );
+}

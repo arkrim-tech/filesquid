@@ -193,7 +193,7 @@ fn stage_and_commit_are_journaled_with_opaque_ids_only() {
     );
     let all = serde_json::to_string(&entries).expect("json");
     assert!(
-        !all.contains("a.txt") && !all.contains(&scratch.text("")),
+        !all.contains("a.txt") && !all.contains("alpha") && !all.contains(&scratch.text("")),
         "{all}"
     );
 }

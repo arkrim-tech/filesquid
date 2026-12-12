@@ -29,6 +29,7 @@ Feature: One command-line tool named fsquid
     When I run fsquid with "ocfl help"
     Then the ocfl module should handle it
     And the command should succeed
+    And the routed help should list stage, status, diff, commit, log, checkout, revert, reinstate, list, cat, and validate
 
   Scenario: fsquid prints its version
     When I run fsquid with "--version"

@@ -97,7 +97,7 @@ pub(super) fn stage(parsed: &Parsed<'_>, out: &mut dyn Write) -> Result<i32, Str
     let action = stage_action(parsed)?;
     let dir = ObjectDir::open(parsed)?;
     let model = dir.model()?;
-    apply_stage(&action, &model)?;
+    apply_stage(&action, dir.storage().root(), &model)?;
     print_status(&model, out)
 }
 
@@ -107,9 +107,13 @@ pub(super) fn stage(parsed: &Parsed<'_>, out: &mut dyn Write) -> Result<i32, Str
 ///
 /// The change model's refusal, or a working directory or file that cannot
 /// be read.
-fn apply_stage(action: &StageAction<'_>, model: &Model<'_>) -> Result<(), String> {
+fn apply_stage(
+    action: &StageAction<'_>,
+    object_root: &Path,
+    model: &Model<'_>,
+) -> Result<(), String> {
     let staged = match action {
-        StageAction::Tree(dir) => return stage_tree(dir, model),
+        StageAction::Tree(dir) => return stage_tree(dir, object_root, model),
         StageAction::File { file, path } => return stage_file(file, path, model),
         StageAction::Remove(path) => block(model.stage_remove(path))?,
         StageAction::Rename(from, to) => block(model.stage_rename(from, to))?,
@@ -119,15 +123,20 @@ fn apply_stage(action: &StageAction<'_>, model: &Model<'_>) -> Result<(), String
 }
 
 /// Stage the directory `dir` as the whole working state (file I/O). A
-/// directory without files is refused, so a mistyped path never stages the
-/// removal of every file.
+/// directory without files, or one that equals, contains or lies inside the
+/// object root, is refused.
 ///
 /// # Errors
 ///
-/// A message for a directory that holds no file or cannot be read, or the
-/// change model's refusal.
-fn stage_tree(dir: &str, model: &Model<'_>) -> Result<(), String> {
+/// A message for a directory that overlaps the object, holds no file or cannot
+/// be read, or the change model's refusal.
+fn stage_tree(dir: &str, object_root: &Path, model: &Model<'_>) -> Result<(), String> {
     let source = open_backend(dir)?;
+    if object_root.starts_with(source.root()) || source.root().starts_with(object_root) {
+        return Err(format!(
+            "{dir} overlaps the object directory; stage a working directory outside the OCFL object"
+        ));
+    }
     let first = block(source.list("", None, 1))?.map_err(|err| error_text(&err))?;
     if first.keys.is_empty() {
         return Err(format!(

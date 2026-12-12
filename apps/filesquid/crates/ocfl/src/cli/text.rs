@@ -8,7 +8,7 @@ use crate::read::VersionInfo;
 /// Most links of an error's source chain a message carries.
 const MAX_ERROR_SOURCES: usize = 8;
 
-/// An error and its sources, joined by `: `.
+/// An error and its sources, joined by `: `, with control characters escaped.
 pub(super) fn error_text(err: &(dyn Error + 'static)) -> String {
     let mut text = err.to_string();
     let mut source = err.source();
@@ -20,7 +20,7 @@ pub(super) fn error_text(err: &(dyn Error + 'static)) -> String {
         text.push_str(&next.to_string());
         source = next.source();
     }
-    text
+    shown(&text)
 }
 
 /// `text` with every control character escaped (`\t`, `\n`, `\u{1b}`), so
@@ -120,5 +120,20 @@ mod tests {
             digest: "d".into(),
         };
         assert_eq!(change_lines(&[reinstated]), "reinstated p\n");
+    }
+
+    #[test]
+    fn error_text_escapes_control_characters_in_the_chain() {
+        #[derive(Debug)]
+        struct EscError(&'static str);
+        impl std::fmt::Display for EscError {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.0)
+            }
+        }
+        impl Error for EscError {}
+
+        let err = EscError("bad \u{1b}[31mpath\nline");
+        assert_eq!(error_text(&err), "bad \\u{1b}[31mpath\\nline");
     }
 }

@@ -63,6 +63,10 @@ impl<'a> Parsed<'a> {
         let mut parsed = Self::default();
         let mut rest = args.iter().map(String::as_str);
         while let Some(arg) = rest.next() {
+            if arg == "--" {
+                parsed.positionals.extend(rest);
+                break;
+            }
             if !arg.starts_with('-') || arg == "-" {
                 parsed.positionals.push(arg);
                 continue;
@@ -74,7 +78,7 @@ impl<'a> Parsed<'a> {
             let values: Vec<&str> = rest
                 .by_ref()
                 .take(flag.values)
-                .take_while(|value| known(value).is_none())
+                .take_while(|value| known(value).is_none() && !value.starts_with("--"))
                 .collect();
             if values.len() != flag.values {
                 return Err(format!("{arg} requires {}", value_count(flag.values)));
@@ -183,5 +187,21 @@ mod tests {
         let parsed = Parsed::parse(&argv).expect("parsed");
         assert!(parsed.only("status", &["--object"]).is_err());
         assert!(parsed.only("stage", &["--reset"]).is_ok());
+    }
+
+    #[test]
+    fn double_dash_ends_options_for_dash_prefixed_positionals() {
+        let argv = args(&["--object", "dir", "--", "-notes.txt", "--literal"]);
+        let parsed = Parsed::parse(&argv).expect("parsed");
+        assert_eq!(parsed.value("--object"), Some("dir"));
+        assert_eq!(parsed.positionals, ["-notes.txt", "--literal"]);
+    }
+
+    #[test]
+    fn unknown_double_dash_tokens_are_refused_as_flag_values() {
+        let err = Parsed::parse(&args(&["-m", "--typo"])).expect_err("typo as value");
+        assert_eq!(err, "-m requires a value");
+        let err = Parsed::parse(&args(&["--rename", "a", "--typo"])).expect_err("second value");
+        assert_eq!(err, "--rename requires 2 values");
     }
 }

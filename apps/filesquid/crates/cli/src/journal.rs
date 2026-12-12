@@ -145,7 +145,8 @@ fn run_module(
     let changed = changed_heads(&before.heads, &after.heads);
     let code = report(&result);
     let unobserved = before.unobserved + after.unobserved > 0;
-    let changes = !changed.is_empty() || unobserved || module.file_writers.contains(&command);
+    let file_written = matches!(result, Ok(0)) && module.file_writers.contains(&command);
+    let changes = !changed.is_empty() || unobserved || file_written;
     let failure = failure_code(&result);
     let Some(entry) = command_entry(module.name, command, failure, &changed, changes) else {
         return code;

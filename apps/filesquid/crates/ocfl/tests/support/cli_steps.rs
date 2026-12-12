@@ -59,7 +59,9 @@ fn output(world: &OcflWorld, code: i32) -> &str {
 
 #[given("a working directory with two files for fsquid")]
 fn working_directory(world: &mut OcflWorld) {
-    let dir = std::env::temp_dir().join(format!("io-d.4-bdd-{}", std::process::id()));
+    static NEXT_DIR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT_DIR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("io-d.4-bdd-{}-{n}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("work/docs")).expect("work dir");
     fs::write(dir.join("work/a.txt"), b"alpha").expect("a.txt");

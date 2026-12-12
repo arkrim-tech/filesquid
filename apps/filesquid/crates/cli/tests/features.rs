@@ -79,6 +79,32 @@ fn routed_help_lists_commands(world: &mut CliWorld) {
     }
 }
 
+#[then(
+    "the routed help should list stage, status, diff, commit, log, checkout, revert, reinstate, list, cat, and validate"
+)]
+fn routed_help_lists_ocfl_commands(world: &mut CliWorld) {
+    let Route::Run { module, args } = resolve(&world.argv) else {
+        panic!("expected a module route for {:?}", world.argv);
+    };
+    assert_eq!(args, ["help".to_string()]);
+    for command in [
+        "stage",
+        "status",
+        "diff",
+        "commit",
+        "log",
+        "checkout",
+        "revert",
+        "reinstate",
+        "list",
+        "cat",
+        "validate",
+    ] {
+        let line = format!("\n  {command} ");
+        assert!(module.usage.contains(&line), "{command} missing");
+    }
+}
+
 #[then("fsquid should report an unknown command")]
 fn unknown(world: &mut CliWorld) {
     let err = world.outcome.clone().expect("ran").expect_err("unknown");

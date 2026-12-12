@@ -9,7 +9,7 @@ use super::change::version;
 use super::local::{block, object_arg, open_backend, read_object};
 use super::print;
 use super::text::{error_text, log_line, shown};
-use crate::read::StorageRoot;
+use crate::read::{LogicalFileReader, Object, StorageRoot};
 use crate::storage::{FsBackend, MAX_CHUNK_BYTES, MAX_OBJECT_BYTES};
 use crate::validate::{validate_object, ValidationReport};
 
@@ -19,23 +19,25 @@ const OBJECT: [&str; 2] = ["--object", "--id"];
 /// Most chunks `cat` reads: enough for the largest file a backend stores.
 const MAX_CAT_CHUNKS: u64 = MAX_OBJECT_BYTES / MAX_CHUNK_BYTES + 1;
 
-/// Open the object directory `--object` names for reading, checking
-/// `--id` against the object's identifier (file I/O).
+/// Open the object in `storage` for reading, checking `--id` against the
+/// object's identifier (file I/O).
 ///
 /// # Errors
 ///
 /// A message when the directory holds no readable object, or another
 /// object than `--id` names.
-fn open_for_read(parsed: &Parsed<'_>) -> Result<FsBackend, String> {
-    let dir = object_arg(parsed);
-    let storage = open_backend(dir)?;
-    let object = read_object(&storage)?;
+fn open_object<'a>(
+    storage: &'a FsBackend,
+    parsed: &Parsed<'_>,
+) -> Result<Object<'a, FsBackend>, String> {
+    let object = read_object(storage)?;
     match parsed.value("--id") {
         Some(id) if id != object.id() => Err(format!(
-            "{dir} holds the object {:?}, not {id:?}",
+            "{} holds the object {:?}, not {id:?}",
+            object_arg(parsed),
             object.id()
         )),
-        _ => Ok(storage),
+        _ => Ok(object),
     }
 }
 
@@ -47,8 +49,8 @@ fn open_for_read(parsed: &Parsed<'_>) -> Result<FsBackend, String> {
 pub(super) fn log(parsed: &Parsed<'_>, out: &mut dyn Write) -> Result<i32, String> {
     parsed.only("log", &OBJECT)?;
     parsed.exactly(0, "log")?;
-    let storage = open_for_read(parsed)?;
-    let object = read_object(&storage)?;
+    let storage = open_backend(object_arg(parsed))?;
+    let object = open_object(&storage, parsed)?;
     let lines: String = object.history().iter().rev().map(log_line).collect();
     print(out, &lines)?;
     Ok(0)
@@ -68,8 +70,8 @@ pub(super) fn list(parsed: &Parsed<'_>, out: &mut dyn Write) -> Result<i32, Stri
         parsed.exactly(0, "list --root <directory>")?;
         return list_root(root, out);
     }
-    let storage = open_for_read(parsed)?;
-    let object = read_object(&storage)?;
+    let storage = open_backend(object_arg(parsed))?;
+    let object = open_object(&storage, parsed)?;
     let wanted = match parsed.positionals.as_slice() {
         [] => object.head().clone(),
         [name] => version(name)?,
@@ -126,9 +128,42 @@ fn list_root(root: &str, out: &mut dyn Write) -> Result<i32, String> {
     Ok(0)
 }
 
+/// Drain `reader` to verify the file's digest before emitting bytes.
+/// Returns `Some(bytes)` when the whole file fit in one chunk (already
+/// verified), or `None` when a second streaming pass is needed (file I/O).
+///
+/// # Errors
+///
+/// Bytes that do not match their digest, a backend read error, or a file
+/// larger than the largest file a backend stores.
+fn verify_before_emit(
+    reader: &mut LogicalFileReader<'_, FsBackend>,
+    path: &str,
+) -> Result<Option<Vec<u8>>, String> {
+    let Some(first) = block(reader.next_chunk())?.map_err(|err| error_text(&err))? else {
+        return Ok(Some(Vec::new()));
+    };
+    if block(reader.next_chunk())?
+        .map_err(|err| error_text(&err))?
+        .is_none()
+    {
+        return Ok(Some(first));
+    }
+    for _ in 2..MAX_CAT_CHUNKS {
+        if block(reader.next_chunk())?
+            .map_err(|err| error_text(&err))?
+            .is_none()
+        {
+            return Ok(None);
+        }
+    }
+    Err(format!(
+        "{path} is larger than the largest file a backend stores"
+    ))
+}
+
 /// `cat`: write the bytes of one logical file of a version (the head by
-/// default) to `out`, in bounded chunks checked against its digest (file
-/// I/O).
+/// default) to `out`, verifying its digest before emitting bytes (file I/O).
 ///
 /// # Errors
 ///
@@ -137,12 +172,19 @@ fn list_root(root: &str, out: &mut dyn Write) -> Result<i32, String> {
 pub(super) fn cat(parsed: &Parsed<'_>, out: &mut dyn Write) -> Result<i32, String> {
     parsed.only("cat", &["--object", "--id", "--version"])?;
     let path = parsed.exactly(1, "cat <logical path> [--version <version>]")?[0];
-    let storage = open_for_read(parsed)?;
-    let object = read_object(&storage)?;
+    let storage = open_backend(object_arg(parsed))?;
+    let object = open_object(&storage, parsed)?;
     let wanted = match parsed.value("--version") {
         Some(name) => version(name)?,
         None => object.head().clone(),
     };
+    let mut reader = object
+        .stream_file(&wanted, path, MAX_CHUNK_BYTES)
+        .map_err(|err| error_text(&err))?;
+    if let Some(bytes) = verify_before_emit(&mut reader, path)? {
+        out.write_all(&bytes).map_err(|err| err.to_string())?;
+        return out.flush().map(|()| 0).map_err(|err| err.to_string());
+    }
     let mut reader = object
         .stream_file(&wanted, path, MAX_CHUNK_BYTES)
         .map_err(|err| error_text(&err))?;

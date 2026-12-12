@@ -153,13 +153,33 @@ fn bin_names(manifest: &str) -> Vec<String> {
 
 #[test]
 fn ocfl_commands_run_at_top_level_and_in_their_group() {
-    for argv in [args(&["log"]), args(&["ocfl", "log"])] {
-        match resolve(&argv) {
+    let ocfl = MODULES
+        .iter()
+        .find(|module| module.name == "ocfl")
+        .expect("the ocfl module group");
+    for &command in ocfl.commands {
+        let grouped = args(&["ocfl", command]);
+        match resolve(&grouped) {
             Route::Run { module, args } => {
                 assert_eq!(module.name, "ocfl");
-                assert_eq!(args, ["log".to_string()]);
+                assert_eq!(args, [command.to_string()]);
             }
-            other => panic!("expected the ocfl module, got {other:?}"),
+            other => panic!("expected the ocfl module for {grouped:?}, got {other:?}"),
+        }
+        let top = args(&[command]);
+        if QUALIFIED_ONLY.contains(&command) {
+            assert!(
+                matches!(resolve(&top), Route::NeedsModule { .. }),
+                "{top:?}"
+            );
+        } else {
+            match resolve(&top) {
+                Route::Run { module, args } => {
+                    assert_eq!(module.name, "ocfl");
+                    assert_eq!(args, [command.to_string()]);
+                }
+                other => panic!("expected the ocfl module for {top:?}, got {other:?}"),
+            }
         }
     }
 }
@@ -194,15 +214,30 @@ fn validate_names_both_grouped_forms() {
     assert!(usage().contains("fsquid ocfl validate"));
 }
 
+/// Return the package `version` declared in `[package]` of a Cargo manifest.
+fn manifest_version(manifest: &str) -> String {
+    let mut in_package = false;
+    for line in manifest.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_package = line == "[package]";
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("version = ").filter(|_| in_package) {
+            return value.trim_matches('"').to_string();
+        }
+    }
+    panic!("no [package] version found in Cargo.toml");
+}
+
 #[test]
 fn version_forms_resolve_to_the_version() {
     for argv in [args(&["--version"]), args(&["-V"])] {
         assert!(matches!(resolve(&argv), Route::Version), "{argv:?}");
     }
-    assert_eq!(
-        filesquid_cli::version(),
-        format!("fsquid {}\n", env!("CARGO_PKG_VERSION"))
-    );
+    let manifest = fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+        .expect("cli Cargo.toml");
+    let expected = format!("fsquid {}\n", manifest_version(&manifest));
+    assert_eq!(filesquid_cli::version(), expected);
     assert_eq!(run(&args(&["--version"])).expect("version"), 0);
 }
 
@@ -238,8 +273,12 @@ fn rust_sources(dir: &std::path::Path, depth: usize) -> Vec<(PathBuf, String)> {
 fn fsquid_starts_no_listener_and_no_background_process() {
     let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut sources = rust_sources(&crates.join("cli/src"), 0);
-    sources.extend(rust_sources(&crates.join("ocfl/src/cli"), 0));
-    assert!(sources.len() >= 7, "the CLI sources were not found");
+    sources.extend(rust_sources(&crates.join("ocfl/src"), 0));
+    sources.extend(rust_sources(&crates.join("metadata/src"), 0));
+    assert!(
+        sources.len() >= 20,
+        "the CLI and module sources were not found"
+    );
     let forbidden = [
         "std::net",
         "TcpListener",

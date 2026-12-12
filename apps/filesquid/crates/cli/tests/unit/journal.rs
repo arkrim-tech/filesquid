@@ -283,3 +283,14 @@ fn a_failed_command_whose_entry_cannot_be_written_keeps_its_own_code() {
     assert_eq!(code, 1, "nothing changed, so the command's own code stays");
     assert!(out.contains("\"journal_write_failed\":true"), "{out}");
 }
+
+#[test]
+fn a_failed_file_writer_whose_entry_cannot_be_written_keeps_its_own_code() {
+    let scratch = Scratch::new("failed-writer");
+    let (code, out) = run_on(&Refusing, &scratch.object(), &["stage"]);
+    assert_eq!(
+        code, 2,
+        "a failed stage changed nothing, so it keeps its usage exit code rather than 4"
+    );
+    assert!(out.contains("\"journal_write_failed\":true"), "{out}");
+}
