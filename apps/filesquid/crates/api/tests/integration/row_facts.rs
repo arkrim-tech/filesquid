@@ -105,10 +105,18 @@ fn repository_node() -> String {
         .expect("handle")
 }
 
-/// The Recent view of `node` as (display name, action) pairs, in order.
-async fn recent(rig: &FilesRig, node: &str) -> Vec<(String, String)> {
+/// The rows of the Recent view of `node`, read once the journal writer has written every
+/// entry queued so far. A route answers when its journal entry is queued, and the Recent view
+/// reads the journal store, so a read that does not wait can miss the change just made.
+async fn recent_rows(rig: &FilesRig, node: &str) -> Vec<Value> {
     rig.monitor.journal().flush();
     rows(&view(rig, node, "&view=recent").await)
+}
+
+/// The Recent view of `node` as (display name, action) pairs, in order.
+async fn recent(rig: &FilesRig, node: &str) -> Vec<(String, String)> {
+    recent_rows(rig, node)
+        .await
         .iter()
         .map(|row| {
             (
@@ -360,7 +368,7 @@ async fn the_recent_view_never_shows_another_callers_actions() {
         [pair("theirs.jpg", "uploaded"), pair("mine.jpg", "uploaded")],
         "only my own uploads count, in my own order"
     );
-    let listed = rows(&view(&rig, &repository_node(), "&view=recent").await);
+    let listed = recent_rows(&rig, &repository_node()).await;
     let other_time = filesquid_api::journal::format_rfc3339_ms(i64::MAX / 2);
     for row in &listed {
         assert_ne!(row["recent"]["at"], other_time.as_str(), "{row}");
@@ -491,7 +499,7 @@ async fn recent_guards_a_file_with_no_home_collection_by_its_library() {
     assert!(rig.state.install_navigation(drive.navigation.clone()));
     let loose = upload(&rig, "loose.bin", b"123").await;
     drive.outside_file(&loose);
-    let listed = rows(&view(&rig, &repository_node(), "&view=recent").await);
+    let listed = recent_rows(&rig, &repository_node()).await;
     let row = row(&listed, "loose.bin");
     assert_eq!(row["recent"]["action"], "uploaded");
     assert_eq!(row["collection_id"], Value::Null, "{row}");
