@@ -15,7 +15,7 @@ ADR 040 gains Decision 11:
 - **Field.** `deposit_id` is an optional member of the record's one `prov:Activity`, written `fsq:depositId`, directly after `fsq:objectVersion`. Its value is the string `urn:uuid:<aggregate-id>`, the identifier of the `deposit` aggregate.
 - **Kept only in the provenance record.** It is not in a metadata record, the version message or the version `user`. It is separate from `parent_id` and never places an object in the hierarchy.
 - **Which versions carry it.** Every version a deposit commits: file objects, and aggregate objects the deposit creates or changes. The `deposit` aggregate's own versions do not.
-- **No deposit.** The member is absent. No empty string, `null` or placeholder. In a record written at commit a reader treats absence as "not delivered by a deposit". A reconstructed record never carries the member, and there absence means "no deposit recorded". A reader infers nothing from other fields.
+- **No deposit.** The member is absent. No empty string, `null` or placeholder. In a record written at commit by the desktop application or `filesquid-server`, a reader treats absence as "not delivered by a deposit". A reconstructed record never carries the member, and there absence means "no deposit recorded". A reader infers nothing from other fields.
 - **Validation.** `filesquid-prov` checks the form only. A reader that holds the library resolves the value, reports a link that names no object, a non-aggregate or an aggregate of another type as unresolved, and still reads the record.
 - **Write order.** The deposit's aggregate is committed before any version that names it.
 - **Module boundary.** `filesquid-prov` handles the field as optional data and depends on neither `filesquid-archive` nor `filesquid-metadata`.
@@ -178,3 +178,9 @@ The reviewer raised eleven findings on commit `0c36b89`. Changed in answer to th
 - This file names the commit each quoted run belongs to, shows both failing scenarios, and says why no coverage report exists.
 
 Answered without a change: the Status of ADR 040 keeps its sentence on who wrote the amendment, because the task that ordered the amendment requires that record, and the complete hook output is not committed, for the reason given under Validation.
+
+## Review round 2
+
+The reviewer raised one finding on commit `50bfca3`:
+
+- Limited the commit-time deposit-omission clause under "What changed" to records written by the desktop application or `filesquid-server`, matching SRS-F-067 (archive copies retain their committed record).
