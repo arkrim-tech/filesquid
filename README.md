@@ -128,6 +128,16 @@ npm test                                                # unit and UI tests (Vit
 npm run report                                          # writes the test report to tests/allure-report/
 ```
 
+**Archive layer isolation.** `scripts/verify_archive_isolation.sh` is step 5b of the hook and runs on every commit in under a second. It reads the manifests of the Cargo workspace with `python3` (3.11 or later), builds nothing, and fails when any crate other than `filesquid-cli` depends on the archive layer crate `filesquid-archive`, or when `filesquid-cli` declares that dependency outside its Linux and macOS target table ([ADR 043](./resources/architecture/043-archive-node-and-network-deployments.md), [archive SRS](./apps/filesquid/crates/archive/resources/srs.md) AR-S-002). It needs no environment variable; its tests write throwaway manifests under `TMPDIR`.
+
+```sh
+bash scripts/verify_archive_isolation.sh                    # the tests of the check, then the check on apps/filesquid
+cd apps/filesquid
+cargo test -p filesquid-archive --locked                    # the archive layer crate: unit tests and its feature files
+cargo test -p filesquid-archive --locked --test features    # its BDD feature tests only; scenarios that are not built yet are reported as skipped
+cargo run -p filesquid-cli --locked -- archive help         # the archive commands in fsquid (Linux and macOS builds)
+```
+
 **Checklist, progress block, bar and hour totals.** The whole implementation plan checklist (`resources/implementation-plan-checklist.md`, with its ticks, its MVP progress block and its counts), the progress bar, and the phase hours table of the implementation plan are derived from the task rows of the plans. The `Total Estimated Time` bullet under that table is protected the same way but is written by hand. A task branch ticks its box in its module plan and, for a global task, in the implementation plan. It leaves the checklist and the other derived parts alone, and the hook fails when it changes one ([task-workflow.md](./.agents/rules/task-workflow.md#derived-progress-parts)). They are brought up to date on a regeneration branch, in a pull request of its own, once the task pull requests of a batch are merged. Between regenerations the checklist can be behind the plans, and the plans are the record. A regeneration branch is any branch named `docs/progress-` followed by any non-empty suffix, by convention the date (`docs/progress-2026-12-12`):
 
 ```sh
