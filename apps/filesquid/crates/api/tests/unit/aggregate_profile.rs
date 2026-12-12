@@ -703,7 +703,7 @@ fn a_snapshot_deleted_or_altered_is_rebuilt_from_the_objects_alone() {
     assert_eq!(before.len(), 5);
     // Unchanged: nothing is written and nothing is journaled.
     let same = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild-0"))).unwrap();
-    assert!(same.receipts.is_empty() && !same.disagreed);
+    assert!(same.receipt.is_none() && !same.disagreed);
     assert!(rig.journal.take().is_empty());
     // Altered: a stale entity, a missing one and one of no object.
     let model = snapshot_model(&rig);
@@ -721,10 +721,7 @@ fn a_snapshot_deleted_or_altered_is_rebuilt_from_the_objects_alone() {
         .unwrap();
     assert_ne!(rig.snapshot_files(), before);
     let rebuilt = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild-1"))).unwrap();
-    assert!(
-        rebuilt.disagreed && rebuilt.receipts.len() == 2,
-        "writes, then removals"
-    );
+    assert!(rebuilt.disagreed && rebuilt.receipt.is_some());
     assert_eq!(rig.snapshot_files(), before, "the object wins");
     assert_eq!(rebuilt.index, index);
     let journaled = rig.journal.take();
@@ -798,34 +795,55 @@ fn a_crash_between_the_object_and_the_snapshot_resumes_once_under_the_same_opera
 }
 
 #[test]
-fn a_large_change_to_the_snapshot_is_split_into_bounded_versions() {
-    use filesquid_api::canonical::profile::{batches, MAX_SNAPSHOT_BATCH};
-    let mut delta = SnapshotDelta::default();
-    assert!(batches(&delta, 2).is_empty());
-    for n in 0..5 {
-        delta.puts.insert(format!("files/{n}.json"), vec![n]);
+fn a_change_of_many_objects_is_committed_as_the_whole_derived_state() {
+    use filesquid_api::canonical::profile::MAX_STAGED_ENTITIES;
+    let rig = Rig::new();
+    let (mut index, collection, folder, _) = organised(&rig);
+    // Another file of the snapshot object that is no entity file is carried over.
+    let mut other = SnapshotDelta::default();
+    other
+        .puts
+        .insert("namespaces.md".into(), b"registry".to_vec());
+    alter_snapshot(&rig, &other);
+    let mut changed = BTreeSet::new();
+    for n in 0..=MAX_STAGED_ENTITIES as u32 {
+        let name = format!("file-{n}.jpg");
+        let (_, ids) = commit_upload(&rig, &mut index, (n, &name), &folder, "op-import");
+        changed.extend(ids);
     }
-    delta
-        .removes
-        .extend(["files/a.json".to_string(), "files/b.json".to_string()]);
-    let split = batches(&delta, 2);
-    let sizes: Vec<(usize, usize)> = split
-        .iter()
-        .map(|d| (d.puts.len(), d.removes.len()))
-        .collect();
-    assert_eq!(sizes, [(2, 0), (2, 0), (1, 0), (0, 2)]);
-    let mut joined = SnapshotDelta::default();
-    for part in split {
-        joined.puts.extend(part.puts);
-        joined.removes.extend(part.removes);
-    }
-    assert_eq!(joined, delta);
+    let before = rig.versions(SNAPSHOT_ROOT);
+    let stamp = rig.guard("op-import").stamp(None);
+    let receipt = ready(rig.profile().sync_snapshot(&index, &changed, &stamp)).unwrap();
+    assert_eq!(receipt.unwrap().written.len(), MAX_STAGED_ENTITIES + 1);
     assert_eq!(
-        batches(&delta, 0).len(),
-        7,
-        "a size of zero is taken as one"
+        rig.versions(SNAPSHOT_ROOT),
+        before + 1,
+        "one snapshot version"
     );
-    assert_eq!(MAX_SNAPSHOT_BATCH, 1_000);
+    assert_eq!(index.snapshot_files().unwrap(), rig.snapshot_files());
+    assert!(rig
+        .head_paths(SNAPSHOT_ROOT)
+        .contains(&"namespaces.md".to_string()));
+    assert!(
+        Rig::dump(&rig.staging).is_empty(),
+        "the staged tree is cleared"
+    );
+    // Deleting the collection changes every entity beneath it, again in one version.
+    let mut gone = aggregate_record(&rig, &collection);
+    gone.item_mut()
+        .set_deleted(DELETED_AT, PURGE_AFTER)
+        .unwrap();
+    write_ok(&rig, &mut index, &ItemRecord::Aggregate(gone), "op-delete");
+    assert_eq!(rig.versions(SNAPSHOT_ROOT), before + 2);
+    assert_eq!(index.snapshot_files().unwrap(), rig.snapshot_files());
+    let rebuilt = ready(rig.profile().read_objects()).unwrap();
+    assert_eq!(
+        rebuilt.index.snapshot_files().unwrap(),
+        rig.snapshot_files()
+    );
+    assert!(rig
+        .head_paths(SNAPSHOT_ROOT)
+        .contains(&"namespaces.md".to_string()));
 }
 
 /// Commit `delta` to the rig's snapshot object as another writer would.

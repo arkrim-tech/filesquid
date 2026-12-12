@@ -72,11 +72,11 @@ fn finish(
 ) -> Written {
     let objects_took = started.elapsed();
     let stamp = rig.guard(operation_id).stamp(None);
-    let receipts = ready(rig.profile().sync_snapshot(index, changed, &stamp)).expect("snapshot");
+    let receipt = ready(rig.profile().sync_snapshot(index, changed, &stamp)).expect("snapshot");
     Written {
         objects,
-        snapshot: receipts.len(),
-        entities: receipts.iter().map(|receipt| receipt.written.len()).sum(),
+        snapshot: usize::from(receipt.is_some()),
+        entities: receipt.map_or(0, |receipt| receipt.written.len()),
         objects_took,
     }
 }
@@ -231,11 +231,11 @@ fn measure_a_snapshot_rebuild_of_a_library_of_100_000_files() {
     measured("snapshot rebuild of a library of 100,000 files", || {
         let guard = rig.guard("op-rebuild");
         let rebuilt = ready(rig.profile().rebuild_snapshot(&guard)).expect("rebuild");
-        let receipts = rebuilt.receipts;
+        let receipt = rebuilt.receipt.expect("a snapshot version");
         Written {
             objects: 0,
-            snapshot: receipts.len(),
-            entities: receipts.iter().map(|receipt| receipt.written.len()).sum(),
+            snapshot: 1,
+            entities: receipt.written.len(),
             objects_took: Duration::ZERO,
         }
     });

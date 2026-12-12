@@ -38,7 +38,8 @@ use super::objects::{read_aggregate, read_objects, HeadFacts, ObjectsRead};
 use super::original::{companion_path, original_path_of};
 use super::refusal::{Guard, ProfileError, SnapshotStamp};
 use super::store::{
-    commit_snapshot, has_object, read_small, SnapshotDelta, MAX_ENTITY_BYTES, MAX_SNAPSHOT_ENTITIES,
+    commit_snapshot, commit_staged_snapshot, has_object, read_small, SnapshotDelta,
+    MAX_ENTITY_BYTES, MAX_SNAPSHOT_ENTITIES,
 };
 use super::{CanonicalError, OwnerReadable};
 use crate::journal::format_rfc3339_ms;
@@ -46,12 +47,12 @@ use filesquid_core::{FileId, LibraryId};
 use filesquid_metadata::aggregate::{AggregateRecord, Creation, TYPE_LIBRARY};
 use filesquid_metadata::file_record::FileRecord;
 use filesquid_metadata::file_ref::FileRef;
-use filesquid_metadata::store::ocfl::{CommitOptions, OcflStore};
+use filesquid_metadata::store::ocfl::{CommitOptions, OcflStore, MAX_RECORD_BYTES};
 use filesquid_metadata::store::StoreError;
 use filesquid_ocfl::change::{ChangeError, ChangeModel, StagingArea, VersionMeta};
 use filesquid_ocfl::inventory::User;
 use filesquid_ocfl::read::{LogicalFile, Object, ReadError};
-use filesquid_ocfl::storage::StorageBackend;
+use filesquid_ocfl::storage::{StorageBackend, StorageKey, MAX_LIST_PAGE};
 use filesquid_ocfl::write::{Clock, CommitReceipt, VersionReservations};
 use filesquid_ocfl::VersionNum;
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,11 +61,10 @@ use std::collections::{BTreeMap, BTreeSet};
 /// When more are pending, they are brought in together in one version that names none.
 pub const MAX_RESUMED_OPERATIONS: usize = 64;
 
-/// Most entity files one snapshot version writes or removes (AGENTS.md §22). The engine's
-/// change model rewrites its staging index for every staged file, so the cost of one change
-/// set grows with the square of its size; a larger change to the snapshot is committed as
-/// several versions under one operation ID.
-pub const MAX_SNAPSHOT_BATCH: usize = 1_000;
+/// Most entity files one snapshot version stages one by one (AGENTS.md §22). The engine's
+/// change model reads the head inventory and rewrites its staging index for every file
+/// staged that way, so a larger change is staged as the whole derived state at once.
+pub const MAX_STAGED_ENTITIES: usize = 256;
 
 /// The message of a snapshot version that belongs to no single operation.
 pub const SNAPSHOT_MESSAGE: &str = "Derive the collection snapshot";
@@ -151,8 +151,8 @@ enum TooLarge {
 pub struct Rebuild {
     /// The library as its objects record it.
     pub index: LibraryIndex,
-    /// The snapshot versions the rebuild wrote; none when the snapshot already agreed.
-    pub receipts: Vec<CommitReceipt>,
+    /// The snapshot version the rebuild wrote; `None` when the snapshot already agreed.
+    pub receipt: Option<CommitReceipt>,
     /// Whether the stored snapshot and the objects disagreed.
     pub disagreed: bool,
 }
@@ -479,30 +479,23 @@ where
         })
     }
 
-    /// Commit `delta` to the snapshot for `stamp`, with no bound PROV-O record: one snapshot
-    /// version for each [`MAX_SNAPSHOT_BATCH`] entity files, all under the stamp's operation
-    /// ID. Answers the versions written; none when the delta changes nothing. A failure
-    /// part-way leaves the snapshot behind the objects, which a resume or a rebuild brings
-    /// up to date.
+    /// Commit `delta` as one snapshot version for `stamp`, with no bound PROV-O record;
+    /// `None` when it changes nothing.
     async fn commit_delta(
         &self,
         delta: &SnapshotDelta,
         stamp: &SnapshotStamp<'_>,
-    ) -> Result<Vec<CommitReceipt>, ProfileError> {
+    ) -> Result<Option<CommitReceipt>, ProfileError> {
         let model = self.snapshot_model()?;
-        let mut receipts = Vec::new();
-        for batch in batches(delta, MAX_SNAPSHOT_BATCH) {
-            let meta = self.snapshot_meta(stamp)?;
-            receipts.extend(commit_snapshot(&model, &OwnerReadable, &batch, meta).await?);
-        }
-        Ok(receipts)
+        let meta = self.snapshot_meta(stamp)?;
+        Ok(commit_snapshot(&model, &OwnerReadable, delta, meta).await?)
     }
 
     /// Bring the snapshot up to date with the objects `changed` names, as `index` now records
-    /// them, for `stamp`: the last step of a command, after its object versions and under
-    /// their operation ID. One snapshot version is written for each [`MAX_SNAPSHOT_BATCH`]
-    /// entity files, so a command that changes fewer writes one. Answers the versions
-    /// written; none when the snapshot already shows the objects.
+    /// them, in one snapshot version for `stamp`: the last step of a command, after its
+    /// object versions and under their operation ID. `None` when the snapshot already shows
+    /// them. A change of more than [`MAX_STAGED_ENTITIES`] objects is committed as the whole
+    /// state `index` derives, so `index` MUST hold every object of the library.
     ///
     /// # Errors
     /// [`ProfileError::Canonical`] when an entity cannot be encoded or the commit fails;
@@ -512,9 +505,86 @@ where
         index: &LibraryIndex,
         changed: &BTreeSet<String>,
         stamp: &SnapshotStamp<'_>,
-    ) -> Result<Vec<CommitReceipt>, ProfileError> {
+    ) -> Result<Option<CommitReceipt>, ProfileError> {
+        if changed.len() > MAX_STAGED_ENTITIES {
+            return self.commit_state(&index.snapshot_files()?, stamp).await;
+        }
         let delta = index.delta_for(changed)?;
         self.commit_delta(&delta, stamp).await
+    }
+
+    /// The staging prefix of the whole snapshot state a large change is staged from.
+    fn tree_prefix(&self) -> String {
+        format!(
+            "{}/snapshot-tree",
+            self.staging_prefix.trim_end_matches('/')
+        )
+    }
+
+    /// Delete every key the staging backend holds under the snapshot tree prefix: what an
+    /// earlier, interrupted commit left, or what this one staged. Bounded by
+    /// [`MAX_SNAPSHOT_ENTITIES`] keys.
+    async fn clear_tree(&self) -> Result<(), ProfileError> {
+        let storage = |e| CanonicalError::from(ReadError::Storage(e));
+        let prefix = format!("{}/", self.tree_prefix());
+        for _ in 0..=MAX_SNAPSHOT_ENTITIES / MAX_LIST_PAGE {
+            let page = self.staging.list(&prefix, None, MAX_LIST_PAGE).await;
+            let page = page.map_err(storage)?;
+            if page.keys.is_empty() {
+                return Ok(());
+            }
+            for key in &page.keys {
+                self.staging.delete(key).await.map_err(storage)?;
+            }
+        }
+        Err(CanonicalError::Failed("snapshot tree holds too many keys".into()).into())
+    }
+
+    /// The files at the head of the snapshot object that are no entity file, each verified:
+    /// what a commit of the whole derived state carries over unchanged.
+    async fn kept_files(&self) -> Result<BTreeMap<String, Vec<u8>>, ProfileError> {
+        let mut kept = BTreeMap::new();
+        if !has_object(self.storage, SNAPSHOT_ROOT).await? {
+            return Ok(kept);
+        }
+        let object = Object::open(self.storage, SNAPSHOT_ROOT)
+            .await
+            .map_err(CanonicalError::from)?;
+        let state = object.state(object.head()).map_err(CanonicalError::from)?;
+        for file in state.files().filter(|file| !is_entity_path(&file.path)) {
+            let bytes = read_small(&object, self.storage, file, MAX_RECORD_BYTES).await?;
+            kept.insert(file.path.clone(), bytes);
+        }
+        Ok(kept)
+    }
+
+    /// Commit `wanted`, every entity file the objects derive, as the whole derived state of
+    /// the snapshot in one version for `stamp`, with no bound PROV-O record; `None` when the
+    /// snapshot already holds it. The files are written to the staging backend and staged
+    /// together, so the cost grows with the number of files and not with its square, as
+    /// staging them one by one does. A file of the snapshot object that is no entity file is
+    /// carried over unchanged.
+    async fn commit_state(
+        &self,
+        wanted: &BTreeMap<String, Vec<u8>>,
+        stamp: &SnapshotStamp<'_>,
+    ) -> Result<Option<CommitReceipt>, ProfileError> {
+        let storage = |e| CanonicalError::from(ReadError::Storage(e));
+        let kept = self.kept_files().await?;
+        let model = self.snapshot_model()?;
+        model.reset().await.map_err(CanonicalError::from)?;
+        self.clear_tree().await?;
+        let tree = self.tree_prefix();
+        for (path, bytes) in wanted.iter().chain(&kept) {
+            let key = StorageKey::new(&format!("{tree}/{path}")).map_err(storage)?;
+            self.staging.put(&key, bytes).await.map_err(storage)?;
+        }
+        let staged = model.stage_tree(self.staging, &tree).await;
+        staged.map_err(CanonicalError::from)?;
+        let meta = self.snapshot_meta(stamp)?;
+        let receipt = commit_staged_snapshot(&model, meta).await?;
+        self.clear_tree().await?;
+        Ok(receipt)
     }
 
     /// The entity files at the head of the stored snapshot, each verified against its
@@ -594,9 +664,8 @@ where
         Ok(LibraryIndex::from_snapshot(self.library(), &files)?)
     }
 
-    /// Finish every pending operation: its snapshot version (one for each
-    /// [`MAX_SNAPSHOT_BATCH`] entity files), under the operation ID its object versions
-    /// carry, published by `user`. Answers the versions written; none when
+    /// Finish every pending operation: one snapshot version each, under the operation ID its
+    /// object versions carry, published by `user`. Answers the versions written; none when
     /// the snapshot is current, so a second resume does nothing. More than
     /// [`MAX_RESUMED_OPERATIONS`] pending operations are brought in together in one version.
     ///
@@ -640,15 +709,19 @@ where
         if delta.is_empty() {
             return Ok(Rebuild {
                 index,
-                receipts: Vec::new(),
+                receipt: None,
                 disagreed: false,
             });
         }
-        let receipts = self.commit_delta(&delta, &guard.stamp(None)).await?;
+        let stamp = guard.stamp(None);
+        let receipt = match delta.puts.len() + delta.removes.len() > MAX_STAGED_ENTITIES {
+            true => self.commit_state(&wanted, &stamp).await?,
+            false => self.commit_delta(&delta, &stamp).await?,
+        };
         guard.record_rebuild(self.library());
         Ok(Rebuild {
             index,
-            receipts,
+            receipt,
             disagreed: true,
         })
     }
@@ -695,26 +768,6 @@ fn pending_operations(objects: &ObjectsRead, shown: &LibraryIndex) -> Vec<Pendin
         .into_iter()
         .map(|(_, operation)| operation)
         .collect()
-}
-
-/// `delta` as deltas of at most `size` entity files each, writes before removals, in path
-/// order. A delta that changes nothing gives none. Pure.
-pub fn batches(delta: &SnapshotDelta, size: usize) -> Vec<SnapshotDelta> {
-    let size = size.max(1);
-    let puts: Vec<(&String, &Vec<u8>)> = delta.puts.iter().collect();
-    let removes: Vec<&String> = delta.removes.iter().collect();
-    let written = puts.chunks(size).map(|chunk| SnapshotDelta {
-        puts: chunk
-            .iter()
-            .map(|(path, bytes)| ((*path).clone(), (*bytes).clone()))
-            .collect(),
-        removes: BTreeSet::new(),
-    });
-    let removed = removes.chunks(size).map(|chunk| SnapshotDelta {
-        puts: BTreeMap::new(),
-        removes: chunk.iter().map(|path| (*path).clone()).collect(),
-    });
-    written.chain(removed).collect()
 }
 
 /// `pending` itself when it holds at most [`MAX_RESUMED_OPERATIONS`] operations, else all of
