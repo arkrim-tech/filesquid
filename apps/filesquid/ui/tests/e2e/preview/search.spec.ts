@@ -97,12 +97,15 @@ for (const scheme of SCHEMES) {
       const frame = bar(page).locator(".frame");
       await expectBox(frame, { x: 264, y: 12, width: 520, height: 36 });
       await expect(field(page)).toHaveAttribute("placeholder", label(labels, "searchPlaceholder"));
-      expect(await look(frame)).toMatchObject({
-        borderWidth: await renderedBorder(page, "1.5px"),
-        borderColour: rgbOf(c.control),
-        radius: "6px",
-        background: rgbOf(c.card),
-      });
+      // Polled: a control's border colour fades in over --fs-motion-duration at start.
+      await expect
+        .poll(() => look(frame))
+        .toMatchObject({
+          borderWidth: await renderedBorder(page, "1.5px"),
+          borderColour: rgbOf(c.control),
+          radius: "6px",
+          background: rgbOf(c.card),
+        });
       expect(await look(field(page))).toMatchObject({
         size: "14px",
         weight: "400",

@@ -158,13 +158,16 @@ for (const scheme of SCHEMES) {
         colour: rgbOf(c.onPrimary),
         radius: "7px",
       });
-      expect(await look(shell.locator("fs-search-bar .frame"))).toMatchObject({
-        size: "14px",
-        borderWidth: await renderedBorder(page, "1.5px"),
-        borderColour: rgbOf(c.control),
-        radius: "6px",
-        background: rgbOf(c.card),
-      });
+      // Polled: a control's border colour fades in over --fs-motion-duration at start.
+      await expect
+        .poll(() => look(shell.locator("fs-search-bar .frame")))
+        .toMatchObject({
+          size: "14px",
+          borderWidth: await renderedBorder(page, "1.5px"),
+          borderColour: rgbOf(c.control),
+          radius: "6px",
+          background: rgbOf(c.card),
+        });
       expect(await look(shell.locator("fs-host-indicator button.badge"))).toMatchObject({
         size: "13px",
         weight: "600",

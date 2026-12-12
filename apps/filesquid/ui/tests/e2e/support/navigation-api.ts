@@ -8,6 +8,7 @@
  */
 import type { Page } from "@playwright/test";
 import { ApiError } from "../../../src/api/client";
+import type { NavigationChange } from "../../../src/navigation/model";
 import { MemoryNavigationSource, type FixtureNode } from "../../../src/navigation/source";
 
 /**
@@ -81,6 +82,34 @@ export function checkNavigationFixture(root: FixtureNode): void {
   );
 }
 
+/**
+ * The memory source of the fake, which holds only a tree the API could list: the tree it starts
+ * with and every tree a test replaces it with pass {@link checkNavigationFixture} first.
+ */
+export class CheckedNavigationSource extends MemoryNavigationSource {
+  /**
+   * @param root - The repository node and everything below it.
+   * @throws Error when `root` holds a folder outside a collection.
+   */
+  constructor(root: FixtureNode) {
+    checkNavigationFixture(root);
+    super(root);
+  }
+
+  /**
+   * Replace the whole tree and announce the change, after checking the new tree. A refused
+   * tree changes nothing and announces nothing.
+   *
+   * @param root - The new repository node.
+   * @param change - What to announce: everything (the default), or the parents that changed.
+   * @throws Error when `root` holds a folder outside a collection.
+   */
+  override replace(root: FixtureNode, change?: NavigationChange): void {
+    checkNavigationFixture(root);
+    super.replace(root, change);
+  }
+}
+
 /** One listing call as the page sent it. */
 export interface NavigationCall {
   /** The `node` parameter, or null for the repository level. */
@@ -93,8 +122,8 @@ export interface NavigationCall {
 
 /** What the fake saw and how to steer it. */
 export interface NavigationApi {
-  /** The tree the fake serves; `replace` it to change the tree. */
-  readonly source: MemoryNavigationSource;
+  /** The tree the fake serves; `replace` it to change the tree, which is checked like the first. */
+  readonly source: CheckedNavigationSource;
   /** Every listing call, in order. */
   readonly calls: NavigationCall[];
   /** Answer 503 `unavailable` while true. */
@@ -140,16 +169,15 @@ function checkRequest(method: string, query: URLSearchParams): void {
  * @param root - The tree to serve (default {@link FAMILY}).
  * @param pageSize - Page size used when the page sends no `limit` (default 200, the API's).
  * @returns What the fake saw, and the switch for the 503 answer.
- * @throws Error when `root` holds a folder outside a collection ({@link checkNavigationFixture}).
+ * @throws Error when `root` holds a folder outside a collection ({@link CheckedNavigationSource}).
  */
 export async function serveNavigation(
   page: Page,
   root: FixtureNode = FAMILY,
   pageSize = 200,
 ): Promise<NavigationApi> {
-  checkNavigationFixture(root);
   const api: NavigationApi = {
-    source: new MemoryNavigationSource(root),
+    source: new CheckedNavigationSource(root),
     calls: [],
     unavailable: false,
   };

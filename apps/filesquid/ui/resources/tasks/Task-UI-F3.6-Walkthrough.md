@@ -4,6 +4,8 @@
 
 Task UI-F3.6, "MVP gate preparation: the UI suites pass on Linux" ([plan row](../plan.md)), prepares the MVP gate, global [Task FS-3.9](../../../../../resources/implementation-plan.md#task-fs-3.9). The gate has no human tester in this run, so every UI verification command that runs on Linux has to pass on `main`. Requirements: [UI-S-013](../srs.md) (above), [UI-S-035](../srs.md) (production-build browsing performance), [UI-S-017](../srs.md) (the navigation tree in sections by kind), [UI-S-005](../srs.md) (label tables) and [API-S-021](../../../crates/api/resources/srs.md) (the navigation listing the fixtures stand in for).
 
+Covered by the preview suite (`playwright.preview.config.ts`, the 295 tests under `tests/e2e/preview/`, section 4) and by `tests/unit/e2e-navigation-fixture.test.ts`, which keeps the suite's navigation fixture inside the contract. Feature: [`production_test_suite_UI-S-013.feature`](../../tests/features/production_test_suite_UI-S-013.feature).
+
 Only test code changes. No product code, no requirement, no budget, no expected value and no strict-DOM excused line changes. No test is skipped, no retry is added and no assertion is removed.
 
 ## What ran and what did not
@@ -12,18 +14,19 @@ Every run on this page was made on 2026-12-12 in a Linux container (4 cores, Nod
 
 | Command | Where | Before the fixes | After the fixes |
 |---|---|---|---|
-| `npm test` (Vitest) | `apps/filesquid/ui` | 2,976 passed, 1 skipped, 130 files | 2,980 passed, 1 skipped, 131 files |
+| `npm test` (Vitest) | `apps/filesquid/ui` | 2,976 passed, 1 skipped, 130 files | 2,981 passed, 1 skipped, 131 files |
 | `npm run build` (`tsc --noEmit`, `vite build`) | `apps/filesquid/ui` | passed | passed |
 | `npm run lint` (ESLint) and `npx prettier --check .` | `apps/filesquid/ui` | passed | passed |
 | `npm test` (Vitest) | `apps/imagesquid` | 1 failed, 31 passed, 1 skipped | 34 passed, 1 skipped |
-| Preview suite, `playwright.preview.config.ts` | `apps/filesquid/ui` | run 1: 13 failed, 282 passed | run 2: 295 passed; run 3: 1 failed, 294 passed; run 4: 295 passed |
+| Preview suite, `playwright.preview.config.ts` | `apps/filesquid/ui` | run 1: 13 failed, 282 passed | run 2: 295 passed; run 3: 1 failed, 294 passed; run 4: 295 passed; run 5: 1 failed, 294 passed; run 6: 295 passed |
 | Performance suite, `playwright.performance.config.ts` | `apps/filesquid/ui` | not run before the fixes | 31 passed |
 | `npm run test:e2e` | `apps/filesquid/ui` | **not run** | **not run** |
 
 - The skipped Vitest test in each package is the existing `it.skipIf` of `tests/unit/test-scripts.test.ts`, which does not run as the root user. This task did not add it.
 - **`npm run test:e2e` was not run, and neither was the server-backed suite** (`playwright.config.ts`). `tests/support/run-e2e.mjs` runs the server-backed suite first, and that suite's web server command is `npm run build && cd .. && cargo run -q -p filesquid-server`: it builds `filesquid-server` with Cargo. This machine builds no Rust in this task and holds no built `filesquid-server`, so the command was not started. Its other two suites are the preview and performance suites above, which were run by themselves. This is a gap for the gate report: the server-backed suite has to run on a machine that builds Rust.
-- Preview runs 2 and 3 ran with the navigation fixture fixed (cause A below) and before the four flaky tests were fixed. Run 4 ran with every fix. Four runs are not proof that the suite never fails: Task UI-F2.23 keeps the sweep of every one-shot style read and its ten runs in a row.
-- No coverage report: the ADRs approve no coverage tool for these packages, so none was run.
+- Preview runs 2 and 3 ran with the navigation fixture fixed (cause A below) and before the four flaky tests were fixed. Run 4 ran with those fixes. Run 5, made after the first review round, failed in a fifth test of the same kind; run 6 ran with that fixed too and is the last run. **The preview suite is not proven stable**: it passed in three of the five runs made after cause A was fixed, each failing run led to a fix, and only run 6 ran with every fix. Task UI-F2.23 keeps the sweep of every one-shot style read and its ten runs in a row.
+- **No coverage report.** No coverage tool is approved by an ADR for these packages ([ADR 017](../../../../../resources/architecture/017-test-runners-and-reporting.md) names the runners and the reporters, and no coverage tool), so none was run and no coverage figure is claimed.
+- **Raw output.** The blocks below are the captured output of the runs, with two kinds of line left out and nothing reworded: the `[WebServer]` lines of the preview server (the proxy's `ECONNREFUSED` notes for requests the fakes do not answer; 28,439 lines in run 1 and 23,402 in run 4), and, for the preview runs other than the last, the lines of passing tests. The last preview run (run 6) and the performance run keep every test line.
 
 ## 1. The pinned Chromium launches
 
@@ -52,16 +55,16 @@ page text: ok
 
 ## 2. `npm test`, `npm run build` and lint in `apps/filesquid/ui`
 
-All three passed on `main` with no change. The runs below are the final ones, with the changes of this task (one more test file, four more tests).
+All three passed on `main` with no change. The runs below are the final ones, with the changes of this task (one more test file, five more tests).
 
 `npm test`:
 
 ```text
 
  Test Files  131 passed (131)
-      Tests  2980 passed | 1 skipped (2981)
-   Start at  17:23:57
-   Duration  50.28s (transform 5.32s, setup 3.11s, import 21.46s, tests 60.32s, environment 47.94s)
+      Tests  2981 passed | 1 skipped (2982)
+   Start at  17:40:18
+   Duration  35.81s (transform 3.79s, setup 2.58s, import 15.18s, tests 39.96s, environment 36.85s)
 
 JUNIT report written to apps/filesquid/ui/tests/allure-results/vitest-junit.xml
 exit 0
@@ -337,9 +340,9 @@ The shared fixture `FAMILY` of `tests/e2e/support/navigation-api.ts` held a fold
 
 **Fix (test only).**
 
-- `tests/e2e/support/navigation-api.ts`: `FAMILY` no longer holds the folder under the library. Its collections, the two folders inside `Photos` and the virtual collection stay. `serveNavigation` now refuses, when a test sets it up, a fixture with a folder outside a collection (`checkNavigationFixture`), naming the folder and API-S-021, so such a fixture stops with the reason and not with an empty tree.
+- `tests/e2e/support/navigation-api.ts`: `FAMILY` no longer holds the folder under the library. Its collections, the two folders inside `Photos` and the virtual collection stay. The fake now holds its tree in a `CheckedNavigationSource`, which refuses a tree with a folder outside a collection (`checkNavigationFixture`), naming the folder and API-S-021, both when a test sets the fake up and when a test replaces the served tree (`api.source.replace`). Such a fixture stops with the reason and not with an empty tree. The check on `replace` was added after the first review round, test first.
 - `tests/e2e/preview/navigation.spec.ts`: the `navigation.change` test renamed the removed folder. It now renames the collection `Hobbies` on the same level and also asserts that the old name is gone. Its assertions on the calls (only the level `l1` is read again) and on the page not reloading are unchanged.
-- `tests/unit/e2e-navigation-fixture.test.ts` (new, written first): the check names the folders outside a collection and only those; `serveNavigation`'s check refuses such a tree; every level of `FAMILY` passes the UI's own `parseNavigationPage`; `FAMILY` still holds what the specs use.
+- `tests/unit/e2e-navigation-fixture.test.ts` (new, written first): the check names the folders outside a collection and only those; `serveNavigation`'s check refuses such a tree; a replaced tree is refused the same way, changes nothing and announces nothing; every level of `FAMILY` passes the UI's own `parseNavigationPage`; `FAMILY` still holds what the specs use.
 
 The new unit test before the fix (4 failed) and after it:
 
@@ -361,6 +364,24 @@ AssertionError: expected [ 'collection', 'collection', …(2) ] to deeply equal 
  ✓ tests/unit/e2e-navigation-fixture.test.ts (4 tests) 6ms
  Test Files  1 passed (1)
       Tests  4 passed (4)
+```
+
+The test of the check on `replace`, before `CheckedNavigationSource` existed and after:
+
+```text
+     ✓ names the folders that are in no collection, and only those 2ms
+     ✓ refuses a tree with a folder outside a collection, naming the folder and the rule 1ms
+     ✓ serves by default a tree whose every level passes the UI's contract check 1ms
+     ✓ still holds a collection with folders, a second collection and a virtual collection 0ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  tests/unit/e2e-navigation-fixture.test.ts > the navigation fixture of the Playwright suites (API-S-021) > refuses the same tree when a test replaces the served one, and keeps the old tree
+TypeError: CheckedNavigationSource is not a constructor
+      Tests  1 failed | 4 passed (5)
+```
+
+```text
+ ✓ tests/unit/e2e-navigation-fixture.test.ts (5 tests) 10ms
+      Tests  5 passed (5)
 ```
 
 ### Runs 2 and 3, with cause A fixed: 295 passed, then 1 failed and 294 passed
@@ -401,7 +422,7 @@ Running 295 tests using 2 workers
 exit 1
 ```
 
-### Flaky tests (4): each failed in one run of three and passed in the others
+### Flaky tests (4 in runs 1 to 3): each failed in one run and passed in the others
 
 | Test | Failed in | What it read | Cause | Fix |
 |---|---|---|---|---|
@@ -431,6 +452,357 @@ exit 0
 Running 295 tests using 2 workers
 
   295 passed (1.7m)
+exit 0
+```
+
+### Run 5, after the first review round: 1 failed, 294 passed
+
+A fifth test of the same kind as the first row of the table failed: `file-panel.spec.ts`, dark theme, "File info (35): …", read the filter's border colour once as `rgb(116, 116, 116)` for `rgb(117, 117, 117)`.
+
+```text
+Running 295 tests using 2 workers
+
+  ✘   64 [chromium] › tests/e2e/preview/file-panel.spec.ts:102:5 › dark theme › File info (35): header, tab, filter, count, rows and footer (423ms)
+
+  1) [chromium] › tests/e2e/preview/file-panel.spec.ts:102:5 › dark theme › File info (35): header, tab, filter, count, rows and footer
+
+    Error: expect(received).toMatchObject(expected)
+
+    - Expected  - 1
+    + Received  + 1
+
+      Object {
+        "background": "rgb(28, 28, 28)",
+    -   "borderColour": "rgb(117, 117, 117)",
+    +   "borderColour": "rgb(116, 116, 116)",
+        "borderWidth": "1px",
+        "radius": "6px",
+        "size": "13px",
+      }
+
+      143 |       });
+      144 |       expect(await endEdge(tab)).toEqual({ width: "2px", colour: rgbOf(c.primary) });
+    > 145 |       expect(await look(details.locator("input.filter"))).toMatchObject({
+          |                                                           ^
+      146 |         size: "13px",
+      147 |         borderWidth: await renderedBorder(page, "1.5px"),
+      148 |         borderColour: rgbOf(c.control),
+        at apps/filesquid/ui/tests/e2e/preview/file-panel.spec.ts:145:59
+
+    Error Context: tests/test-results/file-panel-dark-theme-File-6a3c9-ilter-count-rows-and-footer-chromium/error-context.md
+
+  1 failed
+    [chromium] › tests/e2e/preview/file-panel.spec.ts:102:5 › dark theme › File info (35): header, tab, filter, count, rows and footer
+  294 passed (1.5m)
+exit 1
+```
+
+**Fix.** The same value had now failed in two panels: the border colour of a control (`--fs-outline-control`), read once at start. So each of the suite's one-shot reads of a look that expects that colour is polled, in `drive-view.spec.ts`, `file-panel.spec.ts`, `first-use.spec.ts`, `import.spec.ts` (two reads), `logs-view.spec.ts`, `mockup-fidelity.spec.ts` and `search.spec.ts`. Expected values unchanged. The other one-shot style reads of the suite stay with Task UI-F2.23.
+
+### Run 6, with every fix: 295 passed
+
+Every line of the run except the `[WebServer]` lines:
+
+```text
+Running 295 tests using 2 workers
+
+  ✓    1 [chromium] › tests/e2e/preview/client-events.spec.ts:112:3 › delivery › sends a console warning as one event with a level, the fixed component, a code and an ID, no text (337ms)
+  ✓    2 [chromium] › tests/e2e/preview/drive-view.spec.ts:89:5 › light theme › the list (mockup 05, UI-S-026): regions, columns and constants (632ms)
+  ✓    4 [chromium] › tests/e2e/preview/drive-view.spec.ts:199:5 › light theme › sorting and folder placement are sent to the API and saved as preferences (282ms)
+  ✓    5 [chromium] › tests/e2e/preview/drive-view.spec.ts:224:5 › light theme › the grid (mockup 06): tiles, Sort button and menu (363ms)
+  ✓    6 [chromium] › tests/e2e/preview/drive-view.spec.ts:287:5 › light theme › selection (mockup 11): bulk bar, scope and the header checkbox (350ms)
+  ✓    7 [chromium] › tests/e2e/preview/drive-view.spec.ts:333:5 › light theme › menus (mockup 10): the New menu and the item menu (359ms)
+  ✓    8 [chromium] › tests/e2e/preview/drive-view.spec.ts:371:5 › light theme › rename (mockups 14, 44): the dialog, its refusals and the write (1.2s)
+  ✓    3 [chromium] › tests/e2e/preview/client-events.spec.ts:135:3 › delivery › retries after a 429 no sooner than Retry-After, with the same events, each journaled once (3.1s)
+  ✓    9 [chromium] › tests/e2e/preview/drive-view.spec.ts:441:5 › light theme › remove (mockup 14): the toast with the version and Undo (429ms)
+  ✓   11 [chromium] › tests/e2e/preview/drive-view.spec.ts:474:5 › light theme › move or copy (mockup 13): the dialog, the destination tree and the honest refusal (454ms)
+  ✓   12 [chromium] › tests/e2e/preview/drive-view.spec.ts:540:5 › light theme › Download as ZIP (mockup 12): the dialog, no save path, and the caps (328ms)
+  ✓   13 [chromium] › tests/e2e/preview/drive-view.spec.ts:89:5 › dark theme › the list (mockup 05, UI-S-026): regions, columns and constants (400ms)
+  ✓   14 [chromium] › tests/e2e/preview/drive-view.spec.ts:199:5 › dark theme › sorting and folder placement are sent to the API and saved as preferences (269ms)
+  ✓   10 [chromium] › tests/e2e/preview/client-events.spec.ts:158:5 › delivery › retries after a 401 with backoff from 1 s, never merging events (2.0s)
+  ✓   15 [chromium] › tests/e2e/preview/drive-view.spec.ts:224:5 › dark theme › the grid (mockup 06): tiles, Sort button and menu (363ms)
+  ✓   17 [chromium] › tests/e2e/preview/drive-view.spec.ts:287:5 › dark theme › selection (mockup 11): bulk bar, scope and the header checkbox (372ms)
+  ✓   18 [chromium] › tests/e2e/preview/drive-view.spec.ts:333:5 › dark theme › menus (mockup 10): the New menu and the item menu (362ms)
+  ✓   16 [chromium] › tests/e2e/preview/client-events.spec.ts:158:5 › delivery › retries after a 403 with backoff from 1 s, never merging events (2.0s)
+  ✓   19 [chromium] › tests/e2e/preview/drive-view.spec.ts:371:5 › dark theme › rename (mockups 14, 44): the dialog, its refusals and the write (1.2s)
+  ✓   21 [chromium] › tests/e2e/preview/drive-view.spec.ts:441:5 › dark theme › remove (mockup 14): the toast with the version and Undo (421ms)
+  ✓   22 [chromium] › tests/e2e/preview/drive-view.spec.ts:474:5 › dark theme › move or copy (mockup 13): the dialog, the destination tree and the honest refusal (440ms)
+  ✓   23 [chromium] › tests/e2e/preview/drive-view.spec.ts:540:5 › dark theme › Download as ZIP (mockup 12): the dialog, no save path, and the caps (337ms)
+  ✓   20 [chromium] › tests/e2e/preview/client-events.spec.ts:158:5 › delivery › retries after a 503 with backoff from 1 s, never merging events (2.0s)
+  ✓   24 [chromium] › tests/e2e/preview/drive-view.spec.ts:576:1 › the loading state (mockup 33): placeholder rows and the footer line (1.9s)
+  ✓   25 [chromium] › tests/e2e/preview/client-events.spec.ts:158:5 › delivery › retries after a network failure with backoff from 1 s, never merging events (2.0s)
+  ✓   26 [chromium] › tests/e2e/preview/drive-view.spec.ts:596:1 › the storage block (UI-S-025) shows the bytes the open library keeps and the free space (956ms)
+  ✓   27 [chromium] › tests/e2e/preview/client-events.spec.ts:171:3 › delivery › splits a refused batch into single events, each delivered once as its own entry (244ms)
+  ✓   28 [chromium] › tests/e2e/preview/drive-view.spec.ts:611:1 › Recent (mockup 15) says the host does not serve it yet; the view stays under the shell (180ms)
+  ✓   29 [chromium] › tests/e2e/preview/client-events.spec.ts:189:3 › delivery › replaces an event the route refuses on its own with one client_event_refused event (271ms)
+  ✓   30 [chromium] › tests/e2e/preview/drive-view.spec.ts:625:1 › the sidebar filter narrows only the current view and is sent to the API (305ms)
+  ✓   31 [chromium] › tests/e2e/preview/client-events.spec.ts:242:3 › storage › writes each queued event through to IndexedDB as it is queued, before any page close (276ms)
+  ✓   32 [chromium] › tests/e2e/preview/drive-view.spec.ts:637:1 › a failed view read shows the error state with Try again, which reads again (mockup 56) (245ms)
+  ✓   34 [chromium] › tests/e2e/preview/drive-view.spec.ts:663:1 › the Browsing settings (mockup 32) save through the API and come back on a reload (621ms)
+  ✓   35 [chromium] › tests/e2e/preview/drive-view.spec.ts:704:1 › the navigation choices on the device move to the API once and the key is removed (UI-S-017) (283ms)
+  ✓   36 [chromium] › tests/e2e/preview/drive-view.spec.ts:730:1 › a host with no preference store keeps working and says so in Settings (179ms)
+  ✓   37 [chromium] › tests/e2e/preview/file-browser.spec.ts:96:1 › the browser is a defined element and lists display names in the list layout from the label table (202ms)
+  ✓   38 [chromium] › tests/e2e/preview/file-browser.spec.ts:140:1 › a file row shows size, type hint, modified date and version (171ms)
+  ✓   39 [chromium] › tests/e2e/preview/file-browser.spec.ts:152:1 › computed token values are exact in the browser in light and dark (258ms)
+  ✓   40 [chromium] › tests/e2e/preview/file-browser.spec.ts:175:1 › opening a folder updates the breadcrumb and the address, and Back returns (337ms)
+  ✓   41 [chromium] › tests/e2e/preview/file-browser.spec.ts:196:1 › an image previews through a content handle that is used only as the media src (315ms)
+  ✓   42 [chromium] › tests/e2e/preview/file-browser.spec.ts:231:1 › a handle that fails is replaced once; a second failure shows the error and mints no third (263ms)
+  ✓   43 [chromium] › tests/e2e/preview/file-browser.spec.ts:247:1 › a video resumes at the same position and paused state after one new handle (390ms)
+  ✓   44 [chromium] › tests/e2e/preview/file-browser.spec.ts:283:1 › audio plays natively and is named by the display name (271ms)
+  ✓   45 [chromium] › tests/e2e/preview/file-browser.spec.ts:296:1 › text previews through one ranged read of the first 64 KiB and says it is cut (246ms)
+  ✓   46 [chromium] › tests/e2e/preview/file-browser.spec.ts:312:1 › a format it cannot show says so and shows no viewer (276ms)
+  ✓   47 [chromium] › tests/e2e/preview/file-browser.spec.ts:342:1 › the viewer steps through files, closes with Escape and returns focus to the row (281ms)
+  ✓   48 [chromium] › tests/e2e/preview/file-browser.spec.ts:369:1 › an upload is one PUT of the client's facts that creates the file's own object (217ms)
+  ✓   49 [chromium] › tests/e2e/preview/file-browser.spec.ts:403:1 › an upload inside a folder of the collection names that folder (230ms)
+  ✓   50 [chromium] › tests/e2e/preview/file-browser.spec.ts:423:1 › where no collection is shown an upload is refused before any dialog or request, in light and dark (349ms)
+  ✓   51 [chromium] › tests/e2e/preview/file-browser.spec.ts:472:1 › a rename posts to the renames route, never to moves, and shows the new display name (292ms)
+  ✓   52 [chromium] › tests/e2e/preview/file-browser.spec.ts:501:1 › a refused rename shows the label for its reason and keeps the display name (226ms)
+  ✓   53 [chromium] › tests/e2e/preview/file-browser.spec.ts:520:1 › writes are single calls: new folder, move, remove and Undo (441ms)
+  ✓   54 [chromium] › tests/e2e/preview/file-browser.spec.ts:567:1 › a refused write shows the label for its reason and changes nothing (215ms)
+  ✓   55 [chromium] › tests/e2e/preview/file-browser.spec.ts:582:1 › a long folder is virtualised, pages in on demand and stays keyboard reachable (344ms)
+  ✓   56 [chromium] › tests/e2e/preview/file-browser.spec.ts:622:1 › the layout does not scroll sideways at 320 px, at 200 % text size, or both, in list and grid (219ms)
+  ✓   57 [chromium] › tests/e2e/preview/file-browser.spec.ts:639:1 › motion stops under reduced motion and focus is the 2px --fs-focus-ring ring (216ms)
+  ✓   58 [chromium] › tests/e2e/preview/file-browser.spec.ts:666:1 › a failed listing shows the error state with Try again, and retrying loads it (229ms)
+  ✓   59 [chromium] › tests/e2e/preview/file-panel.spec.ts:102:5 › light theme › File info (35): header, tab, filter, count, rows and footer (505ms)
+  ✓   60 [chromium] › tests/e2e/preview/file-panel.spec.ts:227:5 › light theme › Versions (26): Back, count, eyebrow, rows, Current, menu and note (575ms)
+  ✓   61 [chromium] › tests/e2e/preview/file-panel.spec.ts:359:5 › light theme › restore (27): the dialog, one call with the label, and the new current version (640ms)
+  ✓   33 [chromium] › tests/e2e/preview/client-events.spec.ts:253:3 › storage › a full queue spills into IndexedDB and loses nothing (9.4s)
+  ✓   62 [chromium] › tests/e2e/preview/file-panel.spec.ts:482:5 › light theme › panel states (25): loading, no match and error keep the header, tabs and filter (436ms)
+  ✓   63 [chromium] › tests/e2e/preview/client-events.spec.ts:263:3 › storage › events persisted at page close are delivered, oldest first, on the next open (458ms)
+  ✓   64 [chromium] › tests/e2e/preview/file-panel.spec.ts:559:5 › light theme › keyboard: the tab, the history button and the dialog keep focus where it belongs (413ms)
+  ✓   65 [chromium] › tests/e2e/preview/client-events.spec.ts:313:3 › the one gap › counts the events it could not keep when IndexedDB is unavailable, and sends it at page close (165ms)
+  ✓   67 [chromium] › tests/e2e/preview/client-events.spec.ts:338:3 › the one gap › counts them too when IndexedDB refuses a write (182ms)
+  ✓   66 [chromium] › tests/e2e/preview/file-panel.spec.ts:102:5 › dark theme › File info (35): header, tab, filter, count, rows and footer (597ms)
+  ✓   69 [chromium] › tests/e2e/preview/file-panel.spec.ts:227:5 › dark theme › Versions (26): Back, count, eyebrow, rows, Current, menu and note (629ms)
+  ✓   68 [chromium] › tests/e2e/preview/first-use.spec.ts:78:5 › light theme › first use (57, UI-S-034): the dialog over the welcome screen, region by region (916ms)
+  ✓   71 [chromium] › tests/e2e/preview/first-use.spec.ts:226:5 › light theme › first use creates the library with its name and then its first collection (363ms)
+  ✓   70 [chromium] › tests/e2e/preview/file-panel.spec.ts:359:5 › dark theme › restore (27): the dialog, one call with the label, and the new current version (731ms)
+  ✓   72 [chromium] › tests/e2e/preview/first-use.spec.ts:268:5 › light theme › a failure after the library exists keeps it and offers Try again for the collection (410ms)
+  ✓   74 [chromium] › tests/e2e/preview/first-use.spec.ts:297:5 › light theme › Cancel closes the first-use dialog without a request, and Create opens it again (269ms)
+  ✓   73 [chromium] › tests/e2e/preview/file-panel.spec.ts:482:5 › dark theme › panel states (25): loading, no match and error keep the header, tabs and filter (554ms)
+  ✓   75 [chromium] › tests/e2e/preview/first-use.spec.ts:312:5 › light theme › recent libraries (01, UI-S-027): name, opened time and free space, and a volume that cannot be read (334ms)
+  ✓   77 [chromium] › tests/e2e/preview/first-use.spec.ts:390:5 › light theme › Open on a recent library that is open now goes to its page; one that is not runs the Open flow (325ms)
+  ✓   76 [chromium] › tests/e2e/preview/file-panel.spec.ts:559:5 › dark theme › keyboard: the tab, the history button and the dialog keep focus where it belongs (477ms)
+  ✓   79 [chromium] › tests/e2e/preview/host-indicator.spec.ts:96:1 › the indicator is a defined custom element in the shell header, named from the label table (172ms)
+  ✓   78 [chromium] › tests/e2e/preview/first-use.spec.ts:407:5 › light theme › the library page (41, 09): the library's name, and Free space from its facts (251ms)
+  ✓   80 [chromium] › tests/e2e/preview/host-indicator.spec.ts:110:1 › the desktop host says only you can read your files, and shows the not-enrolled state (166ms)
+  ✓   81 [chromium] › tests/e2e/preview/first-use.spec.ts:441:5 › light theme › the library page says so when the volume cannot be read, with no figure (164ms)
+  ✓   82 [chromium] › tests/e2e/preview/host-indicator.spec.ts:124:1 › a server names its operator, who can read the files, and states the at-rest duty (166ms)
+  ✓   84 [chromium] › tests/e2e/preview/host-indicator.spec.ts:137:1 › a server without an operator name uses the unnamed-operator label (154ms)
+  ✓   85 [chromium] › tests/e2e/preview/host-indicator.spec.ts:149:1 › the browser host says files are decrypted only in this browser (140ms)
+  ✓   83 [chromium] › tests/e2e/preview/first-use.spec.ts:452:5 › light theme › the rebuild job (04, UI-S-027): running, paused, resumed, cancelled (515ms)
+  ✓   86 [chromium] › tests/e2e/preview/host-indicator.spec.ts:162:1 › enrolled backup and sync are shown apart from the host, as ciphertext only (178ms)
+  ✓   87 [chromium] › tests/e2e/preview/first-use.spec.ts:549:5 › light theme › the rebuild job finishes over the event channel and shows its report and errors (267ms)
+  ✓   88 [chromium] › tests/e2e/preview/host-indicator.spec.ts:187:1 › a host.change event updates the indicator without a reload or another read (189ms)
+  ✓   90 [chromium] › tests/e2e/preview/host-indicator.spec.ts:209:1 › events.resync makes the indicator read the descriptor again (189ms)
+  ✓   89 [chromium] › tests/e2e/preview/first-use.spec.ts:621:5 › light theme › a library's own rebuild is followed inside the shell and finishes (295ms)
+  ✓   92 [chromium] › tests/e2e/preview/first-use.spec.ts:78:5 › dark theme › first use (57, UI-S-034): the dialog over the welcome screen, region by region (796ms)
+  ✓   91 [chromium] › tests/e2e/preview/host-indicator.spec.ts:222:1 › loading shows no host until the descriptor arrives (963ms)
+  ✓   93 [chromium] › tests/e2e/preview/first-use.spec.ts:226:5 › dark theme › first use creates the library with its name and then its first collection (307ms)
+  ✓   94 [chromium] › tests/e2e/preview/host-indicator.spec.ts:234:1 › a failed read shows the error state and never a guessed host, then Retry recovers (311ms)
+  ✓   96 [chromium] › tests/e2e/preview/host-indicator.spec.ts:256:1 › the header shows a compact badge with the short host label, not the statement (200ms)
+  ✓   95 [chromium] › tests/e2e/preview/first-use.spec.ts:268:5 › dark theme › a failure after the library exists keeps it and offers Try again for the collection (415ms)
+  ✓   97 [chromium] › tests/e2e/preview/host-indicator.spec.ts:271:1 › Enter opens the popover with the full statement; Escape closes it and returns focus (219ms)
+  ✓   98 [chromium] › tests/e2e/preview/first-use.spec.ts:297:5 › dark theme › Cancel closes the first-use dialog without a request, and Create opens it again (281ms)
+  ✓   99 [chromium] › tests/e2e/preview/host-indicator.spec.ts:297:1 › Privacy settings opens the Settings page, whose Privacy section has the full statement (342ms)
+  ✓  100 [chromium] › tests/e2e/preview/first-use.spec.ts:312:5 › dark theme › recent libraries (01, UI-S-027): name, opened time and free space, and a volume that cannot be read (286ms)
+  ✓  102 [chromium] › tests/e2e/preview/first-use.spec.ts:390:5 › dark theme › Open on a recent library that is open now goes to its page; one that is not runs the Open flow (334ms)
+  ✓  101 [chromium] › tests/e2e/preview/host-indicator.spec.ts:333:1 › computed token values are exact in light and dark (UI-S-024, mockup 40) (639ms)
+  ✓  103 [chromium] › tests/e2e/preview/first-use.spec.ts:407:5 › dark theme › the library page (41, 09): the library's name, and Free space from its facts (209ms)
+  ✓  105 [chromium] › tests/e2e/preview/first-use.spec.ts:441:5 › dark theme › the library page says so when the volume cannot be read, with no figure (166ms)
+  ✓  104 [chromium] › tests/e2e/preview/host-indicator.spec.ts:378:1 › the badge is reachable by keyboard and has a visible focus outline (256ms)
+  ✓  107 [chromium] › tests/e2e/preview/import.spec.ts:128:5 › light theme › destination step (mockup 52): regions, strings and constants, nothing sent before a destination (418ms)
+  ✓  106 [chromium] › tests/e2e/preview/first-use.spec.ts:452:5 › dark theme › the rebuild job (04, UI-S-027): running, paused, resumed, cancelled (562ms)
+  ✓  109 [chromium] › tests/e2e/preview/first-use.spec.ts:549:5 › dark theme › the rebuild job finishes over the event channel and shows its report and errors (264ms)
+  ✓  108 [chromium] › tests/e2e/preview/import.spec.ts:219:5 › light theme › choosing a folder in the tree enables the start control, which plans with the destination's IDs (427ms)
+  ✓  110 [chromium] › tests/e2e/preview/first-use.spec.ts:621:5 › dark theme › a library's own rebuild is followed inside the shell and finishes (283ms)
+  ✓  111 [chromium] › tests/e2e/preview/import.spec.ts:250:5 › light theme › opening from a collection's New menu starts with that collection chosen (348ms)
+  ✓  112 [chromium] › tests/e2e/preview/library.spec.ts:61:1 › the start page offers create, open and recover in the active vocabulary (163ms)
+  ✓  114 [chromium] › tests/e2e/preview/library.spec.ts:94:1 › (1) create asks for a folder, passes the location ID on and shows the library, with no path (244ms)
+  ✓  115 [chromium] › tests/e2e/preview/library.spec.ts:126:1 › (1) open passes the location ID to the open route (223ms)
+  ✓  116 [chromium] › tests/e2e/preview/library.spec.ts:140:1 › (1) recover opens the copy, starts its rebuild job expecting the opened revision and repairs nothing (208ms)
+  ✓  117 [chromium] › tests/e2e/preview/library.spec.ts:167:1 › (1) copy asks for a destination and passes it as destination_location_id (220ms)
+  ✓  118 [chromium] › tests/e2e/preview/library.spec.ts:194:1 › (1) copy of a library the host has not open sends the initial revision for the API to refuse (190ms)
+  ✓  119 [chromium] › tests/e2e/preview/library.spec.ts:214:1 › (1) copy of a library the host does not know reads its facts, sends no copy and says so (195ms)
+  ✓  113 [chromium] › tests/e2e/preview/import.spec.ts:262:5 › light theme › planning is shown without a percentage, then the review (mockup 18): regions, strings and constants (1.5s)
+  ✓  120 [chromium] › tests/e2e/preview/library.spec.ts:230:1 › (2) a cancelled folder choice sends no library request and says nothing changed (231ms)
+  ✓  122 [chromium] › tests/e2e/preview/library.spec.ts:244:1 › (3) 503 unavailable is the unavailable state with its reason and a Retry, and the choices stay (313ms)
+  ✓  121 [chromium] › tests/e2e/preview/import.spec.ts:354:5 › light theme › Cancel discards the plan and starts nothing; the review comes before any job (413ms)
+  ✓  123 [chromium] › tests/e2e/preview/library.spec.ts:271:1 › (4) confirm sends the consent for exactly the named objects and shows each result (272ms)
+  ✓  124 [chromium] › tests/e2e/preview/import.spec.ts:373:5 › light theme › Upload starts the job, opens the Jobs panel (mockup 19) and the footer shows the progress (476ms)
+  ✓  125 [chromium] › tests/e2e/preview/library.spec.ts:308:1 › (4) cancel and Escape send nothing and return focus to the opener (313ms)
+  ✓  127 [chromium] › tests/e2e/preview/library.spec.ts:331:1 › (4) a refused repair says nothing was changed and shows no result (254ms)
+  ✓  126 [chromium] › tests/e2e/preview/import.spec.ts:128:5 › dark theme › destination step (mockup 52): regions, strings and constants, nothing sent before a destination (411ms)
+  ✓  128 [chromium] › tests/e2e/preview/library.spec.ts:346:1 › (5) the Monitor's W010 note links to the library's repair offer (254ms)
+  ✓  129 [chromium] › tests/e2e/preview/import.spec.ts:219:5 › dark theme › choosing a folder in the tree enables the start control, which plans with the destination's IDs (417ms)
+  ✓  130 [chromium] › tests/e2e/preview/library.spec.ts:399:1 › colours come from tokens in light and dark (453ms)
+  ✓  131 [chromium] › tests/e2e/preview/import.spec.ts:250:5 › dark theme › opening from a collection's New menu starts with that collection chosen (338ms)
+  ✓  132 [chromium] › tests/e2e/preview/logs-view.spec.ts:105:5 › light theme › Logs (38): head, filter row and chips match the mockup (329ms)
+  ✓  134 [chromium] › tests/e2e/preview/logs-view.spec.ts:166:5 › light theme › Logs (38): the search field and the five chips (266ms)
+  ✓  135 [chromium] › tests/e2e/preview/logs-view.spec.ts:210:5 › light theme › Logs (38): the table, its rows, outcome chips, journal-only tags and the selected row (320ms)
+  ✓  136 [chromium] › tests/e2e/preview/logs-view.spec.ts:322:5 › light theme › Logs (38): the line under the rows, Load older and the footer (237ms)
+  ✓  133 [chromium] › tests/e2e/preview/import.spec.ts:262:5 › dark theme › planning is shown without a percentage, then the review (mockup 18): regions, strings and constants (1.4s)
+  ✓  137 [chromium] › tests/e2e/preview/logs-view.spec.ts:359:5 › light theme › Logs (38): the 360 px detail panel and its rows (442ms)
+  ✓  138 [chromium] › tests/e2e/preview/import.spec.ts:354:5 › dark theme › Cancel discards the plan and starts nothing; the review comes before any job (394ms)
+  ✓  140 [chromium] › tests/e2e/preview/import.spec.ts:373:5 › dark theme › Upload starts the job, opens the Jobs panel (mockup 19) and the footer shows the progress (413ms)
+  ✓  139 [chromium] › tests/e2e/preview/logs-view.spec.ts:437:5 › light theme › Download logs (39): the dialog, scope, formats, note, file name and buttons (804ms)
+  ✓  142 [chromium] › tests/e2e/preview/logs-view.spec.ts:105:5 › dark theme › Logs (38): head, filter row and chips match the mockup (365ms)
+  ✓  141 [chromium] › tests/e2e/preview/import.spec.ts:459:5 › light theme, Jobs panel and refusals › the Jobs panel (mockup 19): button, panel, blocks, chips, bars, controls, files and note (469ms)
+  ✓  143 [chromium] › tests/e2e/preview/logs-view.spec.ts:166:5 › dark theme › Logs (38): the search field and the five chips (298ms)
+  ✓  144 [chromium] › tests/e2e/preview/import.spec.ts:584:5 › light theme, Jobs panel and refusals › Retry puts one failed file back, Retry failed puts the rest back, Pause and Resume go through the job routes (474ms)
+  ✓  145 [chromium] › tests/e2e/preview/logs-view.spec.ts:210:5 › dark theme › Logs (38): the table, its rows, outcome chips, journal-only tags and the selected row (376ms)
+  ✓  146 [chromium] › tests/e2e/preview/import.spec.ts:601:5 › light theme, Jobs panel and refusals › a pending job whose files ended with a failure is waiting for the owner: no bar, Retry failed and Cancel (DE-1.8) (297ms)
+  ✓  147 [chromium] › tests/e2e/preview/logs-view.spec.ts:322:5 › dark theme › Logs (38): the line under the rows, Load older and the footer (291ms)
+  ✓  148 [chromium] › tests/e2e/preview/import.spec.ts:633:5 › light theme, Jobs panel and refusals › refusals (mockup 48): collection_not_found for a 404 of the plan, path_suffix_exhausted for a file, each with Dismiss (543ms)
+  ✓  149 [chromium] › tests/e2e/preview/logs-view.spec.ts:359:5 › dark theme › Logs (38): the 360 px detail panel and its rows (478ms)
+  ✓  150 [chromium] › tests/e2e/preview/import.spec.ts:673:5 › light theme, Jobs panel and refusals › a host that cannot name the collection yet refuses honestly and sends no plan request (375ms)
+  ✓  152 [chromium] › tests/e2e/preview/import.spec.ts:459:5 › dark theme, Jobs panel and refusals › the Jobs panel (mockup 19): button, panel, blocks, chips, bars, controls, files and note (372ms)
+  ✓  151 [chromium] › tests/e2e/preview/logs-view.spec.ts:437:5 › dark theme › Download logs (39): the dialog, scope, formats, note, file name and buttons (802ms)
+  ✓  154 [chromium] › tests/e2e/preview/logs-view.spec.ts:550:3 › behaviour › the sidebar shows Logs directly below Settings, current on the Logs view (194ms)
+  ✓  153 [chromium] › tests/e2e/preview/import.spec.ts:584:5 › dark theme, Jobs panel and refusals › Retry puts one failed file back, Retry failed puts the rest back, Pause and Resume go through the job routes (420ms)
+  ✓  155 [chromium] › tests/e2e/preview/logs-view.spec.ts:569:3 › behaviour › lists the journal newest first and says how many are shown (203ms)
+  ✓  156 [chromium] › tests/e2e/preview/import.spec.ts:601:5 › dark theme, Jobs panel and refusals › a pending job whose files ended with a failure is waiting for the owner: no bar, Retry failed and Cancel (DE-1.8) (324ms)
+  ✓  157 [chromium] › tests/e2e/preview/logs-view.spec.ts:582:3 › behaviour › pages: Load older adds the next page, with the cursor, until the end (284ms)
+  ✓  158 [chromium] › tests/e2e/preview/import.spec.ts:633:5 › dark theme, Jobs panel and refusals › refusals (mockup 48): collection_not_found for a 404 of the plan, path_suffix_exhausted for a file, each with Dismiss (590ms)
+  ✓  160 [chromium] › tests/e2e/preview/import.spec.ts:673:5 › dark theme, Jobs panel and refusals › a host that cannot name the collection yet refuses honestly and sends no plan request (298ms)
+  ✓  161 [chromium] › tests/e2e/preview/import.spec.ts:695:1 › the plan of a smaller upload shows its own counts and disables Upload when nothing is new (314ms)
+  ✓  159 [chromium] › tests/e2e/preview/logs-view.spec.ts:596:3 › behaviour › every filter narrows the list: range, library, operation, outcome and level (1.3s)
+  ✓  163 [chromium] › tests/e2e/preview/logs-view.spec.ts:635:3 › behaviour › searches by operation, by object ID and by operation ID (328ms)
+  ✓  164 [chromium] › tests/e2e/preview/logs-view.spec.ts:667:3 › behaviour › opens filtered from View in Logs: by file and by operation (171ms)
+  ✓  165 [chromium] › tests/e2e/preview/logs-view.spec.ts:691:3 › behaviour › the detail shows the entry and links View provenance and Show file to the file's panel (229ms)
+  ✓  162 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:89:5 › light theme › Description (28): tab, filter, count, rows, chips, actions and Add property (1.0s)
+  ✓  166 [chromium] › tests/e2e/preview/logs-view.spec.ts:713:3 › behaviour › a failed entry and a refusal are journal-only and offer no View provenance (287ms)
+  ✓  168 [chromium] › tests/e2e/preview/logs-view.spec.ts:729:3 › behaviour › a live entry is counted and added when the chip is chosen (265ms)
+  ✓  169 [chromium] › tests/e2e/preview/logs-view.spec.ts:753:3 › behaviour › downloads the filtered journal as JSON Lines, oldest first, with opaque ids only (248ms)
+  ✓  170 [chromium] › tests/e2e/preview/logs-view.spec.ts:782:3 › behaviour › downloads a time range as CSV with one header row, though the export took several requests (343ms)
+  ✓  167 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:241:5 › light theme › Add property (29): the dialog, the groups in the add order, one set and the new row (1.2s)
+  ✓  171 [chromium] › tests/e2e/preview/logs-view.spec.ts:817:3 › behaviour › shows a permission state with no entries for a caller who is not the owner (176ms)
+  ✓  173 [chromium] › tests/e2e/preview/logs-view.spec.ts:834:3 › behaviour › shows the empty state for an empty journal (178ms)
+  ✓  172 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:396:5 › light theme › edit and remove (28): one PUT, one POST, the rows and the announcements (637ms)
+  ✓  174 [chromium] › tests/e2e/preview/logs-view.spec.ts:842:3 › behaviour › shows no match with Clear filters, and the list returns when they are cleared (504ms)
+  ✓  176 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:119:5 › light theme › the shell frame (UI-S-025): sidebar, header, footer, controls and strings (412ms)
+  ✓  175 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:452:5 › light theme › panel states (25): empty, loading, no match and error keep the header, tabs and filter (652ms)
+  ✓  177 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:206:5 › light theme › the navigation tree as built (55, UI-S-017): eyebrows, 30 px rows, 16 px icons (278ms)
+  ✓  179 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:244:5 › light theme › welcome (01, UI-S-027): title, lead, cards, privacy box and footer (293ms)
+  ✓  178 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:520:5 › light theme › no match and keyboard: the filter, Escape in the dialog, and the focus ring (459ms)
+  ✓  180 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:300:5 › light theme › folder-choice unavailable (03) and the view states treatment (56) (341ms)
+  ✓  182 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:335:5 › light theme › library page (41, UI-S-027): facts rows, actions and the W010 note (364ms)
+  ✓  183 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:386:5 › light theme › repair consent (42) and results (43): dialog, scrim, chips and the refused box (280ms)
+  ✓  181 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:89:5 › dark theme › Description (28): tab, filter, count, rows, chips, actions and Add property (1.1s)
+  ✓  184 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:431:5 › light theme › Monitor (31) and its OCFL validation section (54) (297ms)
+  ✓  186 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:492:5 › light theme › host popover (40) and Settings (32): 372 px overlay, Appearance and About (265ms)
+  ✓  187 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:119:5 › dark theme › the shell frame (UI-S-025): sidebar, header, footer, controls and strings (353ms)
+  ✓  188 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:206:5 › dark theme › the navigation tree as built (55, UI-S-017): eyebrows, 30 px rows, 16 px icons (205ms)
+  ✓  185 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:241:5 › dark theme › Add property (29): the dialog, the groups in the add order, one set and the new row (1.3s)
+  ✓  189 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:244:5 › dark theme › welcome (01, UI-S-027): title, lead, cards, privacy box and footer (280ms)
+  ✓  191 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:300:5 › dark theme › folder-choice unavailable (03) and the view states treatment (56) (312ms)
+  ✓  190 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:396:5 › dark theme › edit and remove (28): one PUT, one POST, the rows and the announcements (631ms)
+  ✓  192 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:335:5 › dark theme › library page (41, UI-S-027): facts rows, actions and the W010 note (334ms)
+  ✓  194 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:386:5 › dark theme › repair consent (42) and results (43): dialog, scrim, chips and the refused box (378ms)
+  ✓  193 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:452:5 › dark theme › panel states (25): empty, loading, no match and error keep the header, tabs and filter (644ms)
+  ✓  195 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:431:5 › dark theme › Monitor (31) and its OCFL validation section (54) (312ms)
+  ✓  197 [chromium] › tests/e2e/preview/mockup-fidelity.spec.ts:492:5 › dark theme › host popover (40) and Settings (32): 372 px overlay, Appearance and About (291ms)
+  ✓  196 [chromium] › tests/e2e/preview/metadata-panel.spec.ts:520:5 › dark theme › no match and keyboard: the filter, Escape in the dialog, and the focus ring (454ms)
+  ✓  198 [chromium] › tests/e2e/preview/monitor-by-role.spec.ts:124:5 › light theme › a caller the admin routes refuse sees no Monitor button and no Logs row (179ms)
+  ✓  199 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:165:1 › the tree holds only its window of a 10,000-node level, counted over the whole level (1.2s)
+  ✓  201 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:204:1 › a capped level says so on screen under its last node, from the label table (510ms)
+  ✓  202 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:227:1 › End reaches the last of 10,000 nodes and Home the first, with one Tab stop (466ms)
+  ✓  203 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:252:1 › a pin beyond the cap opens by its handle and survives a reload (806ms)
+  ✓  204 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:270:3 › rows keep the look of mockup 55 in light (422ms)
+  ✓  205 [chromium] › tests/e2e/preview/navigation-tree-window.spec.ts:270:3 › rows keep the look of mockup 55 in dark (423ms)
+  ✓  206 [chromium] › tests/e2e/preview/navigation.spec.ts:65:1 › the live tree fills the shell's navigation slot, worded from the label table (129ms)
+  ✓  207 [chromium] › tests/e2e/preview/navigation.spec.ts:86:1 › a level is read page by page through next_cursor until it is null (143ms)
+  ✓  208 [chromium] › tests/e2e/preview/navigation.spec.ts:124:1 › a destination opens with a breadcrumb filled from ancestors (271ms)
+  ✓  209 [chromium] › tests/e2e/preview/navigation.spec.ts:145:1 › a deep link to a destination shows its breadcrumb after a reload (195ms)
+  ✓  210 [chromium] › tests/e2e/preview/navigation.spec.ts:157:1 › navigation.change reads only the named level again, without a reload (161ms)
+  ✓  211 [chromium] › tests/e2e/preview/navigation.spec.ts:181:1 › a 503 shows the unavailable state with Retry, never an empty tree (188ms)
+  ✓  212 [chromium] › tests/e2e/preview/navigation.spec.ts:198:1 › computed token values of the tree and breadcrumb are exact in light and dark (623ms)
+  ✓  213 [chromium] › tests/e2e/preview/ocfl-findings.spec.ts:174:1 › (1) an E023 finding shows with its code beside the degraded health reason (157ms)
+  ✓  214 [chromium] › tests/e2e/preview/ocfl-findings.spec.ts:200:1 › (2) the finding disappears after a clean revalidation's health.change, without a reload (265ms)
+  ✓  215 [chromium] › tests/e2e/preview/ocfl-findings.spec.ts:220:1 › (3) a W010 warning is listed apart from errors and health stays ok (165ms)
+  ✓  216 [chromium] › tests/e2e/preview/ocfl-findings.spec.ts:238:1 › (4) no location is rendered when the API withholds it (156ms)
+  ✓  200 [chromium] › tests/e2e/preview/monitor-by-role.spec.ts:140:5 › light theme › a direct visit to #/monitor shows stateDenied with no further admin call (6.3s)
+  ✓  217 [chromium] › tests/e2e/preview/ocfl-findings.spec.ts:250:1 › (5) the last and next run times come from the findings route; Validate now starts a run (274ms)
+  ✓  218 [chromium] › tests/e2e/preview/monitor-by-role.spec.ts:166:5 › light theme › the owner sees the Monitor button and the dashboard as before (286ms)
+  ✓  219 [chromium] › tests/e2e/preview/ocfl-findings.spec.ts:289:1 › error and warning codes take their colours from tokens in light and dark (222ms)
+  ✓  220 [chromium] › tests/e2e/preview/monitor-by-role.spec.ts:124:5 › dark theme › a caller the admin routes refuse sees no Monitor button and no Logs row (197ms)
+  ✓  221 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:164:5 › light theme › the top bar names the collection, the badge, the file and its place (22, UI-S-031) (391ms)
+  ✓  223 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:216:5 › light theme › previous and next are 40 px round controls at the media's sides (22, UI-S-031) (255ms)
+  ✓  224 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:242:5 › light theme › the media is fitted in its 8 px frame and the chip states the scale (22, UI-S-031) (282ms)
+  ✓  225 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:278:5 › light theme › while the full-size image loads the chip says so with its progress bar (22, UI-S-031) (264ms)
+  ✓  226 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:164:5 › dark theme › the top bar names the collection, the badge, the file and its place (22, UI-S-031) (276ms)
+  ✓  227 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:216:5 › dark theme › previous and next are 40 px round controls at the media's sides (22, UI-S-031) (257ms)
+  ✓  228 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:242:5 › dark theme › the media is fitted in its 8 px frame and the chip states the scale (22, UI-S-031) (290ms)
+  ✓  229 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:278:5 › dark theme › while the full-size image loads the chip says so with its progress bar (22, UI-S-031) (262ms)
+  ✓  230 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:313:1 › next and previous step through the collection and keep the bar (350ms)
+  ✓  231 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:334:1 › a location that names no collection shows none, never a guessed one (223ms)
+  ✓  232 [chromium] › tests/e2e/preview/preview-top-bar.spec.ts:343:1 › content that cannot be read keeps the bar and shows the error within 2,000 ms (255ms)
+  ✓  233 [chromium] › tests/e2e/preview/production-build.spec.ts:65:1 › the built page is static, mounts the shell and defines every custom element (152ms)
+  ✓  234 [chromium] › tests/e2e/preview/production-build.spec.ts:82:1 › sidebar, header and Settings words come from the active label table (UI-S-025, UI-S-033) (206ms)
+  ✓  235 [chromium] › tests/e2e/preview/production-build.spec.ts:126:1 › computed token values are exact in light and dark (UI-S-024, CA-1) (153ms)
+  ✓  236 [chromium] › tests/e2e/preview/production-build.spec.ts:148:1 › a refused health call shows the unavailable alert in Settings, About, not a console error (149ms)
+  ✓  237 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:127:5 › light theme › File info (35): the import facts rows, the technical group and the footer (267ms)
+  ✓  238 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:187:5 › light theme › File info (24): a format with nothing to read says so (244ms)
+  ✓  239 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:200:5 › light theme › Provenance (36): the newest activity expanded, the timeline and the footer (532ms)
+  ✓  240 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:334:5 › light theme › Panel states (25): loading, no match and error keep the header, tabs and filter (385ms)
+  ✓  241 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:391:5 › light theme › Panel states (25): an error is its own state, with the code, Try again and View in Logs (349ms)
+  ✓  242 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:417:5 › light theme › Preview (22): the media frame has the 8 px radius token on the raised surface (251ms)
+  ✓  222 [chromium] › tests/e2e/preview/monitor-by-role.spec.ts:140:5 › dark theme › a direct visit to #/monitor shows stateDenied with no further admin call (6.2s)
+  ✓  243 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:127:5 › dark theme › File info (35): the import facts rows, the technical group and the footer (297ms)
+  ✓  244 [chromium] › tests/e2e/preview/monitor-by-role.spec.ts:166:5 › dark theme › the owner sees the Monitor button and the dashboard as before (263ms)
+  ✓  245 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:187:5 › dark theme › File info (24): a format with nothing to read says so (313ms)
+  ✓  246 [chromium] › tests/e2e/preview/search.spec.ts:91:5 › light theme › the field (mockup 20): size, border, placeholder and the widening on focus (485ms)
+  ✓  247 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:200:5 › dark theme › Provenance (36): the newest activity expanded, the timeline and the footer (689ms)
+  ✓  249 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:334:5 › dark theme › Panel states (25): loading, no match and error keep the header, tabs and filter (457ms)
+  ✓  248 [chromium] › tests/e2e/preview/search.spec.ts:125:5 › light theme › the drop-down (mockup 20): regions, sections and constants (859ms)
+  ✓  250 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:391:5 › dark theme › Panel states (25): an error is its own state, with the code, Try again and View in Logs (391ms)
+  ✓  252 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:417:5 › dark theme › Preview (22): the media frame has the 8 px radius token on the raised surface (315ms)
+  ✓  251 [chromium] › tests/e2e/preview/search.spec.ts:296:5 › light theme › the active suggestion row is on the raised surface and named for assistive technology (733ms)
+  ✓  253 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:436:1 › the tabs are exactly File info, Description and Provenance, with no audit log tab (251ms)
+  ✓  255 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:455:1 › the Provenance tab reads only its own routes and mounts without the other panels (450ms)
+  ✓  256 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:471:1 › keyboard: arrows move across the three tabs and the activities toggle with Enter (328ms)
+  ✓  254 [chromium] › tests/e2e/preview/search.spec.ts:315:5 › light theme › Enter shows the results in the Drive list, asked as the chips and text make it (869ms)
+  ✓  257 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:509:1 › a reconstructed activity is marked and its agent is shown as unrecorded (403ms)
+  ✓  258 [chromium] › tests/e2e/preview/search.spec.ts:385:5 › light theme › an operator the device cannot answer is refused and named (mockup 21) (538ms)
+  ✓  259 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:538:1 › in-tab search filters by kind, operation and version, and Clear filter restores (422ms)
+  ✓  260 [chromium] › tests/e2e/preview/search.spec.ts:464:5 › light theme › an operator that is not in the grammar is refused as an invalid request (mockup 53) (332ms)
+  ✓  261 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:557:1 › copy puts the whole value on the clipboard and announces it (455ms)
+  ✓  262 [chromium] › tests/e2e/preview/search.spec.ts:91:5 › dark theme › the field (mockup 20): size, border, placeholder and the widening on focus (479ms)
+  ✓  263 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:574:1 › View in Logs opens the Logs address filtered to the file and to an operation (442ms)
+  ✓  264 [chromium] › tests/e2e/preview/search.spec.ts:125:5 › dark theme › the drop-down (mockup 20): regions, sections and constants (854ms)
+  ✓  265 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:605:1 › JSON-LD saves the file's history and announces it; a failure is an alert (503ms)
+  ✓  267 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:635:1 › a record that cannot be read is an alert inside its activity; Try again reads it (415ms)
+  ✓  266 [chromium] › tests/e2e/preview/search.spec.ts:296:5 › dark theme › the active suggestion row is on the raised surface and named for assistive technology (692ms)
+  ✓  268 [chromium] › tests/e2e/preview/provenance-panel.spec.ts:650:1 › an empty history is its own state (275ms)
+  ✓  270 [chromium] › tests/e2e/preview/versions-panel.spec.ts:79:5 › light theme › menu: the current version offers Download and Edit label, with 16 px icons in the icon colour (501ms)
+  ✓  269 [chromium] › tests/e2e/preview/search.spec.ts:315:5 › dark theme › Enter shows the results in the Drive list, asked as the chips and text make it (844ms)
+  ✓  271 [chromium] › tests/e2e/preview/versions-panel.spec.ts:111:5 › light theme › menu: a version offers no delete, expiry or thinning (410ms)
+  ✓  272 [chromium] › tests/e2e/preview/search.spec.ts:385:5 › dark theme › an operator the device cannot answer is refused and named (mockup 21) (499ms)
+  ✓  274 [chromium] › tests/e2e/preview/search.spec.ts:464:5 › dark theme › an operator that is not in the grammar is refused as an invalid request (mockup 53) (265ms)
+  ✓  273 [chromium] › tests/e2e/preview/versions-panel.spec.ts:124:5 › light theme › Edit label: the dialog, one call with the head as revision, and the new label in the row (888ms)
+  ✓  275 [chromium] › tests/e2e/preview/search.spec.ts:487:1 › the sidebar filter shows its scope and count as chips and narrows only the current view (313ms)
+  ✓  277 [chromium] › tests/e2e/preview/search.spec.ts:506:1 › Back and Forward bring the search and its chips back, and All files clears the bar (281ms)
+  ✓  276 [chromium] › tests/e2e/preview/versions-panel.spec.ts:231:5 › light theme › Edit label: an unchanged label sends nothing, and a head moved meanwhile is refused in the dialog (613ms)
+  ✓  278 [chromium] › tests/e2e/preview/search.spec.ts:531:1 › a file chosen in the drop-down opens as a Drive row does (482ms)
+  ✓  279 [chromium] › tests/e2e/preview/versions-panel.spec.ts:262:5 › light theme › Download this version: saves that version's file under the display name (404ms)
+  ✓  280 [chromium] › tests/e2e/preview/search.spec.ts:540:1 › Clear all empties the field and runs no search (551ms)
+  ✓  282 [chromium] › tests/e2e/preview/search.spec.ts:553:1 › the Location chip limits the search to a collection (374ms)
+  ✓  281 [chromium] › tests/e2e/preview/versions-panel.spec.ts:279:5 › light theme › Download this version: a version above the desktop cap is read in ranged 8 MiB reads and saved whole (809ms)
+  ✓  283 [chromium] › tests/e2e/preview/search.spec.ts:569:1 › the live files wait for a pause in typing and a refusal there is not a console error of ours (587ms)
+  ✓  284 [chromium] › tests/e2e/preview/versions-panel.spec.ts:301:5 › light theme › Download this version: a version a restore created is read through the ranged path too (921ms)
+  ✓  285 [chromium] › tests/e2e/preview/versions-panel.spec.ts:325:5 › light theme › Download this version: a refused download shows a visible alert and saves nothing (395ms)
+  ✓  286 [chromium] › tests/e2e/preview/versions-panel.spec.ts:356:5 › light theme › File info: the history size row follows the size, from the history-size route (221ms)
+  ✓  287 [chromium] › tests/e2e/preview/versions-panel.spec.ts:79:5 › dark theme › menu: the current version offers Download and Edit label, with 16 px icons in the icon colour (384ms)
+  ✓  288 [chromium] › tests/e2e/preview/versions-panel.spec.ts:111:5 › dark theme › menu: a version offers no delete, expiry or thinning (393ms)
+  ✓  289 [chromium] › tests/e2e/preview/versions-panel.spec.ts:124:5 › dark theme › Edit label: the dialog, one call with the head as revision, and the new label in the row (724ms)
+  ✓  290 [chromium] › tests/e2e/preview/versions-panel.spec.ts:231:5 › dark theme › Edit label: an unchanged label sends nothing, and a head moved meanwhile is refused in the dialog (483ms)
+  ✓  291 [chromium] › tests/e2e/preview/versions-panel.spec.ts:262:5 › dark theme › Download this version: saves that version's file under the display name (348ms)
+  ✓  292 [chromium] › tests/e2e/preview/versions-panel.spec.ts:279:5 › dark theme › Download this version: a version above the desktop cap is read in ranged 8 MiB reads and saved whole (689ms)
+  ✓  293 [chromium] › tests/e2e/preview/versions-panel.spec.ts:301:5 › dark theme › Download this version: a version a restore created is read through the ranged path too (822ms)
+  ✓  294 [chromium] › tests/e2e/preview/versions-panel.spec.ts:325:5 › dark theme › Download this version: a refused download shows a visible alert and saves nothing (389ms)
+  ✓  295 [chromium] › tests/e2e/preview/versions-panel.spec.ts:356:5 › dark theme › File info: the history size row follows the size, from the history-size route (219ms)
+
+  295 passed (1.4m)
 exit 0
 ```
 
@@ -564,7 +936,7 @@ exit 0
 
 ## TDD
 
-The failing runs came first: the ImageSquid test and preview run 1 on `main`, and the new unit test of the fixture, which failed before `navigation-api.ts` changed. TDD-ENFORCE: Not applicable to the four flaky tests - only their reads change, and the failing runs above are the proof.
+The failing runs came first: the ImageSquid test and preview run 1 on `main`, and the new unit test of the fixture, which failed before `navigation-api.ts` changed. The test of the check on `replace` also failed before its code existed. TDD-ENFORCE: Not applicable to the flaky tests - only their reads change, and the failing runs above are the proof.
 
 ## Mocked Environment Variables
 
@@ -572,4 +944,26 @@ None. The preview and performance suites fake the host in the test process, as t
 
 ## Hook
 
-The summary line of `bash scripts/pre-commit.sh` (`Test scope: …`) for the head commit is in the pull request description.
+`bash scripts/pre-commit.sh` passed on each pushed head with the summary line below (the time differs from run to run). The run on the head commit of the pull request is quoted in the pull request description under "Hook".
+
+```text
+✅ All Pre-Commit Hooks Passed! Test scope: npm:apps/filesquid/ui
+```
+
+The requirements this task touches follow, each with its full title and the tests that cover it. UI-S-013 is the first section of this page.
+
+## UI-S-035: Production-build browsing performance (Task UI-F3.1)
+
+Covered by the performance suite (`playwright.performance.config.ts`, the 31 tests under `tests/performance/`, section 5), unchanged by this task, and by the two virtualised-tree tests of `tests/e2e/preview/navigation-tree-window.spec.ts`. Feature: [`production_build_browsing_performance_NFR-002.feature`](../../tests/features/production_build_browsing_performance_NFR-002.feature).
+
+## UI-S-017: The navigation tree MUST show its nodes in sections by kind (Pinned, Collections, Virtual collections, Folders), with the one Recently deleted entry of UI-S-002 as its final row
+
+Covered by `tests/e2e/preview/navigation.spec.ts`, the "navigation tree as built" tests of `tests/e2e/preview/mockup-fidelity.spec.ts` and the sidebar test of `tests/e2e/preview/production-build.spec.ts`, which failed on `main` and pass with the fixture fixed. Feature: [`navigation_preferences_UI-S-017.feature`](../../tests/features/navigation_preferences_UI-S-017.feature).
+
+## UI-S-005: A distribution's label table MUST define every key of the default table, and its token file every default token; a unit test MUST fail otherwise
+
+Covered by `tests/unit/distribution-tables.test.ts` (in `npm test` here, unchanged) and by `tests/unit/theme.test.ts` in `apps/imagesquid` (section 3), which also carries ImageSquid's own vocabulary requirement (ImageSquid U-05, IS-S-004).
+
+## API-S-021: Navigation listing
+
+`GET /api/v1/navigation` lists one level of the navigation tree; a folder is listed only inside a collection and carries that collection's ID. The UI's side of it is covered by `tests/unit/navigation-contract.test.ts` (unchanged) and by `tests/unit/e2e-navigation-fixture.test.ts` (new), which holds the Playwright fixture to it.

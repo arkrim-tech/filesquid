@@ -86,8 +86,9 @@ describe("ImageSquid label table", () => {
     expect(internalNounsShown("Upload into {collection2}")).toEqual(["collection"]);
   });
   it("uses only the placeholders @filesquid/ui fills for the same label", () => {
-    // A placeholder the default table does not have for a key is never filled, so its name
-    // would be shown as written.
+    // formatLabel fills whatever names its caller passes, and leaves any other placeholder as
+    // written. The check assumes that each call site passes the names the default table has
+    // for the key, so a placeholder outside them would be shown by its name.
     const unfilled = REQUIRED_LABEL_KEYS.flatMap((key) => {
       const filled = new Set(placeholders(defaultLabels[key]));
       return placeholders(labels[key])

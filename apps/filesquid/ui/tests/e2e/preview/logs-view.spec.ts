@@ -169,12 +169,15 @@ for (const scheme of SCHEMES) {
       const search = page.locator("fs-logs .search input");
       await expect(search).toHaveAttribute("placeholder", label(labels, "logsSearchPlaceholder"));
       await expectBox(page.locator("fs-logs .search"), { x: 264, y: 142, width: 206, height: 32 });
-      expect(await look(search)).toMatchObject({
-        size: "13px",
-        radius: "6px",
-        borderColour: rgbOf(c.control),
-        colour: rgbOf(c.body),
-      });
+      // Polled: a control's border colour fades in over --fs-motion-duration at start.
+      await expect
+        .poll(() => look(search))
+        .toMatchObject({
+          size: "13px",
+          radius: "6px",
+          borderColour: rgbOf(c.control),
+          colour: rgbOf(c.body),
+        });
       expect((await look(search)).borderWidth).toBe(await renderedBorder(page, "1.5px"));
       const chips = [
         ["range", "Last 24 hours"],

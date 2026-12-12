@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { parseNavigationPage } from "../../src/navigation/contract";
 import { MemoryNavigationSource, type FixtureNode } from "../../src/navigation/source";
 import {
+  CheckedNavigationSource,
   FAMILY,
   checkNavigationFixture,
   foldersOutsideCollections,
@@ -66,6 +67,19 @@ describe("the navigation fixture of the Playwright suites (API-S-021)", () => {
   it("refuses a tree with a folder outside a collection, naming the folder and the rule", () => {
     expect(() => checkNavigationFixture(STRAY)).toThrow(/f9.*API-S-021/);
     expect(() => checkNavigationFixture(FAMILY)).not.toThrow();
+  });
+
+  it("refuses the same tree when a test replaces the served one, and keeps the old tree", async () => {
+    const source = new CheckedNavigationSource(FAMILY);
+    const changes: unknown[] = [];
+    source.subscribe((change) => changes.push(change));
+    expect(() => source.replace(STRAY)).toThrow(/f9.*API-S-021/);
+    expect(changes).toEqual([]);
+    expect((await source.list("l1")).nodes.map((node) => node.node)).toEqual(["c1", "c2", "v1"]);
+    source.replace({ ...FAMILY, name: "Home" }, { parents: ["r"] });
+    expect(changes).toEqual([{ parents: ["r"] }]);
+    expect((await source.list(null)).nodes[0]?.name).toBe("Home");
+    expect(() => new CheckedNavigationSource(STRAY)).toThrow(/f9.*API-S-021/);
   });
 
   it("serves by default a tree whose every level passes the UI's contract check", async () => {
