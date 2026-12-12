@@ -15,7 +15,7 @@ ADR 040 gains Decision 11:
 - **Field.** `deposit_id` is an optional member of the record's one `prov:Activity`, written `fsq:depositId`, directly after `fsq:objectVersion`. Its value is the string `urn:uuid:<aggregate-id>`, the identifier of the `deposit` aggregate.
 - **Kept only in the provenance record.** It is not in a metadata record, the version message or the version `user`. It is separate from `parent_id` and never places an object in the hierarchy.
 - **Which versions carry it.** Every version a deposit commits: file objects, and aggregate objects the deposit creates or changes. The `deposit` aggregate's own versions do not.
-- **No deposit.** The member is absent. No empty string, `null` or placeholder. A reader treats absence as "not delivered by a deposit" and infers nothing from other fields. A reconstructed record never carries it.
+- **No deposit.** The member is absent. No empty string, `null` or placeholder. In a record written at commit a reader treats absence as "not delivered by a deposit". A reconstructed record never carries the member, and there absence means "no deposit recorded". A reader infers nothing from other fields.
 - **Validation.** `filesquid-prov` checks the form only. A reader that holds the library resolves the value, reports a link that names no object, a non-aggregate or an aggregate of another type as unresolved, and still reads the record.
 - **Write order.** The deposit's aggregate is committed before any version that names it.
 - **Module boundary.** `filesquid-prov` handles the field as optional data and depends on neither `filesquid-archive` nor `filesquid-metadata`.
@@ -47,15 +47,22 @@ Not changed, and why:
 
 ## Validation
 
-The branch changes Markdown only, but two of the files are inside the `prov` crate's directory, so the change scope is `rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-native,filesquid-prov,filesquid-server` and the full suite is required. `FULL=1 bash scripts/pre-commit.sh` ran twice on commit `6db9049`, which holds every document change of this branch. The commit that adds this section changes this file only. The hook's summary line for the head commit is in the pull request description.
+The branch changes Markdown only, but two of the files are inside the `prov` crate's directory, so the change scope is `rust:filesquid-api,filesquid-cli,filesquid-desktop,filesquid-native,filesquid-prov,filesquid-server` and the full suite is required. The two runs reported below are `FULL=1 bash scripts/pre-commit.sh` on commit `6db9049`, the first commit of this branch. They are not runs on the head commit: every later commit changes this file, so a run on the head cannot be quoted in the commit it checks. The pull request description therefore holds the hook's `Test scope:` line for the head commit, with that commit's SHA, under its heading "Tests".
 
-Not run in either run: the Playwright suites and the desktop packaged-window suite, which the hook skips unless `FILESQUID_E2E=1` or `FILESQUID_DESKTOP_E2E=1` is set. No coverage report was produced.
+Not run in either run: the Playwright suites and the desktop packaged-window suite, which the hook skips unless `FILESQUID_E2E=1` or `FILESQUID_DESKTOP_E2E=1` is set. No coverage report was produced: the project has no approved coverage tool, and this branch adds no code to cover.
 
 ### First run: failed
 
-One step of the `filesquid-api` feature suite failed, in two scenarios, in the "module crate alone" step. The same suite had passed in the workspace step of the same run (589 scenarios, 447 passed, 142 skipped). The lines of the failure, as the hook printed them (the step is printed once per failing scenario; one is shown):
+One step of the `filesquid-api` feature suite failed, in two scenarios, in the "module crate alone" step. The same suite had passed in the workspace step of the same run (589 scenarios, 447 passed, 142 skipped). Both failing scenarios and the end of that step, as the hook printed them, with the passing steps between them left out:
 
 ```text
+  Scenario Outline: Unusable handles get one identical denial that reveals nothing about the file
+   ✘  And no log line or journal entry should contain the presented handle
+      Step failed:
+      Defined: tests/features/content_handles_F-056.feature:101:5
+      Matched: crates/api/tests/support/content_steps.rs:485:1
+      Step panicked. Captured output: the refusal was logged
+  Scenario Outline: Unusable handles get one identical denial that reveals nothing about the file
    ✘  And no log line or journal entry should contain the presented handle
       Step failed:
       Defined: tests/features/content_handles_F-056.feature:101:5
@@ -70,6 +77,10 @@ error: test failed, to rerun pass `-p filesquid-api --test features`
 ```
 
 The step asserts that a refused request left at least one captured log line. This branch changes no source file and no file that test reads, so the branch did not cause the failure. Its cause was not investigated here. It is reported to the orchestrator as a test that can fail without a code change.
+
+### Why the whole output is not in this file
+
+Each run printed about 19,000 lines (1.2 MB), and more than 500 of them name absolute paths of the machine that ran it, which a walkthrough must not hold. This file therefore quotes the failing scenarios in full and the hook's own result line for every step, and says how each excerpt was selected.
 
 ### Second run: passed
 
@@ -153,3 +164,17 @@ Running Pre-Commit Hooks... (test scope: full)
 ✅ All Pre-Commit Hooks Passed! Test scope: full (411s)
 ========================================
 ```
+
+## Review round 1
+
+The reviewer raised eleven findings on commit `0c36b89`. Changed in answer to them:
+
+- A reconstructed record never carries `deposit_id`, so its absent member now reads as "no deposit recorded" and no longer as "not delivered by a deposit" (ADR 040 Decision 11, PROV-S-008, SRS-F-067, SRS-F-069, PRD F-069, PV-0.3).
+- PROV-S-002 and PROV-S-008 say that the crate writes the member exactly when the caller supplies it, and that the caller's rule excludes the versions of the `deposit` aggregate itself.
+- SRS-F-067 limits "omits it" to records that the desktop application or `filesquid-server` writes.
+- SRS-F-069 marks its rules as proposed and no longer describes who wrote them.
+- PROV-S-008 says "a UUID that is not a UUID version 4".
+- PV-0.3 also names PROV-S-003 and PROV-S-006, and Task AN-1.4 says that PV-0.3 is merged before the archive crate's rows that use the field.
+- This file names the commit each quoted run belongs to, shows both failing scenarios, and says why no coverage report exists.
+
+Answered without a change: the Status of ADR 040 keeps its sentence on who wrote the amendment, because the task that ordered the amendment requires that record, and the complete hook output is not committed, for the reason given under Validation.
