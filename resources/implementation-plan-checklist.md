@@ -13,10 +13,9 @@
 **Up next** (the next 5 new module tasks, once their listed dependencies are done or in progress)
 
 - [MD-0.11](../apps/filesquid/crates/metadata/resources/plan.md#phase-f2-aggregate-record-and-parent-link-global-task-fs-212) Parent link, item state and the aggregate record (part of [Task FS-2.12](./implementation-plan.md#task-fs-2.12))
-- [API-F2.37](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Library commands and routes on the aggregate layout (part of [Task FS-2.12](./implementation-plan.md#task-fs-2.12))
 
-Generated 2026-12-12T01:34:48Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
-<!-- generated-at: 2026-12-12T01:34:48Z -->
+Generated 2026-12-12T01:35:05Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
+<!-- generated-at: 2026-12-12T01:35:05Z -->
 <!-- in-progress-prs: none -->
 <!-- mvp-progress:end -->
 
@@ -26,7 +25,7 @@ Order follows the **Dependencies** fields and the [release sequence](./implement
 
 ## MVP
 
-FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by gate Task FS-3.9 (25 of 28 done). PROV-O history (Task FS-2.8) and the durable journal with the Logs view and file panel tabs (Task FS-2.9) are in the MVP and do not depend on the `c2pa` module ([ADR 040](./architecture/040-prov-o-history.md)). C2PA is not in the MVP ([ADR 037](./architecture/037-c2pa-in-release-2.md)). The owner cut the MVP to what was built (owner decision 2026-12-10): Task FS-3.4 and the module rows now under Task FS-2.10 moved to Release 0.4.0, and API-F2.32 is narrowed to the create-collection route. The MVP DMG bundles libvips, and API-F2.35, API-F2.36 and DE-F3.5 were added to keep `main` and the hook healthy. Task FS-2.12, aggregate objects and parent links, was added to the MVP on 2026-12-11 (owner decision, [ADR 042](./architecture/042-aggregate-objects-and-parent-links.md)), so the library layout the MVP ships needs no later migration.
+FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by gate Task FS-3.9 (25 of 28 done). PROV-O history (Task FS-2.8) and the durable journal with the Logs view and file panel tabs (Task FS-2.9) are in the MVP and do not depend on the `c2pa` module ([ADR 040](./architecture/040-prov-o-history.md)). C2PA is not in the MVP ([ADR 037](./architecture/037-c2pa-in-release-2.md)). The owner cut the MVP to what was built (owner decision 2026-12-10): Task FS-3.4 and the module rows now under Task FS-2.10 moved to Release 0.4.0, and API-F2.32 is narrowed to the create-collection route. The MVP DMG bundles libvips, and API-F2.35, API-F2.38 and DE-F3.5 were added to keep `main` and the hook healthy. Task FS-2.12, aggregate objects and parent links, was added to the MVP on 2026-12-11 (owner decision, [ADR 042](./architecture/042-aggregate-objects-and-parent-links.md)), so the library layout the MVP ships needs no later migration.
 
 1. [x] [Task FS-0.0](./implementation-plan.md#task-fs-0.0) FileSquid product switch
     - [x] [API-F0.1](../apps/filesquid/crates/api/resources/plan.md#phase-f0-crate-health-route-and-transport-spike-global-task-fs-00) Health router, contract seed and transport spike S1
@@ -184,7 +183,7 @@ FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by ga
     - [x] [DE-F3.5](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Fix the flaky import retry test
     - [x] [DE-F3.6](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Fix the flaky event resync scenario
     - [x] [DE-F3.7](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Import tests independent of the temp volume's free space
-    - [x] [API-F2.36](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Fix the flaky Recent row-facts test
+    - [x] [API-F2.38](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Fix the flaky Recent row-facts test
 28. [ ] [Task FS-3.9](./implementation-plan.md#task-fs-3.9) FileSquid MVP gate (macOS desktop)
 
 ## ArchiveNetwork

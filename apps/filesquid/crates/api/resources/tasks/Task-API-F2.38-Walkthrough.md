@@ -1,8 +1,10 @@
-# Task API-F2.36 Walkthrough: Fix the flaky Recent row-facts test
+# Task API-F2.38 Walkthrough: Fix the flaky Recent row-facts test
 
-Task row: [API-F2.36](../plan.md). Global task: Task FS-3.1 ([implementation plan](../../../../../../resources/implementation-plan.md)).
+Task row: [API-F2.38](../plan.md). Global task: Task FS-3.1 ([implementation plan](../../../../../../resources/implementation-plan.md)).
 
 Owner decision 2026-12-11, verbatim: "fix the row_facts flake before my macOS run".
+
+The row was opened as API-F2.36. It was renumbered API-F2.38 on 2026-12-11, when `main` gave API-F2.36 and API-F2.37 to the rows of Task FS-2.12. Review replies and the first commits of the branch use the earlier number.
 
 ## SRS mapping
 
@@ -121,8 +123,8 @@ No product read waits for the journal queue. On a real host, a Recent or journal
 
 ## Plan and checklist
 
-- `resources/plan.md`: row API-F2.36, ticked.
-- Implementation plan: Task FS-3.1 names the row and rises from 34 to 36 hours (proposed); the module table lists it; Phase F3 rises from 87 to 89 hours, the MVP total from 1,181 to 1,183 and phases F0 to F3 from 1,319 to 1,321.
+- `resources/plan.md`: row API-F2.38, ticked.
+- Implementation plan: Task FS-3.1 names the row and rises by 2 hours, to 40 after DE-F3.7 (proposed); the module table lists it; Phase F3 rises from 91 to 93 hours, the MVP total from 1,273 to 1,275 and phases F0 to F3 from 1,413 to 1,415.
 - Checklist: the row under Task FS-3.1, ticked; the MVP progress block redrawn.
 
 The row sits under Task FS-3.1 because it is the open MVP task that already carries the flaky-test fixes (DE-F3.5, DE-F3.6). Task FS-2.5, whose API-F2.21 added the test, is closed.

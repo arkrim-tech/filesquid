@@ -33,7 +33,7 @@ Task FS-2.5 [x] 214h: API-F2.2 [x] API-F2.3 [x] API-F2.5 [x] API-F2.13 [x] API-F
 Task FS-2.8 [x] 79h: CO-0.11 [x] IO-1.5 [x] PV-0.1 [x] MD-0.9 [x] PV-0.2 [x] API-F2.8 [x] DE-0.10 [x] API-F2.9 [x] API-F2.20 [x]
 Task FS-2.9 [x] 70h: API-F2.10 [x] IO-1.6 [x] API-F2.12 [x] CLI-0.2 [x] API-F2.11 [x] CL-1.9 [x] DE-0.11 [x] UI-F2.15 [x] UI-F2.16 [x]
 Task FS-2.12 [ ] 88h: MD-0.11 [ ] API-F2.36 [ ] API-F2.37 [ ] DE-1.10 [ ] UI-F2.24 [ ]
-Task FS-3.1 [ ] 40h: DE-F3.1 [ ] DE-F3.5 [x] DE-F3.6 [x] DE-F3.7 [x] API-F2.36 [x]
+Task FS-3.1 [ ] 40h: DE-F3.1 [ ] DE-F3.5 [x] DE-F3.6 [x] DE-F3.7 [x] API-F2.38 [x]
 Task FS-3.9 [ ] 12h:
   </metadata>
   <text x="20" y="18">MVP (early access): 28 tasks</text>
