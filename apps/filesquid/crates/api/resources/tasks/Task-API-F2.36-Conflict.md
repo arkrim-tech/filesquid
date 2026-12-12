@@ -11,9 +11,14 @@ This holds for the snapshot-only layout on `main` today and for the derived snap
 Measured:
 
 - With the existing `commit_snapshot` on the in-memory backend: a snapshot of 1,000 file entities refused its 55th one-entity command, with the inventory at 8,360,167 bytes.
-- With the aggregate profile on the filesystem backend: after an import of 10,000 files (one snapshot version of 10,000 entity files), a move and a reorder, the snapshot version of "hide 10,000 files" was refused. A snapshot rebuild of a library of 100,000 files was refused too: one version cannot hold 100,000 entity files.
+- With the aggregate profile on the filesystem backend: after an import of 10,000 files (one snapshot version of 10,000 entity files), a move and a reorder, the snapshot version of "hide 10,000 files" was refused.
 
-By the same arithmetic (about 190 bytes of inventory for each entity file in each version): about 500 commands for a library of 100 files, about 50 for 1,000 files, about 4 for 10,000 files, and no version at all above roughly 22,000 entity files.
+The first measurement gives the cost: 8,360,167 bytes ÷ (1,000 entity files × 55 versions) is about 152 bytes of inventory for each entity file in each version's state. The version that first writes an entity file also adds its manifest line, of about the same size again. From those two figures, as estimates and not measurements:
+
+- a library of 100 files accepts about 550 commands, one of 1,000 files 55 (measured), one of 10,000 files about 5;
+- one version cannot hold more than about 27,000 new entity files (8 MiB ÷ about 304 bytes), so a snapshot of 100,000 files cannot be written at all.
+
+A separate bound, not this one, refused the row's rebuild of a library of 100,000 files: the engine's listing of a storage root visits at most 1,000,000 directory entries (`MAX_WALK_ENTRIES`), and the read of the objects was refused there, before any snapshot was derived. The walkthrough lists it under "Known limits".
 
 ## PRD/SRS Reference
 
@@ -41,6 +46,7 @@ Recommended: 1 or 2. Artifacts to update with the decision: ADR 042 (Decision 11
 ## Impact Assessment
 
 - Until this is resolved, a library stops accepting commands after the number given above. A library of a few hundred files reaches it in ordinary use.
+- Task API-F2.36 is recorded as done for what its row builds; its plan row names this bound as open.
 - The MVP gate (Task FS-3.9) and the performance budgets of the foundation evidence cannot be met at their library sizes.
 - Task API-F2.37 can move the commands onto the aggregate profile as planned, but they inherit the bound through the snapshot version each command writes.
 - No committed object version is lost when the snapshot version is refused: the operation stays pending and resumable, and the objects stay the record.

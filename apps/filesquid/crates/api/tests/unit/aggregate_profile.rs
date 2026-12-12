@@ -727,6 +727,10 @@ fn a_snapshot_deleted_or_altered_is_rebuilt_from_the_objects_alone() {
     let journaled = rig.journal.take();
     assert_eq!(journaled.len(), 1, "{journaled:?}");
     assert_eq!(journaled[0].operation, "library.snapshot.rebuild");
+    assert_eq!(
+        journaled[0].error_code.as_deref(),
+        Some("snapshot_disagreed")
+    );
     assert_eq!(journaled[0].operation_id.as_deref(), Some("op-rebuild-1"));
     // Deleted: the snapshot object is made again and equals the one before.
     rig.delete_prefix("snapshot/");
@@ -977,6 +981,13 @@ fn nothing_reads_converts_or_repairs_a_snapshot_only_storage_root() {
         matches!(pending, Err(ProfileError::LayoutUnsupported)),
         "{pending:?}"
     );
+    let mut index = LibraryIndex::new(LIB);
+    let item = ItemRecord::Aggregate(aggregate(&uuid(1, 1), TYPE_COLLECTION, "New", None));
+    let written = write(&rig, &mut index, &item, "op-write");
+    assert!(
+        matches!(written, Err(ProfileError::LayoutUnsupported)),
+        "{written:?}"
+    );
     let resume = ready(rig.profile().resume(None));
     assert!(
         matches!(resume, Err(ProfileError::LayoutUnsupported)),
@@ -1050,4 +1061,202 @@ fn the_index_alone_answers_the_hierarchy_rules() {
     assert!(index.parents("loop-a").len() <= MAX_PARENT_DEPTH + 1);
     assert_eq!(index.home_collection("loop-a"), None);
     assert_eq!(index.effective_deleted("loop-a"), None);
+}
+
+/// A folder entry named `name` under `parent`, for the pure index tests.
+fn folder_entry(id: &str, name: &str, parent: Option<&str>) -> Entry {
+    let mut record = aggregate(&uuid(2, 1), TYPE_FOLDER, "x", None);
+    record.item_mut().set_parent_id(None).unwrap();
+    Entry {
+        id: id.into(),
+        name: name.into(),
+        parent_id: parent.map(str::to_string),
+        ..Entry::of_aggregate(&record, "v1")
+    }
+}
+
+#[test]
+fn a_read_of_the_objects_reports_parent_links_the_rules_refuse() {
+    let rig = Rig::new();
+    let (mut index, folder, other, _) = two_folders(&rig);
+    // Two writers, each with its own index, move the two folders into each other.
+    let mut stale = index.clone();
+    let mut first = aggregate_record(&rig, &folder);
+    first.item_mut().set_parent_id(Some(&other)).unwrap();
+    write_ok(&rig, &mut index, &ItemRecord::Aggregate(first), "op-first");
+    let mut second = aggregate_record(&rig, &other);
+    second.item_mut().set_parent_id(Some(&folder)).unwrap();
+    write_ok(
+        &rig,
+        &mut stale,
+        &ItemRecord::Aggregate(second),
+        "op-second",
+    );
+    let read = ready(rig.profile().read_objects()).unwrap();
+    let invalid: BTreeMap<&str, ParentRefusal> = read
+        .invalid_links
+        .iter()
+        .map(|(id, refusal)| (id.as_str(), *refusal))
+        .collect();
+    // The file beneath the loop has no end to its chain of parents.
+    let file = uuid(4, 1);
+    let expected = [
+        (folder.as_str(), ParentRefusal::Cycle),
+        (other.as_str(), ParentRefusal::Cycle),
+        (file.as_str(), ParentRefusal::TooDeep),
+    ];
+    assert_eq!(invalid, BTreeMap::from(expected));
+    // A library whose links all pass reports none.
+    let sound = Rig::new();
+    organised(&sound);
+    assert!(ready(sound.profile().read_objects())
+        .unwrap()
+        .invalid_links
+        .is_empty());
+}
+
+#[test]
+fn one_identifier_for_a_file_and_an_aggregate_is_refused_by_a_read() {
+    let rig = Rig::new();
+    let (mut index, collection, folder, _) = organised(&rig);
+    let twin = aggregate(&uuid(4, 1), TYPE_FOLDER, "Twin", Some(&collection));
+    write_ok(&rig, &mut index, &ItemRecord::Aggregate(twin), "op-twin");
+    let mut other = LibraryIndex::new(LIB);
+    for entry in index.entries().filter(|entry| entry.id != uuid(4, 1)) {
+        other.apply(entry.clone());
+    }
+    commit_upload(&rig, &mut other, (1, "a.jpg"), &folder, "op-upload");
+    let reason = decode_reason(ready(rig.profile().read_objects()));
+    assert_eq!(reason, "identifier names two objects");
+}
+
+#[test]
+fn an_object_outside_the_layout_is_reported_and_not_read() {
+    let rig = Rig::new();
+    organised(&rig);
+    let area = StagingArea::new(&rig.staging, "test/stray").unwrap();
+    let model = ChangeModel::new(
+        &rig.root,
+        &rig.leases,
+        "desktop",
+        "other/x",
+        "urn:example:x",
+        area,
+    );
+    let mut delta = SnapshotDelta::default();
+    delta.puts.insert("a.txt".into(), b"a".to_vec());
+    let meta = VersionMeta::new("2026-12-12T00:00:02Z");
+    ready(commit_snapshot(&model, &OwnerReadable, &delta, meta))
+        .unwrap()
+        .unwrap();
+    let read = ready(rig.profile().read_objects()).unwrap();
+    assert_eq!(read.other_roots, ["other/x"]);
+    assert_eq!(read.index.len(), 4);
+}
+
+#[test]
+fn a_stored_snapshot_of_another_library_or_with_a_repeated_identifier_is_refused() {
+    let rig = Rig::new();
+    let (mut index, _, folder, _) = organised(&rig);
+    let file = upload(&rig, &mut index, 1, "a.jpg", &folder);
+    let files = index.snapshot_files().unwrap();
+    assert_eq!(
+        LibraryIndex::from_snapshot(LIB, &files).unwrap().len(),
+        index.len()
+    );
+    let foreign = LibraryIndex::from_snapshot(OTHER_LIBRARY_AGGREGATE, &files);
+    assert_eq!(
+        decode_reason(foreign.map_err(ProfileError::from)),
+        "library entity is of another library"
+    );
+    let mut twice = files.clone();
+    let mut twin = folder_entry(file.as_str(), "Twin", Some(&folder));
+    twin.version = "v1".into();
+    let mut with_twin = LibraryIndex::new(LIB);
+    with_twin.apply(twin);
+    let (path, bytes) = with_twin
+        .snapshot_files()
+        .unwrap()
+        .into_iter()
+        .next()
+        .unwrap();
+    twice.insert(path, bytes);
+    let repeated = LibraryIndex::from_snapshot(LIB, &twice);
+    assert_eq!(
+        decode_reason(repeated.map_err(ProfileError::from)),
+        "identifier names two entities"
+    );
+}
+
+#[test]
+fn a_title_that_is_no_path_segment_gives_no_logical_path() {
+    let mut index = LibraryIndex::new(LIB);
+    let mut collection = folder_entry("c", "Summer", None);
+    collection.kind = EntryKind::Aggregate(TYPE_COLLECTION.into());
+    index.apply(collection);
+    index.apply(folder_entry("ok", "Letters", Some("c")));
+    index.apply(folder_entry("slash", "a/b", Some("c")));
+    index.apply(folder_entry("below", "Inner", Some("slash")));
+    index.apply(folder_entry("long", &"x".repeat(600), Some("c")));
+    index.apply(folder_entry("deep", &"y".repeat(600), Some("long")));
+    assert_eq!(index.logical_path("ok").as_deref(), Some("Letters"));
+    assert_eq!(index.logical_path("slash"), None);
+    assert_eq!(
+        index.logical_path("below"),
+        None,
+        "an ancestor's title is no segment"
+    );
+    assert_eq!(index.logical_path("long"), None, "a segment over 255 bytes");
+    assert_eq!(index.logical_path("deep"), None);
+    assert_eq!(index.home_collection("below"), Some("c"));
+}
+
+#[test]
+fn removing_a_deleted_aggregate_names_what_was_beneath_it() {
+    let mut index = LibraryIndex::new(LIB);
+    let mut collection = folder_entry("c", "Summer", None);
+    collection.kind = EntryKind::Aggregate(TYPE_COLLECTION.into());
+    index.apply(collection);
+    let mut gone = folder_entry("gone", "Gone", Some("c"));
+    gone.deleted = Some(deleted());
+    index.apply(gone);
+    index.apply(folder_entry("child", "Child", Some("gone")));
+    assert_eq!(index.effective_deleted("child"), Some(deleted()));
+    let changed = index.remove("gone");
+    assert_eq!(
+        changed,
+        BTreeSet::from(["gone".to_string(), "child".to_string()])
+    );
+    assert_eq!(index.effective_deleted("child"), None);
+    assert_eq!(
+        index.children(Some("gone")),
+        ["child"],
+        "the child still names its parent"
+    );
+}
+
+#[test]
+fn only_a_canonical_uuid_names_an_object_and_messages_name_the_failure() {
+    use filesquid_api::canonical::aggregate::object_uuid;
+    assert_eq!(object_uuid(&format!("urn:uuid:{LIB}")), Some(LIB));
+    assert_eq!(object_uuid("urn:uuid:not-a-uuid"), None);
+    assert_eq!(
+        object_uuid(&format!("urn:uuid:{}", LIB.to_uppercase())),
+        None
+    );
+    assert_eq!(object_uuid(LIB), None);
+    let conflict = ProfileError::Canonical(CanonicalError::Conflict);
+    let unavailable = ProfileError::Canonical(CanonicalError::Unavailable("x".into()));
+    let failed = ProfileError::Canonical(CanonicalError::Failed("x".into()));
+    assert_eq!(
+        (conflict.kind(), unavailable.kind(), failed.kind()),
+        ("conflict", "unavailable", "internal")
+    );
+    let messages = [conflict.message(), unavailable.message(), failed.message()];
+    assert!(messages[0] != messages[1] && messages[1] != messages[2] && messages[0] != messages[2]);
+    let deep = ProfileError::Parent(ParentRefusal::TooDeep).message();
+    assert!(
+        !deep.contains("16"),
+        "the bound is not repeated as a literal: {deep}"
+    );
 }

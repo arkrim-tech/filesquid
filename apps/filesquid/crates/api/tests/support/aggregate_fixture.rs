@@ -331,15 +331,21 @@ pub fn organised<B: StorageBackend>(rig: &Rig<B>) -> (LibraryIndex, String, Stri
     (index, collection, folder, list)
 }
 
-/// The record of a first upload of [`BYTES`] named `name` under `parent`.
-pub fn upload_record(file: &FileId, name: &str, parent: Option<&str>) -> FileRecord {
+/// The record of a first upload of [`BYTES`] named `name` under `parent`, by the operation
+/// `operation_id`.
+pub fn upload_record(
+    file: &FileId,
+    name: &str,
+    parent: Option<&str>,
+    operation_id: &str,
+) -> FileRecord {
     let input = UploadInput {
         name,
         name_normalization: NameForm::Nfc,
         declared_size: BYTES.len() as u64,
         media_type: "image/jpeg",
         last_modified: None,
-        operation_id: Some("op-upload"),
+        operation_id: Some(operation_id),
         started: "2026-12-12T00:00:00Z",
         finished: "2026-12-12T00:00:01Z",
         object_version: "v1",
@@ -360,7 +366,7 @@ pub fn commit_upload<B: StorageBackend>(
     operation_id: &str,
 ) -> (FileId, BTreeSet<String>) {
     let file = FileId::new(uuid(4, n)).expect("file id");
-    let record = upload_record(&file, name, Some(parent));
+    let record = upload_record(&file, name, Some(parent), operation_id);
     let guard = rig.guard(operation_id);
     guard
         .checked_parent(index, file.as_str(), &EntryKind::File, Some(parent))

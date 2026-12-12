@@ -17,7 +17,8 @@
 //! [ADR 042](../../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md))
 //! replaces the snapshot-only layout above. The library itself and each collection, folder
 //! and virtual collection is an aggregate object ([`aggregate`]); every file and aggregate
-//! names its one parent in its own record, and the hierarchy rules, the home collection, the
+//! carries `parent_id` in its own record (one aggregate, or empty for the library aggregate,
+//! a collection and a virtual collection, which sit at the top), and the hierarchy rules, the home collection, the
 //! collection logical path and the effective deleted state follow from those links
 //! ([`hierarchy`]); a refusal carries a fixed code and is journaled once ([`refusal`]); a
 //! change is one version of the changed object, and the snapshot is derived from the objects,

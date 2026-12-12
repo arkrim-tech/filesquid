@@ -2,7 +2,9 @@
 //! [ADR 042](../../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)
 //! Decisions 3 to 8 and 10).
 //!
-//! Every file and aggregate names its one parent in its own record. A [`LibraryIndex`] holds
+//! Every file and aggregate carries `parent_id` in its own record: one aggregate, or empty
+//! at the top of the hierarchy, where the library aggregate, a collection and a virtual
+//! collection sit. A [`LibraryIndex`] holds
 //! those records' facts in memory, one [`Entry`] per object, and answers what is derived
 //! from them and stored nowhere else:
 //!
@@ -258,12 +260,19 @@ impl LibraryIndex {
 
     /// Take the object `id` out of the index (a purged file or a permanently deleted
     /// aggregate) and answer the identifiers whose derived snapshot entity changed: the
-    /// object itself and every virtual collection that lists it.
+    /// object itself, every virtual collection that lists it, and every object beneath it
+    /// that took its effective deleted state from it or from above it. An object beneath it
+    /// still names it as parent in its own record, so it stays listed among its children.
     pub fn remove(&mut self, id: &str) -> BTreeSet<String> {
+        let below = match self.effective_deleted(id) {
+            Some(_) => self.inheriting(id),
+            None => Vec::new(),
+        };
         self.unlink(id);
         self.entries.remove(id);
         let mut changed = self.lists_naming(id);
         changed.insert(id.to_string());
+        changed.extend(below);
         changed
     }
 
@@ -404,8 +413,10 @@ impl LibraryIndex {
     }
 
     /// The collection logical path of `id`: the titles of its ancestors inside its home
-    /// collection, outermost first, then its own name. `None` for a collection and for an
-    /// object with no collection above it. Derived, never stored.
+    /// collection, outermost first, then its own name. `None` for a collection, for an
+    /// object with no collection above it, and when a title on the way is not one segment of
+    /// a collection logical path or the path is longer than its bound (API-S-026): a title
+    /// may hold what a path segment may not. Derived, never stored.
     pub fn logical_path(&self, id: &str) -> Option<String> {
         let entry = self.entries.get(id)?;
         let parents = self.parents(id);
@@ -418,7 +429,23 @@ impl LibraryIndex {
             .map(|ancestor| ancestor.name.as_str())
             .collect();
         segments.push(&entry.name);
-        Some(segments.join("/"))
+        let path = segments.join("/");
+        let valid = segments.iter().all(|segment| check_name(segment).is_ok())
+            && check_collection_path(&path).is_ok();
+        valid.then_some(path)
+    }
+
+    /// Every object whose stored parent link the hierarchy rules refuse, with the refusal:
+    /// what a read of the objects reports, because a record written by another tool, or by
+    /// two writers at once, is not checked by this profile when it is written. Each walk is
+    /// bounded as [`check_parent`](Self::check_parent) bounds it.
+    pub fn invalid_links(&self, elsewhere: &dyn Fn(&str) -> bool) -> Vec<(String, ParentRefusal)> {
+        let check = |entry: &Entry| {
+            let parent = entry.parent_id.as_deref();
+            let refused = self.check_parent(&entry.id, &entry.kind, parent, elsewhere);
+            refused.err().map(|refusal| (entry.id.clone(), refusal))
+        };
+        self.entries.values().filter_map(check).collect()
     }
 
     /// The effective deleted state of `id`: its own when it has one, otherwise that of its

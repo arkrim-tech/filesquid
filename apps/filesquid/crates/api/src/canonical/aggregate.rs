@@ -17,6 +17,7 @@
 use super::layout::segment;
 use super::CanonicalError;
 use filesquid_core::LibraryId;
+use filesquid_metadata::item::is_uuid_v4;
 
 /// The folder of a storage root that holds one object per aggregate.
 pub const AGGREGATES_ROOT: &str = "aggregates";
@@ -80,9 +81,10 @@ pub fn snapshot_library_of(object_id: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The UUID an object identifier `urn:uuid:<uuid>` names, or `None` for another form.
+/// The UUID an object identifier `urn:uuid:<uuid>` names, or `None` for another form: the
+/// suffix must be a UUID v4 in the lowercase canonical form of ADR 021.
 pub fn object_uuid(object_id: &str) -> Option<&str> {
     object_id
         .strip_prefix(OBJECT_ID_PREFIX)
-        .filter(|id| !id.is_empty())
+        .filter(|id| is_uuid_v4(id))
 }

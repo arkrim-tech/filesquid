@@ -15,9 +15,10 @@ use super::aggregate::{
 };
 use super::hierarchy::{Entry, LibraryIndex};
 use super::layout::file_object_root;
+use super::layout::SNAPSHOT_ROOT;
 use super::message::message_operation_id;
 use super::original::{companion_path, decode_record};
-use super::refusal::ProfileError;
+use super::refusal::{ParentRefusal, ProfileError};
 use super::store::{has_object, read_small, MAX_SNAPSHOT_ENTITIES};
 use super::tombstone::TOMBSTONE_RECORD;
 use super::unregistered::FILES_ROOT;
@@ -46,7 +47,23 @@ pub struct ObjectsRead {
     pub index: LibraryIndex,
     /// The head facts of each object, by its UUID.
     pub heads: BTreeMap<String, HeadFacts>,
+    /// Every object whose stored parent link the hierarchy rules refuse, with the refusal.
+    /// Such an object is still read, so one bad link never makes a library unreadable; the
+    /// host journals and repairs it.
+    pub invalid_links: Vec<(String, ParentRefusal)>,
+    /// The object roots of the storage root that are outside the layout: not a file, an
+    /// aggregate, the snapshot, the history object or the journal object. They are not read.
+    pub other_roots: Vec<String>,
 }
+
+/// The object roots of a library that are neither a file's nor an aggregate's.
+const KNOWN_ROOTS: [&str; 3] = [SNAPSHOT_ROOT, HISTORY_ROOT, JOURNAL_ROOT];
+
+/// The object root of a library's PROV-O history object (API-S-028).
+const HISTORY_ROOT: &str = "history";
+
+/// The object root of a library's journal object (API-S-032).
+const JOURNAL_ROOT: &str = "journal";
 
 /// A decode failure of the object at `object_root` with a fixed `reason`.
 fn refuse(object_root: &str, reason: &str) -> ProfileError {
@@ -63,8 +80,8 @@ fn refuse(object_root: &str, reason: &str) -> ProfileError {
 /// # Errors
 /// [`ProfileError::LibraryAggregate`] when the root holds objects and not exactly one
 /// `library` aggregate, or one that is not `library_id`'s; [`ProfileError::Canonical`] for
-/// more than [`MAX_SNAPSHOT_ENTITIES`] objects, a record that cannot be read back, or a
-/// storage failure.
+/// more than [`MAX_SNAPSHOT_ENTITIES`] objects, a record that cannot be read back, one
+/// identifier carried by a file object and an aggregate object, or a storage failure.
 pub async fn read_objects<B: StorageBackend>(
     backend: &B,
     library_id: &str,
@@ -78,9 +95,17 @@ pub async fn read_objects<B: StorageBackend>(
         let reason = "library holds too many objects";
         return Err(CanonicalError::Failed(reason.into()).into());
     }
+    let known = |object: &&String| is_item(object) || KNOWN_ROOTS.contains(&object.as_str());
     let mut read = ObjectsRead {
         index: LibraryIndex::new(library_id),
         heads: BTreeMap::new(),
+        invalid_links: Vec::new(),
+        other_roots: root
+            .objects()
+            .iter()
+            .filter(|o| !known(o))
+            .cloned()
+            .collect(),
     };
     for object_root in roots {
         let object = root
@@ -90,10 +115,13 @@ pub async fn read_objects<B: StorageBackend>(
         let Some((entry, facts)) = read_item(backend, &object, object_root).await? else {
             continue;
         };
-        read.heads.insert(entry.id.clone(), facts);
+        if read.heads.insert(entry.id.clone(), facts).is_some() {
+            return Err(refuse(object_root, "identifier names two objects"));
+        }
         read.index.apply(entry);
     }
     check_library_aggregate(&read.index)?;
+    read.invalid_links = read.index.invalid_links(&|_| false);
     Ok(read)
 }
 
@@ -128,8 +156,8 @@ async fn read_item<B: StorageBackend>(
 ) -> Result<Option<(Entry, HeadFacts)>, ProfileError> {
     let facts = head_facts(object);
     let entry = match under(object_root, AGGREGATES_ROOT) {
-        true => Some(aggregate_entry(backend, object, object_root).await?),
-        false => file_entry(backend, object, object_root).await?,
+        true => Some(read_aggregate_entry(backend, object, object_root).await?),
+        false => read_file_entry(backend, object, object_root).await?,
     };
     Ok(entry.map(|entry| (entry, facts)))
 }
@@ -165,7 +193,7 @@ fn placed_uuid<'o, B: StorageBackend>(
 }
 
 /// The verified bytes of the record at `record_path` in the head of `object`, as text.
-async fn record_text<B: StorageBackend>(
+async fn read_record_text<B: StorageBackend>(
     backend: &B,
     object: &Object<'_, B>,
     object_root: &str,
@@ -180,17 +208,17 @@ async fn record_text<B: StorageBackend>(
 }
 
 /// The entry of the aggregate object at `object_root`, read through the `metadata` codec.
-async fn aggregate_entry<B: StorageBackend>(
+async fn read_aggregate_entry<B: StorageBackend>(
     backend: &B,
     object: &Object<'_, B>,
     object_root: &str,
 ) -> Result<Entry, ProfileError> {
-    let (record, version) = aggregate_at(backend, object, object_root).await?;
+    let (record, version) = read_aggregate_at(backend, object, object_root).await?;
     Ok(Entry::of_aggregate(&record, &version.to_string()))
 }
 
 /// The record and head version of the aggregate `object` stored at `object_root`.
-async fn aggregate_at<B: StorageBackend>(
+async fn read_aggregate_at<B: StorageBackend>(
     backend: &B,
     object: &Object<'_, B>,
     object_root: &str,
@@ -198,7 +226,7 @@ async fn aggregate_at<B: StorageBackend>(
     let expected = |uuid: &str| aggregate_object_root(uuid).ok();
     let uuid = placed_uuid(object, object_root, &expected)?;
     let path = aggregate_record_path(uuid)?;
-    let text = record_text(backend, object, object_root, &path).await?;
+    let text = read_record_text(backend, object, object_root, &path).await?;
     let record = AggregateRecord::from_markdown(&text)
         .map_err(|_| refuse(object_root, "not an aggregate record"))?;
     record
@@ -208,7 +236,7 @@ async fn aggregate_at<B: StorageBackend>(
 }
 
 /// The entry of the file object at `object_root`, or `None` when it is a tombstone.
-async fn file_entry<B: StorageBackend>(
+async fn read_file_entry<B: StorageBackend>(
     backend: &B,
     object: &Object<'_, B>,
     object_root: &str,
@@ -225,7 +253,7 @@ async fn file_entry<B: StorageBackend>(
     let uuid = placed_uuid(object, object_root, &expected)?;
     let file_id = FileId::new(uuid).map_err(|_| refuse(object_root, "not a file identifier"))?;
     let path = companion_path(&file_id)?;
-    let text = record_text(backend, object, object_root, &path).await?;
+    let text = read_record_text(backend, object, object_root, &path).await?;
     let record = decode_record(&path, text.as_bytes())?;
     let version = object.head().to_string();
     Ok(Some(Entry::of_file(uuid, &record, &version)))
@@ -247,5 +275,7 @@ pub async fn read_aggregate<B: StorageBackend>(
     let object = Object::open(backend, &object_root)
         .await
         .map_err(CanonicalError::from)?;
-    aggregate_at(backend, &object, &object_root).await.map(Some)
+    read_aggregate_at(backend, &object, &object_root)
+        .await
+        .map(Some)
 }

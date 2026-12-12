@@ -346,7 +346,8 @@ where
     /// [`Guard::checked_parent`].
     ///
     /// # Errors
-    /// [`ProfileError::Parent`] and [`ProfileError::TypeReserved`], journaled once with
+    /// [`ProfileError::LayoutUnsupported`] for a snapshot-only storage root,
+    /// [`ProfileError::Parent`] and [`ProfileError::TypeReserved`], each journaled once with
     /// nothing staged; [`ProfileError::Record`] for a record the codec refuses or that
     /// another writer changed first; a commit failure otherwise.
     pub async fn commit_item(
@@ -356,6 +357,7 @@ where
         options: &CommitOptions<'_>,
         guard: &Guard<'_>,
     ) -> Result<Option<CommitReceipt>, ProfileError> {
+        self.check_layout(guard).await?;
         self.check_item(index, item, guard)?;
         match item {
             ItemRecord::Aggregate(record) => self.commit_aggregate(record, options).await,

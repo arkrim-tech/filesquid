@@ -98,12 +98,19 @@ impl ProfileError {
             Self::Parent(ParentRefusal::NotFound) => "The destination does not exist.",
             Self::Parent(ParentRefusal::NotAllowed) => "That destination cannot hold this item.",
             Self::Parent(ParentRefusal::Cycle) => "An item cannot be moved into itself.",
-            Self::Parent(ParentRefusal::TooDeep) => "Folders can be nested 16 levels deep.",
+            Self::Parent(ParentRefusal::TooDeep) => "That destination is nested too deeply.",
             Self::TypeReserved => "A library is made only when it is created.",
             Self::LibraryExists => "This folder already holds a library.",
             Self::LayoutUnsupported => LAYOUT_MESSAGE,
+            Self::Record("conflict") | Self::Canonical(CanonicalError::Conflict) => {
+                "Something else changed this item first. Nothing was changed."
+            }
+            Self::Canonical(CanonicalError::Unavailable(_)) => {
+                "The library's storage is not available now."
+            }
             Self::Record(_) => "The record was refused.",
-            Self::LibraryAggregate(_) | Self::Canonical(_) => "The library could not be read.",
+            Self::LibraryAggregate(_) => "The library could not be read.",
+            Self::Canonical(_) => "The operation failed.",
         }
     }
 }

@@ -6,7 +6,7 @@
 use crate::aggregate_fixture::*;
 use crate::MonitorWorld;
 use cucumber::{given, then, when};
-use filesquid_api::canonical::refusal::REBUILD_OPERATION;
+use filesquid_api::canonical::refusal::{REBUILD_OPERATION, SNAPSHOT_DISAGREED};
 
 /// The operation ID of the step under test.
 const STEP_OPERATION: &str = "op-step";
@@ -482,6 +482,8 @@ fn rebuild_journaled(world: &mut MonitorWorld) {
     let journaled = w.rig().journal.take();
     assert_eq!(journaled.len(), 1, "{journaled:?}");
     assert_eq!(journaled[0].operation, REBUILD_OPERATION);
+    assert_eq!(journaled[0].error_code.as_deref(), Some(SNAPSHOT_DISAGREED));
+    assert_eq!(journaled[0].operation_id.as_deref(), Some("op-rebuild"));
 }
 
 #[then("aggregate-layout snapshot versions should carry no PROV-O record")]

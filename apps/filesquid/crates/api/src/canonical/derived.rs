@@ -341,14 +341,27 @@ impl LibraryIndex {
     /// The index the entity `files` of a stored snapshot stand for.
     ///
     /// # Errors
-    /// As [`DerivedEntity::decode`].
+    /// As [`DerivedEntity::decode`]; [`CanonicalError::Decode`] for a library entity of
+    /// another library, or an identifier that two entity files carry.
     pub fn from_snapshot(
         library_id: &str,
         files: &BTreeMap<String, Vec<u8>>,
     ) -> Result<Self, CanonicalError> {
+        let refuse = |path: &str, reason: &str| CanonicalError::Decode {
+            path: path.to_string(),
+            reason: reason.to_string(),
+        };
         let mut index = Self::new(library_id);
         for (path, bytes) in files {
-            index.apply(DerivedEntity::decode(path, bytes)?.entry());
+            let entity = DerivedEntity::decode(path, bytes)?;
+            let foreign = matches!(entity, DerivedEntity::Library(_)) && entity.id() != library_id;
+            if foreign {
+                return Err(refuse(path, "library entity is of another library"));
+            }
+            if index.get(entity.id()).is_some() {
+                return Err(refuse(path, "identifier names two entities"));
+            }
+            index.apply(entity.entry());
         }
         Ok(index)
     }

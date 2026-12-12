@@ -36,6 +36,13 @@ impl Scratch {
     fn new(name: &str) -> Self {
         let dir = format!("api-f2.36-measure-{}-{name}", std::process::id());
         let path = std::env::temp_dir().join(dir);
+        // A run that crashed may have left a directory under a process ID now reused.
+        match std::fs::remove_dir_all(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                panic!("could not clear the measurement directory: {error}")
+            }
+            _ => {}
+        }
         std::fs::create_dir_all(&path).expect("scratch directory");
         Self(path)
     }
@@ -138,17 +145,26 @@ fn write_one(
     finish(rig, index, (1, started), &changed, operation_id)
 }
 
-/// Hide every imported file, one version each, then the snapshot once.
-fn hide_all(rig: &DiskRig, index: &mut LibraryIndex) -> Written {
-    let started = Instant::now();
-    let mut changed = BTreeSet::new();
-    for n in 0..FILES {
+/// The record of every imported file with the hidden flag set: read before the measurement
+/// starts, so the measured time is the writes'.
+fn hidden_items(rig: &DiskRig) -> Vec<ItemRecord> {
+    let hidden = |n: u32| {
         let file = FileId::new(uuid(4, n)).expect("file id");
         let mut record = file_record(rig, &file);
         record.item_mut().set_hidden(true);
-        changed.extend(commit(rig, index, &file_item(&file, record), "op-hide"));
+        file_item(&file, record)
+    };
+    (0..FILES).map(hidden).collect()
+}
+
+/// Write `items`, one version each, then the snapshot once.
+fn write_all(rig: &DiskRig, index: &mut LibraryIndex, items: &[ItemRecord]) -> Written {
+    let started = Instant::now();
+    let mut changed = BTreeSet::new();
+    for item in items {
+        changed.extend(commit(rig, index, item, "op-hide"));
     }
-    finish(rig, index, (FILES as usize, started), &changed, "op-hide")
+    finish(rig, index, (items.len(), started), &changed, "op-hide")
 }
 
 /// Run `operation` and print how long it took and what it wrote.
@@ -220,8 +236,9 @@ fn measure_ten_thousand_files_in_one_folder() {
             write_one(&rig, &mut index, &item, "op-reorder")
         },
     );
+    let hidden = hidden_items(&rig);
     measured("hiding 10,000 selected files", || {
-        hide_all(&rig, &mut index)
+        write_all(&rig, &mut index, &hidden)
     });
     measured("deleting a collection of 10,000 files", || {
         let item = deleted_collection(&rig, &other);
