@@ -1893,7 +1893,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 ### The full hook
 
-`FULL=1 bash scripts/pre-commit.sh` runs every suite of the workspace, the `wasm32` build checks of this crate among them, on the head commit. Its "Test scope:" line, with the head commit it was run on, is in the pull request description ([REVIEW.md](../../../../../../REVIEW.md) accepts either place).
+`FULL=1 bash scripts/pre-commit.sh` runs every suite of the workspace, the `wasm32` build checks of this crate among them, on the head commit. It passed on commit `541ff8e` with `Test scope: full`. `origin/main` (pull request 225, the checklist rule) was then merged without a conflict, before the first push, and the hook was run again on the head. That run's "Test scope:" line, with the head commit it was run on, is in the pull request description ([REVIEW.md](../../../../../../REVIEW.md) accepts either place).
 
 ## Coverage
 
