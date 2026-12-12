@@ -30,7 +30,7 @@ The root README's "About this project" section was reviewed and needs no change.
 
 ## Links repointed
 
-The revised vision renamed two headings. Every link to them was repointed, the two in the [release renumbering walkthrough](./Task-docs-release-renumbering-Walkthrough.md) included: `#owner-decisions` to `#design-decisions`, and `#sovereignty-exit-sync-and-vps-nodes-new-in-this-revision-accepted` to `#sovereignty-exit-sync-and-vps-nodes`. Citations that named only a removed ID were replaced by the dated phrase "owner decision" and carry no link.
+The revised vision renamed two headings. Every link to them was repointed: `#owner-decisions` to `#design-decisions`, and `#sovereignty-exit-sync-and-vps-nodes-new-in-this-revision-accepted` to `#sovereignty-exit-sync-and-vps-nodes`. Citations that named only a removed ID were replaced by the dated phrase "owner decision" and carry no link.
 
 ## Open after this change
 
@@ -54,9 +54,9 @@ Pull request 217 was merged before the reviewer's second review of its head comm
 
 - [ADR 042](../architecture/042-aggregate-objects-and-parent-links.md) Decision 2 says the open type vocabulary is a rule of the record format and leaves ADR 041 Decision 4 unchanged: writes still name a collection or a folder.
 - [ADR 043](../architecture/043-archive-node-and-network-deployments.md) qualifies its summary with the parent exclusions and the collection rule of ADR 042 Decision 4.
-- The [network vision](../product-vision-archivesnetworkxyz.md) says `deposit_id` is kept only in the provenance record and is separate from `parent_id`, and that FileSquid's other names keep their meaning.
+- The [network vision](../product-vision-archivesnetworkxyz.md) says `deposit_id` is kept only in the provenance record and is separate from `parent_id`, that its terminology table governs where it defines a name the FileSquid vision also defines, such as collection, and that FileSquid's other names keep their meaning.
 - Two links in the [release renumbering walkthrough](./Task-docs-release-renumbering-Walkthrough.md) point at the vision's renamed heading, and its citation no longer names C-095.
-- The owner removed `resources/capability-register.md`, `resources/foundation-evidence.md` and `resources/architecture-Rust-in-FileSquid.html`. The links to the first two in the [README](../../README.md), the [implementation plan](../implementation-plan.md#task-0.8) and the [Task 0.8 walkthrough](./Task-0.8-Walkthrough.md) became plain text.
+- The owner removed `resources/architecture-Rust-in-FileSquid.html`. No document linked it. The first follow-up commit also removed `resources/capability-register.md` and `resources/foundation-evidence.md`; the reviewer pointed out that [PRD F-040](../prd.md#f-040-compatibility-and-parity-register), RC-008 and [Task 0.8](../implementation-plan.md#task-0.8) still require them, and the owner decided to restore both (verbatim: "Restore both files"). The second commit restores them, with the README, the implementation plan and the Task 0.8 walkthrough as they were on `main`.
 
 `bash scripts/pre-commit.sh` on the follow-up commit:
 

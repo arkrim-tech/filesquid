@@ -346,7 +346,7 @@ These seven statements follow from the target market (C-079) and from the decisi
 
 ![Illustration: Terminology](./assets/archivesnetworkxyz/05-terminology.svg)
 
-These names are specific to the network, apart from the first two, which are FileSquid's own. FileSquid's other names, collection among them, keep their meaning from the [FileSquid vision](./product-vision.md#terminology).
+These names are specific to the network, apart from the first two, which are FileSquid's own. Where this table defines a name that the [FileSquid vision](./product-vision.md#terminology) also defines, such as collection, this table governs in this document. FileSquid's other names keep their meaning from that vision.
 
 | Name | Meaning |
 |---|---|

@@ -21,7 +21,7 @@ FileSquid is one Rust backend with **one API**. Every user interface is plain HT
 
 FileSquid runs as a **desktop app** (Tauri 2; the API is served in-process with no network port), as a **multi-user `filesquid-server`** that you or your organisation operate, and later as an **encrypted browser host**. The paid offer is encrypted **backup and/or sync** at `*.filesquid.tech`: the service stores ciphertext only and never holds your keys. Next come version-compliant batch curation jobs (for example transcoding, Parquet datasets and FAIR reporting), with Arkrim as their UI ([ADR 029](./resources/architecture/029-filesquid-unified-product-and-distributions.md), [ADR 032](./resources/architecture/032-hosting-and-privacy-model.md)).
 
-FileSquid is in development, and much of what is described above is still to be built.
+FileSquid is in development, and much of what is described above is still to be built. The [capability register](./resources/capability-register.md) lists each capability as supported, limited or unsupported, and names the task that delivers it. The [foundation evidence](./resources/foundation-evidence.md) lists the performance budgets. They are proposed and have not been measured yet.
 
 
 # Setup Development Environment
