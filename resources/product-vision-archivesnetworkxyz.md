@@ -346,7 +346,7 @@ These seven statements follow from the target market (C-079) and from the decisi
 
 ![Illustration: Terminology](./assets/archivesnetworkxyz/05-terminology.svg)
 
-These names are specific to the network, apart from the first two, which are FileSquid's own.
+These names are specific to the network, apart from the first two, which are FileSquid's own. Where this table defines a name that the [FileSquid vision](./product-vision.md#terminology) also defines, such as collection, this table governs in this document. FileSquid's other names keep their meaning from that vision.
 
 | Name | Meaning |
 |---|---|
@@ -358,7 +358,7 @@ These names are specific to the network, apart from the first two, which are Fil
 | **jurisdiction** | The state whose law governs a node's site and its operator, as recorded in the register (U-115) |
 | **source** | A depositor's server that is enrolled in the register and uploads to one receiving node |
 | **node** | A server of a deployment that holds every library it is allowed to hold. A **receiving node** is the one node a given source uploads to; it has a named fallback |
-| **deposit** | One folder in a source's inbox: a deposit note, a signed hash list, the files, and a `COMPLETE` marker written last. A node records each deposit as one aggregate object of type `deposit`, and each version of a file that the deposit commits names that aggregate as `deposit_id` in its provenance record (owner decision 2026-12-11, verbatim: "yes, rename both to deposit and deposit_id"). "Upload" names only the act of sending and a single network session |
+| **deposit** | One folder in a source's inbox: a deposit note, a signed hash list, the files, and a `COMPLETE` marker written last. A node records each deposit as one aggregate object of type `deposit`, and each version of a file that the deposit commits names that aggregate as `deposit_id` in its provenance record. `deposit_id` is kept only there: it is not part of the metadata record and is separate from the file's one `parent_id`, so it never places a file in the hierarchy (owner decision 2026-12-11, verbatim: "yes, rename both to deposit and deposit_id"). "Upload" names only the act of sending and a single network session |
 | **inbox** | The area on a receiving node that one source can write to and from which it can read back only its own `RECEIVED` and `REFUSED` files |
 | **aggregate object** | The OCFL object of a grouping described as a whole. It holds only metadata. The types `deposit` and `holdings` are reserved to the tool |
 | **collection** | For a public body this is whatever it keeps and accounts for as one thing: a record series, a register, a department's file share, a digitised collection |
