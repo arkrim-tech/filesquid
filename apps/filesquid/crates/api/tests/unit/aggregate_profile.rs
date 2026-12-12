@@ -703,7 +703,7 @@ fn a_snapshot_deleted_or_altered_is_rebuilt_from_the_objects_alone() {
     assert_eq!(before.len(), 5);
     // Unchanged: nothing is written and nothing is journaled.
     let same = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild-0"))).unwrap();
-    assert!(same.receipt.is_none() && !same.disagreed);
+    assert!(same.receipts.is_empty() && !same.disagreed);
     assert!(rig.journal.take().is_empty());
     // Altered: a stale entity, a missing one and one of no object.
     let model = snapshot_model(&rig);
@@ -721,7 +721,10 @@ fn a_snapshot_deleted_or_altered_is_rebuilt_from_the_objects_alone() {
         .unwrap();
     assert_ne!(rig.snapshot_files(), before);
     let rebuilt = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild-1"))).unwrap();
-    assert!(rebuilt.disagreed && rebuilt.receipt.is_some());
+    assert!(
+        rebuilt.disagreed && rebuilt.receipts.len() == 2,
+        "writes, then removals"
+    );
     assert_eq!(rig.snapshot_files(), before, "the object wins");
     assert_eq!(rebuilt.index, index);
     let journaled = rig.journal.take();
@@ -792,6 +795,37 @@ fn a_crash_between_the_object_and_the_snapshot_resumes_once_under_the_same_opera
     assert!(ready(rig.profile().pending()).unwrap().is_empty());
     assert!(ready(rig.profile().resume(None)).unwrap().is_empty());
     assert_eq!(rig.versions(SNAPSHOT_ROOT), snapshot_versions + 1);
+}
+
+#[test]
+fn a_large_change_to_the_snapshot_is_split_into_bounded_versions() {
+    use filesquid_api::canonical::profile::{batches, MAX_SNAPSHOT_BATCH};
+    let mut delta = SnapshotDelta::default();
+    assert!(batches(&delta, 2).is_empty());
+    for n in 0..5 {
+        delta.puts.insert(format!("files/{n}.json"), vec![n]);
+    }
+    delta
+        .removes
+        .extend(["files/a.json".to_string(), "files/b.json".to_string()]);
+    let split = batches(&delta, 2);
+    let sizes: Vec<(usize, usize)> = split
+        .iter()
+        .map(|d| (d.puts.len(), d.removes.len()))
+        .collect();
+    assert_eq!(sizes, [(2, 0), (2, 0), (1, 0), (0, 2)]);
+    let mut joined = SnapshotDelta::default();
+    for part in split {
+        joined.puts.extend(part.puts);
+        joined.removes.extend(part.removes);
+    }
+    assert_eq!(joined, delta);
+    assert_eq!(
+        batches(&delta, 0).len(),
+        7,
+        "a size of zero is taken as one"
+    );
+    assert_eq!(MAX_SNAPSHOT_BATCH, 1_000);
 }
 
 /// Commit `delta` to the rig's snapshot object as another writer would.

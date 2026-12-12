@@ -60,6 +60,12 @@ use std::collections::{BTreeMap, BTreeSet};
 /// When more are pending, they are brought in together in one version that names none.
 pub const MAX_RESUMED_OPERATIONS: usize = 64;
 
+/// Most entity files one snapshot version writes or removes (AGENTS.md §22). The engine's
+/// change model rewrites its staging index for every staged file, so the cost of one change
+/// set grows with the square of its size; a larger change to the snapshot is committed as
+/// several versions under one operation ID.
+pub const MAX_SNAPSHOT_BATCH: usize = 1_000;
+
 /// The message of a snapshot version that belongs to no single operation.
 pub const SNAPSHOT_MESSAGE: &str = "Derive the collection snapshot";
 
@@ -145,8 +151,8 @@ enum TooLarge {
 pub struct Rebuild {
     /// The library as its objects record it.
     pub index: LibraryIndex,
-    /// The snapshot version the rebuild wrote; `None` when the snapshot already agreed.
-    pub receipt: Option<CommitReceipt>,
+    /// The snapshot versions the rebuild wrote; none when the snapshot already agreed.
+    pub receipts: Vec<CommitReceipt>,
     /// Whether the stored snapshot and the objects disagreed.
     pub disagreed: bool,
 }
@@ -473,22 +479,30 @@ where
         })
     }
 
-    /// Commit `delta` as one snapshot version for `stamp`, with no bound PROV-O record;
-    /// `None` when it changes nothing.
+    /// Commit `delta` to the snapshot for `stamp`, with no bound PROV-O record: one snapshot
+    /// version for each [`MAX_SNAPSHOT_BATCH`] entity files, all under the stamp's operation
+    /// ID. Answers the versions written; none when the delta changes nothing. A failure
+    /// part-way leaves the snapshot behind the objects, which a resume or a rebuild brings
+    /// up to date.
     async fn commit_delta(
         &self,
         delta: &SnapshotDelta,
         stamp: &SnapshotStamp<'_>,
-    ) -> Result<Option<CommitReceipt>, ProfileError> {
+    ) -> Result<Vec<CommitReceipt>, ProfileError> {
         let model = self.snapshot_model()?;
-        let meta = self.snapshot_meta(stamp)?;
-        Ok(commit_snapshot(&model, &OwnerReadable, delta, meta).await?)
+        let mut receipts = Vec::new();
+        for batch in batches(delta, MAX_SNAPSHOT_BATCH) {
+            let meta = self.snapshot_meta(stamp)?;
+            receipts.extend(commit_snapshot(&model, &OwnerReadable, &batch, meta).await?);
+        }
+        Ok(receipts)
     }
 
     /// Bring the snapshot up to date with the objects `changed` names, as `index` now records
-    /// them, in one snapshot version for `stamp`: the last step of a command, after its
-    /// object versions and under their operation ID. `None` when the snapshot already shows
-    /// them.
+    /// them, for `stamp`: the last step of a command, after its object versions and under
+    /// their operation ID. One snapshot version is written for each [`MAX_SNAPSHOT_BATCH`]
+    /// entity files, so a command that changes fewer writes one. Answers the versions
+    /// written; none when the snapshot already shows the objects.
     ///
     /// # Errors
     /// [`ProfileError::Canonical`] when an entity cannot be encoded or the commit fails;
@@ -498,7 +512,7 @@ where
         index: &LibraryIndex,
         changed: &BTreeSet<String>,
         stamp: &SnapshotStamp<'_>,
-    ) -> Result<Option<CommitReceipt>, ProfileError> {
+    ) -> Result<Vec<CommitReceipt>, ProfileError> {
         let delta = index.delta_for(changed)?;
         self.commit_delta(&delta, stamp).await
     }
@@ -580,8 +594,9 @@ where
         Ok(LibraryIndex::from_snapshot(self.library(), &files)?)
     }
 
-    /// Finish every pending operation: one snapshot version each, under the operation ID its
-    /// object versions carry, published by `user`. Answers the versions written; none when
+    /// Finish every pending operation: its snapshot version (one for each
+    /// [`MAX_SNAPSHOT_BATCH`] entity files), under the operation ID its object versions
+    /// carry, published by `user`. Answers the versions written; none when
     /// the snapshot is current, so a second resume does nothing. More than
     /// [`MAX_RESUMED_OPERATIONS`] pending operations are brought in together in one version.
     ///
@@ -625,15 +640,15 @@ where
         if delta.is_empty() {
             return Ok(Rebuild {
                 index,
-                receipt: None,
+                receipts: Vec::new(),
                 disagreed: false,
             });
         }
-        let receipt = self.commit_delta(&delta, &guard.stamp(None)).await?;
+        let receipts = self.commit_delta(&delta, &guard.stamp(None)).await?;
         guard.record_rebuild(self.library());
         Ok(Rebuild {
             index,
-            receipt,
+            receipts,
             disagreed: true,
         })
     }
@@ -680,6 +695,26 @@ fn pending_operations(objects: &ObjectsRead, shown: &LibraryIndex) -> Vec<Pendin
         .into_iter()
         .map(|(_, operation)| operation)
         .collect()
+}
+
+/// `delta` as deltas of at most `size` entity files each, writes before removals, in path
+/// order. A delta that changes nothing gives none. Pure.
+pub fn batches(delta: &SnapshotDelta, size: usize) -> Vec<SnapshotDelta> {
+    let size = size.max(1);
+    let puts: Vec<(&String, &Vec<u8>)> = delta.puts.iter().collect();
+    let removes: Vec<&String> = delta.removes.iter().collect();
+    let written = puts.chunks(size).map(|chunk| SnapshotDelta {
+        puts: chunk
+            .iter()
+            .map(|(path, bytes)| ((*path).clone(), (*bytes).clone()))
+            .collect(),
+        removes: BTreeSet::new(),
+    });
+    let removed = removes.chunks(size).map(|chunk| SnapshotDelta {
+        puts: BTreeMap::new(),
+        removes: chunk.iter().map(|path| (*path).clone()).collect(),
+    });
+    written.chain(removed).collect()
 }
 
 /// `pending` itself when it holds at most [`MAX_RESUMED_OPERATIONS`] operations, else all of
