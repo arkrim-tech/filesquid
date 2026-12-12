@@ -1,4 +1,4 @@
-# Name conflict
+# ATTN: Name conflict
 
 [Filesquid.com](https://filesquid.com) looks to be a great Wix project that predates ours.
 
