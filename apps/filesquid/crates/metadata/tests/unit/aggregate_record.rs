@@ -525,8 +525,15 @@ fn a_library_text_without_its_retention_line_is_refused() {
         AggregateRecord::from_markdown(&without),
         Err(AggregateError::MissingField("retention_days"))
     );
-    let no_creation = text.replace("\ncreation: {", "\nx-creation: {");
-    assert!(AggregateRecord::from_markdown(&no_creation).is_err());
+    let no_creation: String = text
+        .lines()
+        .filter(|line| !line.starts_with("creation: "))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_eq!(
+        AggregateRecord::from_markdown(&no_creation),
+        Err(AggregateError::CreationRequired)
+    );
 }
 
 #[test]
@@ -719,5 +726,64 @@ fn a_file_record_with_an_unknown_or_repeated_top_level_line_is_refused() {
     assert_eq!(
         FileRecord::from_markdown(&text).unwrap().to_markdown(),
         text
+    );
+}
+
+#[test]
+fn a_text_that_gives_is_part_of_twice_is_refused_whichever_comes_last() {
+    let other = "99999999-9999-4999-8999-999999999999";
+    let mut folder = AggregateRecord::new(ID, TYPE_FOLDER, "Letters").unwrap();
+    folder.item_mut().set_parent_id(Some(PARENT)).unwrap();
+    let right = format!("  isPartOf: \"urn:uuid:{PARENT}\"\n");
+    let wrong = format!("  isPartOf: \"urn:uuid:{other}\"\n");
+    let text = folder.to_markdown();
+    assert!(text.contains(&right), "{text}");
+    for twice in [
+        format!("{wrong}{right}"),
+        format!("{right}{wrong}"),
+        format!("{right}{right}"),
+    ] {
+        let result = AggregateRecord::from_markdown(&text.replace(&right, &twice));
+        assert!(
+            matches!(result, Err(AggregateError::Malformed(_))),
+            "{twice}: {result:?}"
+        );
+    }
+    let mut file = file_record();
+    file.item_mut().set_parent_id(Some(PARENT)).unwrap();
+    let text = file.to_markdown();
+    let result = FileRecord::from_markdown(&text.replace(&right, &format!("{wrong}{right}")));
+    assert!(
+        matches!(result, Err(RecordError::Malformed(_))),
+        "a parent that disagrees, hidden behind the right one: {result:?}"
+    );
+    let described = text.replace(&right, &format!("{right}rico:\n  isPartOf: a fonds\n"));
+    assert!(
+        FileRecord::from_markdown(&described).is_ok(),
+        "another namespace's term of the same name is not the parent link"
+    );
+}
+
+#[test]
+fn the_two_spellings_of_the_schema_org_map_are_one_map() {
+    let text = file_record().to_markdown();
+    let both = with_line(
+        &text,
+        "schema:\n  keywords: harbour\nschemaorg:\n  keywords: quay",
+    );
+    let result = FileRecord::from_markdown(&both);
+    assert!(
+        matches!(result, Err(RecordError::Malformed(_))),
+        "one would overwrite the other: {result:?}"
+    );
+    let folder = AggregateRecord::new(ID, TYPE_FOLDER, "Letters").unwrap();
+    let both = with_line(
+        &folder.to_markdown(),
+        "schema:\n  keywords: harbour\nschemaorg:\n  keywords: quay",
+    );
+    let result = AggregateRecord::from_markdown(&both);
+    assert!(
+        matches!(result, Err(AggregateError::Malformed(_))),
+        "{result:?}"
     );
 }

@@ -112,6 +112,7 @@ Cargo commands run from `apps/filesquid/` with `-p filesquid-metadata` (`cargo t
     - A non-empty `parent_id` reads as `dcterms:isPartOf` with the value `urn:uuid:<parent-id>`; a record in which the two disagree is refused.
     - The crate checks the shape of a record only. Whether a parent exists, is of an allowed type or makes a cycle is the caller's check (API-S-039).
     - Every change is one OCFL version through the `ocfl` store with the commit options of MD-S-014. A moved base head is rebased; a concurrent change to the same record is a conflict, whichever fields it touches.
+    - Refusals added by the review follow-up of 2026-12-12 (MD-S-015): an identifier, `parent_id` or member that is not a lowercase UUID v4; an aggregate record saved or read in an object other than `urn:uuid:<identifier>`; a `creation`, `retention_days` or `members:` line on a type that does not have the field, a `library` without its `retention_days` line (its value may be `null`) and a `virtual-collection` without `members:` (which may be empty); a `dcterms:isPartOf` given twice or naming another parent; a `purge_after` earlier than `deleted_at`; and a top-level line the format does not have, or has twice, in a file record or an aggregate record.
     - Unchanged records round-trip byte for byte; the `OriginalName` scrub class covers an aggregate's title; the crate still builds for `wasm32` and reads no filesystem.
   - **Estimated Time:** 10 hours
   - **Dependencies:** Task MD-0.8, Task MD-0.9, Task MD-0.10

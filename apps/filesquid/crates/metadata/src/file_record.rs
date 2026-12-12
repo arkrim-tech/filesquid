@@ -1,7 +1,7 @@
 //! The per-file metadata record `<file-uuid>.metadata.md` (MD-S-008, MD-S-013,
 //! MD-S-015; [ADR 038](../../../../resources/architecture/038-import-file-record.md),
 //! [ADR 027](../../../../resources/architecture/027-filesquid-metadata-pluggable-stores.md),
-//! [ADR 042](../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)).
+//! [ADR 042](../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)).
 //!
 //! A [`FileRecord`] is THE metadata record of one file: the owner's exact
 //! original file name and its normalisation form, the display name (initially
@@ -833,7 +833,8 @@ fn check_lines(front: &str) -> Result<(), RecordError> {
     let mut keys = vec!["schema"];
     keys.extend(HEADER_KEYS);
     keys.extend(ITEM_KEYS);
-    markdown::check_top_level_lines(front, &keys, "import").map_err(RecordError::Malformed)
+    markdown::check_top_level_lines(front, &keys, "import").map_err(RecordError::Malformed)?;
+    markdown::check_term_given_once(front, "dcterms", IS_PART_OF).map_err(RecordError::Malformed)
 }
 
 /// Read the five item state lines through `value`, which answers a header

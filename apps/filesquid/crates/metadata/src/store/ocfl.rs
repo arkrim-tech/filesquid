@@ -540,13 +540,18 @@ where
     ///
     /// # Errors
     ///
-    /// [`StoreError::InvalidPath`], or [`StoreError::Backend`] for a version
-    /// the object lacks, a record that is not UTF-8 (so a later save never
+    /// [`StoreError::InvalidPath`]; [`StoreError::Aggregate`] with
+    /// [`AggregateError::BoundToOtherObject`] for an aggregate record that
+    /// names another object than `file`'s; or [`StoreError::Backend`] for a
+    /// version the object lacks, a record that is not UTF-8 (so a later save never
     /// overwrites it with a lossy copy) or larger than [`MAX_RECORD_BYTES`],
     /// or a read failure.
     pub async fn read_record(&self, file: &FileRef) -> Result<Record, StoreError> {
-        let text = self.read_text(file).await?;
-        Ok(text.map_or_else(Record::default, |text| from_markdown(&text)))
+        let Some(text) = self.read_text(file).await? else {
+            return Ok(Record::default());
+        };
+        check_object_if_aggregate(file, &text)?;
+        Ok(from_markdown(&text))
     }
 
     /// The text of the record of the pinned version of `file`, or of the
@@ -749,6 +754,16 @@ fn aggregate_record_bytes(
     }
     check_aggregate_object(file, next)?;
     Ok(next.to_markdown().into_bytes())
+}
+
+/// [`check_aggregate_object`] for a statements-only read: `text` is checked
+/// when it is a valid aggregate record, and any other text (a file record,
+/// a plain `metadata.md`) is left to its own reader.
+fn check_object_if_aggregate(file: &FileRef, text: &str) -> Result<(), StoreError> {
+    match AggregateRecord::from_markdown(text) {
+        Ok(record) => check_aggregate_object(file, &record),
+        Err(_) => Ok(()),
+    }
 }
 
 /// Refuse an aggregate record whose identifier is not the one of the object

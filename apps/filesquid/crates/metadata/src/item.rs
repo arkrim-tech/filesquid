@@ -1,5 +1,5 @@
 //! The state a file or an aggregate keeps in its own record (MD-S-015;
-//! [ADR 042](../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)
+//! [ADR 042](../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)
 //! Decisions 3 and 8): its parent link, its hidden flag, its own deleted
 //! state and its listing order key.
 //!
@@ -333,7 +333,7 @@ fn check_deleted(deleted: &Deleted) -> Result<(), ItemError> {
 /// Whether `text` is a canonical UUID v4: `8-4-4-4-12` lowercase
 /// hexadecimal digits with version 4 and the RFC 4122 variant. An uppercase
 /// digit is refused: the stored string is lowercase
-/// ([ADR 021](../../../../resources/architecture/021-uuid-v4-identifiers.md)).
+/// ([ADR 021](../../../../../resources/architecture/021-uuid-v4-identifiers.md)).
 pub fn is_uuid_v4(text: &str) -> bool {
     let bytes = text.as_bytes();
     let shape = bytes.len() == 36

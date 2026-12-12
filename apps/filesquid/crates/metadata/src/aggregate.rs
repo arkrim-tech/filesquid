@@ -1,5 +1,5 @@
 //! The aggregate record `<aggregate-uuid>.metadata.md` (MD-S-015;
-//! [ADR 042](../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)).
+//! [ADR 042](../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)).
 //!
 //! Every grouping that is described as a whole (a library, a collection, a
 //! folder, a virtual collection) is its own OCFL object holding only
@@ -49,6 +49,7 @@ use thiserror::Error;
 use crate::fact::{Fact, Reason};
 use crate::file_record::{
     check_parent_statement, read_item, take_parent_statement, with_parent_statement, RecordError,
+    IS_PART_OF,
 };
 use crate::import::scrub::IdentityClass;
 use crate::import::time::is_rfc3339_utc;
@@ -693,7 +694,8 @@ const HEADER_KEYS: [&str; 6] = [
 fn check_lines(front: &str) -> Result<(), AggregateError> {
     let mut keys = HEADER_KEYS.to_vec();
     keys.extend(ITEM_KEYS);
-    markdown::check_top_level_lines(front, &keys, "members").map_err(AggregateError::Malformed)
+    markdown::check_top_level_lines(front, &keys, "members").map_err(AggregateError::Malformed)?;
+    markdown::check_term_given_once(front, "dcterms", IS_PART_OF).map_err(AggregateError::Malformed)
 }
 
 /// The error of reading the item state lines, as an aggregate error.

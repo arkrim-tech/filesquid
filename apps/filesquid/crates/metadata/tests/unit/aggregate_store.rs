@@ -532,6 +532,15 @@ fn a_stored_record_that_names_another_object_is_refused_on_read_and_never_extend
         "{:?}",
         read.err()
     );
+    let load = ready(rig.store().load(&aggregate()));
+    assert!(
+        matches!(
+            load,
+            Err(StoreError::Aggregate(AggregateError::BoundToOtherObject))
+        ),
+        "the statements-only read checks it too: {:?}",
+        load.err()
+    );
     for record in [&other, &folder()] {
         let write = ready(rig.store().commit_aggregate_record_with(
             &aggregate(),

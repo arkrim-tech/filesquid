@@ -9,7 +9,7 @@ Task row: [MD-0.11](../plan.md), part of global Task FS-2.12 ([implementation pl
 - **`src/aggregate.rs` (new):** `AggregateRecord`, the record `<aggregate-uuid>.metadata.md` with the schema identifier `filesquid.aggregate.v1`: identifier, type, item state, required `dcterms:title`, descriptive statements, a library's creation record and retention period, a virtual collection's ordered members, the codec, the checks and the outgoing copy.
 - **`src/store/ocfl.rs`:** `commit_aggregate_record_with` and `read_aggregate_record`; a statements-only save keeps an aggregate's header and members; an edited record is checked before it is committed.
 - **`src/namespace.rs`:** the new header keys are reserved, so no extension namespace can take one.
-- **Tests:** `unit_item_state` (8), `unit_aggregate_record` (14), `unit_aggregate_store` (12) and 20 new scenarios with their steps in `tests/support/aggregate_steps.rs`.
+- **Tests:** `unit_item_state` (8), `unit_aggregate_record` (14), `unit_aggregate_store` (12) and 20 new scenarios with their steps in `tests/support/aggregate_steps.rs`. These counts, and the run output below, are those of the merged head `2488677`. The [review follow-up](./Task-MD-0.11-review-findings-Walkthrough.md) added tests to all three targets and holds the output of the current runs.
 - **Documents:** the crate README, the plan row, MD-S-015 and the plan row for the owner's confirmation of the retention bounds (below).
 
 No dependency was added. No crate outside `filesquid-metadata` was changed.
