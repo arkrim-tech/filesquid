@@ -42,7 +42,20 @@ The reviewer's nine findings were all taken. In the tooling: checkbox lines that
 
 ## Review round 2
 
-Two findings, both taken. A task row with a blank ID is a fault and is not read (`test_a_task_row_with_a_blank_id_is_named_and_not_read`; it failed before the fix, 1 failure in 37 tests). The rule now says where a faulty line is corrected: a checklist line on the regeneration branch, a plan line in a pull request of its own that merges first.
+Two findings, both taken. A task row with a blank ID is a fault and is not read (`test_a_task_row_with_a_blank_id_is_named_and_not_read`). The rule now says where a faulty line is corrected: a checklist line on the regeneration branch, a plan line in a pull request of its own that merges first.
+
+The new test before its fix:
+
+```
+$ cd scripts/docs && python3 -m unittest test_checklist_ticks 2>&1 | grep -E '^(ERROR|FAIL):|^Ran|^FAILED|^OK'
+FAIL: test_a_task_row_with_a_blank_id_is_named_and_not_read (test_checklist_ticks.FaultTests.test_a_task_row_with_a_blank_id_is_named_and_not_read)
+Ran 37 tests in 0.006s
+FAILED (failures=1)
+```
+
+## Review round 3
+
+One finding, taken: the output of that failing run is now quoted above.
 
 ## Left open
 
