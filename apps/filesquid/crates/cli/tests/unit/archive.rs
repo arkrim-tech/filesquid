@@ -60,7 +60,7 @@ mod routed {
     #[test]
     fn archive_is_a_module_group() {
         assert!(MODULES.iter().any(|m| m.name == "archive"));
-        assert!(usage().contains("Modules: metadata, archive"));
+        assert!(usage().contains("Modules: metadata, ocfl, archive"));
     }
 
     #[test]
