@@ -10,6 +10,7 @@ members = [
     "crates/metadata",
     "crates/c2pa",
     "crates/prov",
+    "crates/archive",
     "crates/cli",
     "crates/server",
     "crates/desktop",

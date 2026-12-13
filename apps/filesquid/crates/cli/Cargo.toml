@@ -2,7 +2,7 @@
 name = "filesquid-cli"
 version = "0.1.0"
 edition = "2021"
-description = "The one FileSquid command-line tool, `fsquid`: OCFL, metadata and Content Credentials commands from the FileSquid modules."
+description = "The one FileSquid command-line tool, `fsquid`: OCFL, metadata and Content Credentials commands from the FileSquid modules, and the archive layer's commands on native Linux and macOS builds."
 license = "MIT"
 publish = false
 
@@ -12,6 +12,15 @@ path = "src/lib.rs"
 [[bin]]
 name = "fsquid"
 path = "src/main.rs"
+
+# `archive` adds the archive layer's commands (`fsquid archive`, `fsquid deposit`,
+# `fsquid sync`). It is on by default, and the dependency it turns on exists only for
+# native Linux and macOS targets (C-098, ADR 043), so no other build links the archive
+# layer: on any other target the feature adds nothing. `scripts/verify_archive_isolation.sh`
+# fails the hook when the dependency is declared anywhere else (AR-S-002).
+[features]
+default = ["archive"]
+archive = ["dep:filesquid-archive"]
 
 [dependencies]
 filesquid-metadata = { path = "../metadata", features = ["cli"] }
@@ -28,6 +37,9 @@ filesquid-native = { path = "../native" }
 dirs = "7.0.0"
 serde_json = "1"
 
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+filesquid-archive = { path = "../archive", optional = true }
+
 [dev-dependencies]
 cucumber = { version = "0.23", features = ["macros", "output-junit"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
@@ -35,6 +47,10 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 [[test]]
 name = "unit_route"
 path = "tests/unit/route.rs"
+
+[[test]]
+name = "unit_archive"
+path = "tests/unit/archive.rs"
 
 [[test]]
 name = "unit_journal"

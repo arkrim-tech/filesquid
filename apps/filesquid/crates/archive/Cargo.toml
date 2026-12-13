@@ -1,0 +1,41 @@
+[package]
+name = "filesquid-archive"
+version = "0.1.0"
+edition = "2021"
+description = "FileSquid archive layer: deposit, holdings, replication, audit, restore, sync, cryptography and hooks for archive nodes, above the OCFL engine and the library layout. Native Linux and macOS only; shipped in the one `fsquid` binary."
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+# The only FileSquid crate the archive layer may use is the OCFL engine, through
+# its public interface (C-060, AR-S-003). OpenSSL is not linked here: it arrives
+# behind the `crypto` module with Task AN-1.2 (ADR 044, AR-S-004).
+[dependencies]
+filesquid-ocfl = { path = "../ocfl" }
+
+[dev-dependencies]
+cucumber = { version = "0.23", features = ["macros", "output-junit"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[[test]]
+name = "unit_modules"
+path = "tests/unit/modules.rs"
+
+[[test]]
+name = "unit_commands"
+path = "tests/unit/commands.rs"
+
+[[test]]
+name = "unit_isolation"
+path = "tests/unit/isolation.rs"
+
+[[test]]
+name = "unit_traceability"
+path = "tests/unit/traceability.rs"
+
+[[test]]
+name = "features"
+path = "tests/features.rs"
+harness = false

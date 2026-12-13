@@ -1,4 +1,5 @@
-//! Cucumber harness for the `fsquid` CLI Gherkin under `tests/features/`: routing (F-050) and
+//! Cucumber harness for the `fsquid` CLI Gherkin under `tests/features/`: routing (F-050), the
+//! archive layer's commands (F-068, AR-S-006; native Linux and macOS builds) and
 //! journaled commands (F-061, Task CLI-0.2, steps in `tests/support/journal_steps.rs`).
 //!
 //! Each run clears `tests/allure-results/` and writes
@@ -42,6 +43,15 @@ fn metadata_handles(world: &mut CliWorld) {
     }
 }
 
+#[cfg(all(feature = "archive", any(target_os = "linux", target_os = "macos")))]
+#[then("the archive module should handle it")]
+fn archive_handles(world: &mut CliWorld) {
+    match resolve(&world.argv) {
+        Route::Run { module, .. } => assert_eq!(module.name, "archive"),
+        other => panic!("expected the archive module, got {other:?}"),
+    }
+}
+
 #[then("the ocfl module should handle it")]
 fn ocfl_handles(world: &mut CliWorld) {
     match resolve(&world.argv) {
@@ -55,7 +65,6 @@ fn resolves_to_version(world: &mut CliWorld) {
     assert!(matches!(resolve(&world.argv), Route::Version));
     assert!(filesquid_cli::version().starts_with("fsquid "));
 }
-
 #[then(expr = "fsquid should refuse and suggest {string}")]
 fn refuses_with_hint(world: &mut CliWorld, hint: String) {
     let err = world.outcome.clone().expect("ran").expect_err("refused");
@@ -199,7 +208,18 @@ async fn main() {
                 .tee::<CliWorld, _>(writer::JUnit::for_tee(junit, 0))
                 .normalized(),
         )
-        .run(features)
+        .filter_run(features, |feature, _, _| {
+            let is_archive = feature
+                .path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .is_some_and(|name| name == "archive_commands_F-068.feature");
+            !is_archive
+                || cfg!(all(
+                    feature = "archive",
+                    any(target_os = "linux", target_os = "macos")
+                ))
+        })
         .await;
     if writer.execution_has_failed() {
         std::process::exit(1);

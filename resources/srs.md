@@ -1370,7 +1370,7 @@ The system MUST implement [PRD F-068](./prd.md#f-068-archive-node-and-sovereign-
 - [ADR 043](./architecture/043-archive-node-and-network-deployments.md), [ADR 032](./architecture/032-hosting-and-privacy-model.md), [ADR 036](./architecture/036-single-fsquid-cli.md)
 
 **Tests**
-- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+- Crate requirements: [archive SRS](../apps/filesquid/crates/archive/resources/srs.md). Feature files: [`archive_crate_F-068.feature`](../apps/filesquid/crates/archive/tests/features/archive_crate_F-068.feature) and [`archive_commands_F-068.feature`](../apps/filesquid/crates/cli/tests/features/archive_commands_F-068.feature), added by the first pull request of Task AN-1.0 ([implementation plan](./implementation-plan.md#task-an-1.0)). Only the scenarios of the crate skeleton and CLI routing run; the remaining SRS-F-068 scenarios are reported as skipped, and nothing else here is built or tested.
 
 ### SRS-F-069: Deposit by raw folder with a verified receipt
 
@@ -1398,7 +1398,7 @@ The system MUST implement [PRD F-069](./prd.md#f-069-deposit-by-raw-folder-with-
 - [ADR 043](./architecture/043-archive-node-and-network-deployments.md), [ADR 044](./architecture/044-second-cryptographic-suite-through-openssl.md), [ADR 042](./architecture/042-aggregate-objects-and-parent-links.md)
 
 **Tests**
-- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+- Crate requirements: [archive SRS](../apps/filesquid/crates/archive/resources/srs.md). No feature file or scenarios exist yet for SRS-F-069; its feature file under [`tests/features/`](../apps/filesquid/crates/archive/tests/features/) is deferred to the follow-up pull request of Task AN-1.0 ([implementation plan](./implementation-plan.md#task-an-1.0)). Nothing here is built or tested.
 
 ### SRS-F-070: Signed holdings lists and proof of date
 
@@ -1419,7 +1419,7 @@ The system MUST implement [PRD F-070](./prd.md#f-070-signed-holdings-lists-and-p
 - [ADR 044](./architecture/044-second-cryptographic-suite-through-openssl.md), [ADR 043](./architecture/043-archive-node-and-network-deployments.md)
 
 **Tests**
-- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+- Crate requirements: [archive SRS](../apps/filesquid/crates/archive/resources/srs.md). No feature file or scenarios exist yet for SRS-F-070; its feature file under [`tests/features/`](../apps/filesquid/crates/archive/tests/features/) is deferred to the follow-up pull request of Task AN-1.0 ([implementation plan](./implementation-plan.md#task-an-1.0)). Nothing here is built or tested.
 
 ### SRS-F-071: Replication, audit, repair, recovery and exit
 
@@ -1442,7 +1442,7 @@ The system MUST implement [PRD F-071](./prd.md#f-071-replication-audit-repair-re
 - [ADR 043](./architecture/043-archive-node-and-network-deployments.md), [ADR 044](./architecture/044-second-cryptographic-suite-through-openssl.md)
 
 **Tests**
-- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+- Crate requirements: [archive SRS](../apps/filesquid/crates/archive/resources/srs.md). No feature file or scenarios exist yet for SRS-F-071; its feature file under [`tests/features/`](../apps/filesquid/crates/archive/tests/features/) is deferred to the follow-up pull request of Task AN-1.0 ([implementation plan](./implementation-plan.md#task-an-1.0)). Nothing here is built or tested.
 
 ### SRS-F-072: Restricted collections and removal under two signatures
 
@@ -1461,7 +1461,7 @@ The system MUST implement [PRD F-072](./prd.md#f-072-restricted-collections-and-
 - [ADR 043](./architecture/043-archive-node-and-network-deployments.md), [ADR 032](./architecture/032-hosting-and-privacy-model.md)
 
 **Tests**
-- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+- Crate requirements: [archive SRS](../apps/filesquid/crates/archive/resources/srs.md). No feature file or scenarios exist yet for SRS-F-072; its feature file under [`tests/features/`](../apps/filesquid/crates/archive/tests/features/) is deferred to the follow-up pull request of Task AN-1.0 ([implementation plan](./implementation-plan.md#task-an-1.0)). Nothing here is built or tested.
 
 ### SRS-F-073: File syncing through an archive deployment
 
@@ -1482,7 +1482,7 @@ The system MUST implement [PRD F-073](./prd.md#f-073-file-syncing-through-an-arc
 - [ADR 045](./architecture/045-archive-layer-sync-with-rsync-over-openssh.md), [ADR 043](./architecture/043-archive-node-and-network-deployments.md)
 
 **Tests**
-- None yet. Feature files, and the archive crate's own SRS, are created by the first task of the release that builds this block ([implementation plan](./implementation-plan.md)). Nothing here is built or tested.
+- Crate requirements: [archive SRS](../apps/filesquid/crates/archive/resources/srs.md). No feature file or scenarios exist yet for SRS-F-073; its feature file under [`tests/features/`](../apps/filesquid/crates/archive/tests/features/) is deferred to the follow-up pull request of Task AN-1.0 ([implementation plan](./implementation-plan.md#task-an-1.0)). Nothing here is built or tested.
 
 ## Non-functional requirements
 
