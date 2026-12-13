@@ -54,9 +54,30 @@ Feature: OCFL module (filesquid-ocfl)
     Then the browser should expose named sidebar panel slots
     And it should not depend on the metadata or C2PA UI packages
 
+  Scenario: fsquid stages and commits a directory as one valid version
+    Given a working directory with two files for fsquid
+    When I stage the directory and commit it with the fsquid OCFL commands
+    Then fsquid should report that it committed "v1"
+    And fsquid ocfl validate should find no error in the object
+    And the object directory should hold no staging data
+
+  Scenario: An fsquid revert that changes nothing publishes no version
+    Given a working directory with two files for fsquid
+    When I stage the directory and commit it with the fsquid OCFL commands
+    And I revert the object to "v1" with fsquid
+    Then fsquid should publish nothing and exit with 1
+
+  Scenario: fsquid refuses a checkout into the object
+    Given a working directory with two files for fsquid
+    When I stage the directory and commit it with the fsquid OCFL commands
+    And I check "v1" out into the object directory with fsquid
+    Then fsquid should refuse the checkout
+
   # Source
   # - resources/prd.md F-051
   # - resources/srs.md SRS-F-051
+  # - apps/filesquid/crates/ocfl/resources/srs.md OCFL-S-015 (fsquid uses only the public API)
+  # - resources/architecture/036-single-fsquid-cli.md
   # - resources/architecture/023-filesquid-ocfl-engine-and-parquet.md
   # - resources/architecture/025-client-side-filesquid-engines.md
   # - resources/architecture/029-filesquid-unified-product-and-distributions.md

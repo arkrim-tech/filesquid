@@ -173,6 +173,11 @@ path = "tests/integration/view_api.rs"
 required-features = ["fs"]
 
 [[test]]
+name = "integration_cli_commands"
+path = "tests/integration/cli_commands.rs"
+required-features = ["fs"]
+
+[[test]]
 name = "features"
 path = "tests/features.rs"
 harness = false
