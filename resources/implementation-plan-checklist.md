@@ -3,24 +3,26 @@
 <!-- mvp-progress:start -->
 ![MVP progress: 93% complete](./assets/mvp-progress.svg)
 
-**MVP progress: 93%**, about 1185 of 1275 estimated hours. 25 of 28 tasks are done and 2 more are under way. Each segment of the bar is one task below, as wide as its estimated hours in the implementation plan; an open task fills by the share of its module rows that are ticked. Below the bar, In progress lists the open tasks being worked on (global tasks with at least one module row ticked, including those whose module rows are all ticked but whose own box is still open, and tasks with an open pull request); the count of tasks under way is the number of distinct open tasks listed there. Up next lists the next five new module tasks whose listed dependencies are done or in progress. This block is redrawn with `python3 scripts/docs/update_mvp_progress.py` on a `docs/progress-<date>` branch only, after task pull requests merge, so it can be behind the ticks below; a task branch does not change it (`.agents/rules/task-workflow.md`, Derived progress parts).
+**MVP progress: 93%**, about 1213 of 1307 estimated hours. 25 of 28 tasks are done and 3 more are under way. Each segment of the bar is one task below, as wide as its estimated hours in the implementation plan; an open task fills by the share of its module rows that are ticked. Below the bar, In progress lists the open tasks being worked on (global tasks with at least one module row ticked, including those whose module rows are all ticked but whose own box is still open, and tasks with an open pull request); the count of tasks under way is the number of distinct open tasks listed there. Up next lists the next five new module tasks whose listed dependencies are done or in progress. This block is redrawn with `python3 scripts/docs/update_mvp_progress.py` on a `docs/progress-<date>` branch only, after task pull requests merge, so it can be behind the ticks below; a task branch does not change it (`.agents/rules/task-workflow.md`, Derived progress parts).
 
 **In progress**
 
-- [Task FS-2.12](./implementation-plan.md#task-fs-2.12) Aggregate objects and parent links: 1 of 5 module rows ticked
-    - [API-F2.36](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Aggregate objects, parent links and the derived snapshot in the profile
+- [Task FS-2.12](./implementation-plan.md#task-fs-2.12) Aggregate objects and parent links: 2 of 7 module rows ticked
+    - [IO-1.9](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f2-bounded-discovery-of-object-roots-global-task-fs-212) Discover the object roots of a storage root without reading inside the objects
+    - [API-F2.39](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) The derived snapshot as one current state outside OCFL versioning
     - [API-F2.37](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Library commands and routes on the aggregate layout
     - [DE-1.10](../apps/filesquid/crates/desktop/resources/plan.md#phases-f2-i1-and-f5-library-import-gallery-organize-and-setup-global-tasks-1116) Catalog index and reconcile from file and aggregate objects
     - [UI-F2.24](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Deletion warning on the built remove control, the unsupported-layout refusal and the contract change
 - [Task FS-3.1](./implementation-plan.md#task-fs-3.1) macOS desktop installer (early access): 4 of 5 module rows ticked
     - [DE-F3.1](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) macOS early-access DMG and the FileSquid overlay
+- [Task FS-3.9](./implementation-plan.md#task-fs-3.9) FileSquid MVP gate (macOS desktop): 1 of 1 module rows ticked
 
 **Up next** (the next 5 new module tasks, once their listed dependencies are done or in progress)
 
 - No new module task is ready.
 
-Generated 2026-12-12T05:19:21Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
-<!-- generated-at: 2026-12-12T05:19:21Z -->
+Generated 2026-12-13T18:59:44Z (RFC 3339, UTC) from the ticked boxes, the module plans and the open pull requests at that time.
+<!-- generated-at: 2026-12-13T18:59:44Z -->
 <!-- in-progress-prs: none -->
 <!-- mvp-progress:end -->
 
@@ -179,7 +181,9 @@ FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by ga
     - [x] [UI-F2.16](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Logs view and journal export
 26. [ ] [Task FS-2.12](./implementation-plan.md#task-fs-2.12) Aggregate objects and parent links
     - [x] [MD-0.11](../apps/filesquid/crates/metadata/resources/plan.md#phase-f2-aggregate-record-and-parent-link-global-task-fs-212) Parent link, item state and the aggregate record
-    - [ ] [API-F2.36](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Aggregate objects, parent links and the derived snapshot in the profile
+    - [x] [API-F2.36](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Aggregate objects, parent links and the derived snapshot in the profile
+    - [ ] [IO-1.9](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f2-bounded-discovery-of-object-roots-global-task-fs-212) Discover the object roots of a storage root without reading inside the objects
+    - [ ] [API-F2.39](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) The derived snapshot as one current state outside OCFL versioning
     - [ ] [API-F2.37](../apps/filesquid/crates/api/resources/plan.md#phase-f2-aggregate-objects-and-parent-links-global-task-fs-212) Library commands and routes on the aggregate layout
     - [ ] [DE-1.10](../apps/filesquid/crates/desktop/resources/plan.md#phases-f2-i1-and-f5-library-import-gallery-organize-and-setup-global-tasks-1116) Catalog index and reconcile from file and aggregate objects
     - [ ] [UI-F2.24](../apps/filesquid/ui/resources/plan.md#phase-f2-default-ui-global-tasks-fs-21-fs-22-fs-24-fs-25-11-12-after-the-mvp-ui-f26-in-global-task-fs-23-ui-f210-and-ui-f212-in-global-task-fs-27-ui-f213-in-global-task-fs-26-ui-f25-in-global-task-fs-c1-phase-c) Deletion warning on the built remove control, the unsupported-layout refusal and the contract change
@@ -190,6 +194,7 @@ FileSquid MVP (early access) on the macOS desktop: phases F0 to F3, closed by ga
     - [x] [DE-F3.7](../apps/filesquid/crates/desktop/resources/plan.md#phase-f3-installers-and-performance-global-tasks-fs-31-fs-34-and-after-the-mvp-fs-311) Import tests independent of the temp volume's free space
     - [x] [API-F2.38](../apps/filesquid/crates/api/resources/plan.md#phase-f2-activity-and-health-monitoring-global-task-fs-24-and-drive-parity-operations-global-task-fs-25-api-f24-in-global-task-fs-27-after-the-mvp) Fix the flaky Recent row-facts test
 28. [ ] [Task FS-3.9](./implementation-plan.md#task-fs-3.9) FileSquid MVP gate (macOS desktop)
+    - [x] [UI-F3.6](../apps/filesquid/ui/resources/plan.md#phase-f3-mvp-performance-global-task-fs-34) MVP gate preparation: the UI suites pass on Linux
 
 ## ArchiveNetwork
 
@@ -198,10 +203,12 @@ Owner decisions 2026-12-11: the two archive network releases come directly after
 ### Archive node, Release 0.2.0 (phase AN1)
 
 29. [ ] [Task AN-1.0](./implementation-plan.md#task-an-1.0) Archive layer crate, its SRS and plan, and feature files
+    - [ ] [AR-1.0](../apps/filesquid/crates/archive/resources/plan.md#phase-an1-crate-srs-plan-and-feature-files-global-task-an-10) Crate skeleton, SRS, plan and feature files
 30. [ ] [Task AN-1.1](./implementation-plan.md#task-an-1.1) Engine additions: verified copy-in, read-only open and OCFL error codes
 31. [ ] [Task AN-1.2](./implementation-plan.md#task-an-1.2) Suite `fsq-arch-2026a` through OpenSSL and signed receipts
 32. [ ] [Task AN-1.3](./implementation-plan.md#task-an-1.3) Register, service accounts, declared services, `doctor` and the event log
 33. [ ] [Task AN-1.4](./implementation-plan.md#task-an-1.4) Deposit intake, session evidence, receipt and the reference script
+    - [ ] [PV-0.3](../apps/filesquid/crates/prov/resources/plan.md#phase-an1-the-deposit-link-global-task-an-14-release-020) `deposit_id` in profile `filesquid-prov/1`
 34. [ ] [Task AN-1.5](./implementation-plan.md#task-an-1.5) Open and restricted collections
 35. [ ] [Task AN-1.6](./implementation-plan.md#task-an-1.6) Restore by file, deposit and collection as of a date
 36. [ ] [Task AN-1.7](./implementation-plan.md#task-an-1.7) Node deployment kit for a single node
@@ -332,7 +339,8 @@ The rest of FileSquid Release 1.0.0 follows Task FS-4.2 and waits while that gat
 69. [ ] [Task FS-3.3](./implementation-plan.md#task-fs-3.3) Publish module crates and CLIs
     - [ ] [IO-D.1](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f3r-publish-the-crate-and-cli-global-task-fs-33-after-the-mvp-task-104-superseded) Version the public engine API
     - [ ] [IO-D.3](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f3r-publish-the-crate-and-cli-global-task-fs-33-after-the-mvp-task-104-superseded) Publish the library crate
-    - [ ] [IO-D.4](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f3r-publish-the-crate-and-cli-global-task-fs-33-after-the-mvp-task-104-superseded) CLI and GitHub Release binaries
+    - [x] [IO-D.4](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f3r-publish-the-crate-and-cli-global-task-fs-33-after-the-mvp-task-104-superseded) `fsquid` OCFL commands and Linux release binary
+    - [ ] [IO-D.5](../apps/filesquid/crates/ocfl/resources/plan.md#phase-f3r-publish-the-crate-and-cli-global-task-fs-33-after-the-mvp-task-104-superseded) macOS and Windows `fsquid` binaries and publication of the GitHub Release
     - [ ] [MD-F3.1](../apps/filesquid/crates/metadata/resources/plan.md#phase-f3r-publish-the-crate-global-task-fs-33-after-the-mvp) Version and publish `filesquid-metadata`
     - [ ] [PV-F3.1](../apps/filesquid/crates/prov/resources/plan.md#phase-f3r-publish-the-crate-and-its-commands-global-task-fs-33-after-the-mvp) Version and publish `filesquid-prov`; `fsquid prov` commands
 70. [ ] [Task FS-3.2](./implementation-plan.md#task-fs-3.2) Multi-user server container and documentation site
