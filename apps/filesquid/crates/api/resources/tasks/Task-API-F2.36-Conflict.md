@@ -2,6 +2,8 @@
 
 Found on 2026-12-12 while taking the measurements of [Task API-F2.36](../plan.md) ([walkthrough](./Task-API-F2.36-Walkthrough.md#measurements)). For the owner's decision. Nothing was changed to work around it.
 
+**Resolved 2026-12-12: option 2.** The derived snapshot is kept outside OCFL versioning, as one current state. Options 1 and 3 were not taken. The orchestrator decided it under the owner's authority for that run, not the owner in person, and it is the owner's to confirm or change. The decision and its details are in [ADR 042](../../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md) (Status and Decisions 9, 11, 12, 13 and 15) and in [API-S-039](../srs.md). The work is [Task API-F2.39](../plan.md), and [Task IO-1.9](../../../ocfl/resources/plan.md) for the separate bound on the engine's root listing. The text below is the artifact as it was written.
+
 ## Conflict Description
 
 A library's collection snapshot is one OCFL object with one logical file per entity, and every command writes one version of it. An OCFL inventory repeats the full state of every version, so the snapshot's `inventory.json` grows as versions × entity files. `filesquid-ocfl` refuses a single stored file of more than 8 MiB (`MAX_PUT_BYTES`), and the inventory is such a file. Once the inventory would pass 8 MiB the commit is refused (`LimitExceeded { what: "single put size", limit: 8388608 }`, answered as `unavailable`), and no later command on that library can write its snapshot version.

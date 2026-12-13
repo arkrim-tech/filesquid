@@ -2,8 +2,8 @@
 //!
 //! Every FileSquid CLI command is invoked as `fsquid` ([ADR 036]). A command
 //! whose name only one module defines runs at the top level
-//! (`fsquid get dcterms:title`). Any command can also be run inside its
-//! module group (`fsquid metadata get dcterms:title`). A command listed in
+//! (`fsquid get dcterms:title`, `fsquid log`). Any command can also be run inside its
+//! module group (`fsquid metadata get dcterms:title`, `fsquid ocfl log`). A command listed in
 //! [`QUALIFIED_ONLY`] always needs its module group (`fsquid metadata validate`).
 //!
 //! On native Linux and macOS builds the archive layer's commands are routed too, as the
@@ -51,6 +51,18 @@ const METADATA: Module = Module {
     file_writers: &["export"],
 };
 
+/// The OCFL engine's commands (`fsquid ocfl <command>` and top-level short forms; Task IO-D.4).
+const OCFL: Module = Module {
+    name: "ocfl",
+    commands: filesquid_ocfl::cli::COMMANDS,
+    usage: filesquid_ocfl::cli::USAGE,
+    run: filesquid_ocfl::cli::run,
+    objects: filesquid_ocfl::cli::object_dirs,
+    // `stage` writes the staging area and `checkout` a directory, both outside the
+    // object; the publishing commands are seen through the object's committed head.
+    file_writers: &["stage", "checkout"],
+};
+
 /// The archive layer's commands (`fsquid archive <command>`, with `fsquid deposit` and
 /// `fsquid sync` as top-level short forms). Linked only into native Linux and macOS builds
 /// with the `archive` feature ([ADR 043], AR-S-002, AR-S-006). Its commands name no OCFL
@@ -74,9 +86,10 @@ fn no_objects(_args: &[String]) -> Vec<PathBuf> {
     Vec::new()
 }
 
-/// Every module `fsquid` routes to. OCFL and C2PA register here when their commands ship.
+/// Every module `fsquid` routes to. C2PA registers here when its commands ship.
 pub const MODULES: &[Module] = &[
     METADATA,
+    OCFL,
     #[cfg(all(feature = "archive", any(target_os = "linux", target_os = "macos")))]
     ARCHIVE,
 ];
@@ -106,6 +119,8 @@ pub const QUALIFIED_ONLY: &[&str] = &["validate"];
 pub enum Route<'a> {
     /// Print the top-level help.
     Help,
+    /// Print the version of `fsquid`.
+    Version,
     /// Run `args` (command first; empty means the module's help) in `module`.
     Run {
         /// The module that owns the command.
@@ -137,6 +152,9 @@ pub fn resolve(args: &[String]) -> Route<'_> {
     };
     if is_help(first) {
         return Route::Help;
+    }
+    if is_version(first) {
+        return Route::Version;
     }
     if let Some(module) = MODULES.iter().find(|m| m.name == first) {
         return Route::Run {
@@ -179,6 +197,16 @@ fn is_help(arg: &str) -> bool {
     matches!(arg, "help" | "-h" | "--help")
 }
 
+/// Return true for the top-level version forms.
+fn is_version(arg: &str) -> bool {
+    matches!(arg, "--version" | "-V")
+}
+
+/// The version line of `fsquid`: `fsquid <version of filesquid-cli>`. Pure.
+pub fn version() -> String {
+    format!("fsquid {}\n", env!("CARGO_PKG_VERSION"))
+}
+
 /// Return every command name defined by more than one module.
 ///
 /// Such names MUST be listed in [`QUALIFIED_ONLY`]; a test enforces it.
@@ -202,10 +230,12 @@ pub fn usage() -> String {
     let groups: Vec<&str> = MODULES.iter().map(|m| m.name).collect();
     let mut text = format!(
         "fsquid — the FileSquid command line\n\n\
-         Usage:\n  fsquid <command> [args]\n  fsquid <module> <command> [args]\n\n\
+         Usage:\n  fsquid <command> [args]\n  fsquid <module> <command> [args]\n  \
+         fsquid --version\n\n\
          Modules: {}\n\n\
          A command that only one module defines runs without the module name.\n\
-         `validate` always needs it: fsquid metadata validate <prefix:term>.\n\
+         `validate` always needs it: fsquid metadata validate <prefix:term>,\n\
+         fsquid ocfl validate.\n\
          Run `fsquid <module> help` for a module's commands.\n",
         groups.join(", ")
     );
@@ -240,6 +270,10 @@ pub fn run(args: &[String]) -> Result<i32, String> {
     match resolve(args) {
         Route::Help => {
             print!("{}", usage());
+            Ok(0)
+        }
+        Route::Version => {
+            print!("{}", version());
             Ok(0)
         }
         Route::Run { module, args } => (module.run)(args),

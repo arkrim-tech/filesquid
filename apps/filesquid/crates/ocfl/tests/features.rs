@@ -17,6 +17,8 @@ mod capture;
 mod change;
 #[path = "support/change_steps.rs"]
 mod change_steps;
+#[path = "support/cli_steps.rs"]
+mod cli_steps;
 #[path = "support/community_validator.rs"]
 mod community;
 #[path = "support/content_fixtures.rs"]
@@ -118,6 +120,7 @@ struct OcflWorld {
     copy_warning: copy_warning_steps::CopyWarningState,
     bound_order: bound_order_steps::BoundOrderState,
     stage_file: stage_file_steps::StageFileState,
+    cli: cli_steps::CliState,
 }
 
 /// Run `$body` with `$b` bound to the scenario's concrete backend.

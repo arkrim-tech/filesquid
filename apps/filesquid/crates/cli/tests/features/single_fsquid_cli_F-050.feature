@@ -17,6 +17,25 @@ Feature: One command-line tool named fsquid
     When I run fsquid with "validate dcterms:title"
     Then fsquid should refuse and suggest "fsquid metadata validate"
 
+  Scenario: validate names the OCFL group too
+    When I run fsquid with "validate"
+    Then fsquid should refuse and suggest "fsquid ocfl validate"
+
+  Scenario: An OCFL command runs without the module name
+    When I run fsquid with "log --object no-such-object"
+    Then the ocfl module should handle it
+
+  Scenario: An OCFL command also runs with its module name
+    When I run fsquid with "ocfl help"
+    Then the ocfl module should handle it
+    And the command should succeed
+    And the routed help should list stage, status, diff, commit, log, checkout, revert, reinstate, list, cat, and validate
+
+  Scenario: fsquid prints its version
+    When I run fsquid with "--version"
+    Then the command should succeed
+    And fsquid should resolve it to its version
+
   Scenario: validate runs with the module name
     When I run fsquid with "metadata validate dcterms:title"
     Then the command should succeed

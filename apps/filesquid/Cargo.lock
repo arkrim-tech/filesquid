@@ -1403,6 +1403,7 @@ dependencies = [
  "filesquid-archive",
  "filesquid-metadata",
  "filesquid-native",
+ "filesquid-ocfl",
  "serde_json",
  "tokio",
 ]

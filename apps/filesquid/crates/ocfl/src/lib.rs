@@ -102,6 +102,8 @@
 //! text is whatever the caller supplied.
 
 pub mod change;
+#[cfg(all(feature = "fs", not(target_arch = "wasm32")))]
+pub mod cli;
 pub mod digest;
 mod error;
 pub mod fixity;

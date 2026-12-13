@@ -52,6 +52,19 @@ fn archive_handles(world: &mut CliWorld) {
     }
 }
 
+#[then("the ocfl module should handle it")]
+fn ocfl_handles(world: &mut CliWorld) {
+    match resolve(&world.argv) {
+        Route::Run { module, .. } => assert_eq!(module.name, "ocfl"),
+        other => panic!("expected the ocfl module, got {other:?}"),
+    }
+}
+
+#[then("fsquid should resolve it to its version")]
+fn resolves_to_version(world: &mut CliWorld) {
+    assert!(matches!(resolve(&world.argv), Route::Version));
+    assert!(filesquid_cli::version().starts_with("fsquid "));
+}
 #[then(expr = "fsquid should refuse and suggest {string}")]
 fn refuses_with_hint(world: &mut CliWorld, hint: String) {
     let err = world.outcome.clone().expect("ran").expect_err("refused");
@@ -70,6 +83,32 @@ fn routed_help_lists_commands(world: &mut CliWorld) {
     };
     assert_eq!(args, ["help".to_string()]);
     for command in ["extract", "get", "set", "export", "import", "validate"] {
+        let line = format!("\n  {command} ");
+        assert!(module.usage.contains(&line), "{command} missing");
+    }
+}
+
+#[then(
+    "the routed help should list stage, status, diff, commit, log, checkout, revert, reinstate, list, cat, and validate"
+)]
+fn routed_help_lists_ocfl_commands(world: &mut CliWorld) {
+    let Route::Run { module, args } = resolve(&world.argv) else {
+        panic!("expected a module route for {:?}", world.argv);
+    };
+    assert_eq!(args, ["help".to_string()]);
+    for command in [
+        "stage",
+        "status",
+        "diff",
+        "commit",
+        "log",
+        "checkout",
+        "revert",
+        "reinstate",
+        "list",
+        "cat",
+        "validate",
+    ] {
         let line = format!("\n  {command} ");
         assert!(module.usage.contains(&line), "{command} missing");
     }

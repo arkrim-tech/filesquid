@@ -24,6 +24,9 @@ archive = ["dep:filesquid-archive"]
 
 [dependencies]
 filesquid-metadata = { path = "../metadata", features = ["cli"] }
+# The OCFL command group (Task IO-D.4): `filesquid_ocfl::cli`, part of the crate's default
+# `fs` feature.
+filesquid-ocfl = { path = "../ocfl" }
 # Not modules (ADR 036 Decision 8): the journal entry types and `JournalStore` path, and the
 # SQLite journal store every `fsquid` command writes to. `filesquid-native` with its default
 # features only, never `desktop` (DE-S-015).
@@ -56,6 +59,10 @@ path = "tests/unit/journal.rs"
 [[test]]
 name = "integration_binary"
 path = "tests/integration/binary.rs"
+
+[[test]]
+name = "integration_ocfl_binary"
+path = "tests/integration/ocfl_binary.rs"
 
 [[test]]
 name = "features"
