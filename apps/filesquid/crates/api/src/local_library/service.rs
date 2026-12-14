@@ -482,8 +482,10 @@ impl LocalLibraryService {
         object_answer(target.object_id, version, outcome)
     }
 
-    /// The catalog rebuild of `root`, then, with a journal restore installed, its journal.
-    /// Storage and journal-store I/O.
+    /// The catalog rebuild of `root`, then, with a journal restore installed, its journal
+    /// (restored before the derived snapshot so a snapshot failure cannot block journal
+    /// restore), and then the derived snapshot under `extensions/filesquid-snapshot/` when
+    /// `root` holds a library aggregate (API-S-039). Storage and journal-store I/O.
     async fn rebuild_all<B: StorageBackend>(
         &self,
         actor: &str,
