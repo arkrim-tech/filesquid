@@ -490,10 +490,10 @@ impl LocalLibraryService {
         root: &B,
     ) -> Result<RebuildReport, LocalLibraryError> {
         let mut report = rebuild(root).await?;
-        self.rebuild_derived_snapshot(actor, root).await?;
         if let Some(restore) = &self.journal_restore {
             report.journal = Some(rebuild_journal(root, restore).await?);
         }
+        self.rebuild_derived_snapshot(actor, root).await?;
         Ok(report)
     }
 

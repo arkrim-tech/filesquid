@@ -45,7 +45,7 @@ Implemented `API-F2.37` ("Library commands and routes on the aggregate layout") 
 
 ## Verification
 
-Full local verification passed via `FULL=1 bash scripts/pre-commit.sh`. Excerpts below show the verbatim gate, Rust integration/BDD, and UI test output with host-local absolute paths omitted per the portable-documentation rule:
+Full local verification passed via `FULL=1 bash scripts/pre-commit.sh` on commit `72e779c4` (and re-verified on the final head commit). Excerpts below show the verbatim gate, Rust integration/BDD, and UI test output with host-local absolute paths omitted per the portable-documentation rule:
 
 ```text
 ✅ Branch Validation passed.
@@ -105,4 +105,5 @@ Test Files  131 passed (131)
 
 ### Code Coverage
 
-- Line-coverage tooling (`cargo-llvm-cov`) is not installed in this environment and is not part of `scripts/pre-commit.sh`, so a percentage coverage report was not generated. All new code paths are directly exercised by the 93 `filesquid-api` unit tests, 7 `integration_aggregate_routes` tests, 32 `integration_library_routes` tests, 13 `integration_metadata` tests, 12 `integration_commit_linkage` tests, 28 `unit_contract` tests, 8 new BDD scenarios (`aggregate_library_commands_and_routes_API-S-039.feature`), 38 `filesquid-native` `unit_catalog` tests, 16 `filesquid-desktop` `integration_library_routes` tests, and 2,982 `@filesquid/ui` Vitest tests.
+- Line-coverage tooling (`cargo-llvm-cov`) is not installed in this environment and is not part of `scripts/pre-commit.sh`, so no percentage coverage report was generated.
+- Executed test counts for this task: 93 `filesquid-api` unit tests, 7 `integration_aggregate_routes` tests, 32 `integration_library_routes` tests, 13 `integration_metadata` tests, 12 `integration_commit_linkage` tests, 28 `unit_contract` tests, 8 new BDD scenarios (`aggregate_library_commands_and_routes_API-S-039.feature`), 38 `filesquid-native` `unit_catalog` tests, 16 `filesquid-desktop` `integration_library_routes` tests, and 2,982 `@filesquid/ui` Vitest tests.

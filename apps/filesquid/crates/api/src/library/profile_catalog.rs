@@ -44,6 +44,8 @@ pub struct ProfileCatalog<B, R, S> {
     pub(super) reservations: Arc<R>,
     pub(super) staging: Arc<S>,
     pub(super) journal: JournalSender,
+    pub(super) journal_store: Option<Arc<dyn crate::journal::JournalStore>>,
+    pub(super) next_prov_id: std::sync::atomic::AtomicI64,
     pub(super) provenance: Option<ProvenanceContext>,
     pub(super) clock: Clock,
     pub(super) state: Mutex<CatalogState>,
@@ -77,10 +79,36 @@ where
             reservations,
             staging,
             journal,
+            journal_store: None,
+            next_prov_id: std::sync::atomic::AtomicI64::new(1),
             provenance: None,
             clock: Arc::new(now_ms),
             state: Mutex::new(CatalogState::default()),
         }
+    }
+
+    /// Configure a [`JournalStore`](crate::journal::JournalStore) for allocating PROV-O
+    /// commit journal IDs via `allocate_ids(CommitRecorder::JOURNAL_IDS)`.
+    #[must_use]
+    pub fn with_journal_store(mut self, store: Arc<dyn crate::journal::JournalStore>) -> Self {
+        self.journal_store = Some(store);
+        self
+    }
+
+    /// Allocate one unique journal ID for a PROV-O commit recorder.
+    pub(super) fn allocate_prov_journal_id(&self) -> Result<i64, CatalogError> {
+        if let Some(store) = self.journal_store.as_ref() {
+            let ids = store
+                .allocate_ids(crate::history::CommitRecorder::JOURNAL_IDS)
+                .map_err(|e| CatalogError::Unavailable(e.to_string()))?;
+            return ids
+                .into_iter()
+                .next()
+                .ok_or_else(|| CatalogError::Unavailable("no journal ID allocated".into()));
+        }
+        Ok(self
+            .next_prov_id
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed))
     }
 
     /// Configure PROV-O provenance recording (one `provenance/vN.jsonld` per committed

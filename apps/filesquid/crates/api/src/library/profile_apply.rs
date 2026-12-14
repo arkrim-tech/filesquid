@@ -744,7 +744,8 @@ where
     let ts = rfc3339_utc(u64::try_from(ctx.now).unwrap_or(0));
     let mut op = CommitOperation::new(oid, kind, ts);
     op.actor = ctx.actor.to_string();
-    let recorder = CommitRecorder::new(prov.clone(), op, 0);
+    let jid = ctx.catalog.allocate_prov_journal_id().unwrap_or(1);
+    let recorder = CommitRecorder::new(prov.clone(), op, jid);
     let user = version_user(&prov.installation);
     (Some(recorder), Some(user))
 }
@@ -835,22 +836,44 @@ where
     );
     drive(stage_tombstone(&model, &record, &former))?
         .map_err(|e| CatalogError::Unavailable(e.code().to_string()))?;
-    let mut meta = filesquid_ocfl::change::VersionMeta::new(&facts.time).with_message(
-        operation_message(&OperationRecord {
+    commit_tombstone_version(catalog, &model, purge, actor, &facts.time)
+}
+
+/// Commit a staged tombstone version with optional PROV-O provenance and allocated journal ID.
+fn commit_tombstone_version<B, R, S>(
+    catalog: &ProfileCatalog<B, R, S>,
+    model: &filesquid_ocfl::change::ChangeModel<'_, B, R, S>,
+    purge: &PendingPurge,
+    actor: &str,
+    time: &str,
+) -> Result<(), CatalogError>
+where
+    B: StorageBackend + 'static,
+    R: VersionReservations + 'static,
+    S: StorageBackend + 'static,
+{
+    let mut meta = filesquid_ocfl::change::VersionMeta::new(time).with_message(operation_message(
+        &OperationRecord {
             operation_id: purge.operation_id.clone(),
             kind: Some(OperationKind::Tombstone.as_str().to_string()),
             revision: String::new(),
             created_id: None,
             deletion: None,
-        }),
-    );
-    let bound = catalog.provenance.as_ref().and_then(|prov| {
-        let oid = crate::operation::OperationId::new(&purge.operation_id).ok()?;
-        let mut op = CommitOperation::new(oid, OperationKind::Tombstone, facts.time.clone());
-        op.actor = actor.to_string();
-        meta = meta.clone().with_user(version_user(&prov.installation));
-        Some(CommitRecorder::new(prov.clone(), op, 0))
-    });
+        },
+    ));
+    let bound = match catalog.provenance.as_ref() {
+        Some(prov) => match crate::operation::OperationId::new(&purge.operation_id) {
+            Ok(oid) => {
+                let jid = catalog.allocate_prov_journal_id()?;
+                let mut op = CommitOperation::new(oid, OperationKind::Tombstone, time.to_string());
+                op.actor = actor.to_string();
+                meta = meta.clone().with_user(version_user(&prov.installation));
+                Some(CommitRecorder::new(prov.clone(), op, jid))
+            }
+            Err(_) => None,
+        },
+        None => None,
+    };
     match bound.as_ref() {
         Some(recorder) => drive(model.commit_with(meta, Some(recorder)))?
             .map_err(|e| CatalogError::Unavailable(e.to_string()))?,
