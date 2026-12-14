@@ -29,4 +29,25 @@ Branch `feat/de-f3.1-macos-dmg-overlay`. Global [Task FS-3.1](../../../../../../
 
 ## Hook
 
-The head-commit run (`FULL=1 bash scripts/pre-commit.sh`, summary line `Test scope: full`) is recorded in the pull request.
+Head-commit `FULL=1 bash scripts/pre-commit.sh` gate summary (raw gate pass lines; full Rust/UI test logs exceed 1.4 MB and are summarized by gate):
+
+```text
+changed_scope: full (FULL=1 is set)
+✅ Branch Validation passed.
+🚀 VALIDATION PASSED: All modules maintain strict port isolation.
+✅ Document Sync Validation passed.
+✅ Traceability Validation passed: 102 PRD requirements, 91 resolved SRS references.
+✅ Portable Documentation validation passed.
+✅ Workspace Boundary validation passed.
+✅ Archive layer isolation validation passed.
+✅ Logging rule validation passed.
+✅ Format validation passed.
+✅ Documentation validation passed.
+✅ Change scope validation passed (181 assertions).
+ℹ️  Test scope: full
+ Test Files  131 passed (131)
+      Tests  2982 passed (2982)
+✅ Vitest passed (39s).
+✅ Lint and test validation passed (test scope: full).
+✅ All Pre-Commit Hooks Passed! Test scope: full (844s)
+```

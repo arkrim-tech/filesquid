@@ -208,25 +208,38 @@ fn the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts() {
             .as_str()
             .unwrap_or_else(|| panic!("{field} must be a string"));
         let directives = parse_csp_directives(csp);
-        let style_src = csp_directive(&directives, "style-src")
-            .unwrap_or_else(|| panic!("{field} must declare style-src for Shadow DOM styles"));
+        let style_src_elem = csp_directive(&directives, "style-src-elem")
+            .unwrap_or_else(|| panic!("{field} must declare style-src-elem for Shadow DOM styles"));
         assert!(
-            style_src.contains(&"'self'") && style_src.contains(&"'unsafe-inline'"),
-            "{field} style-src must include 'self' and 'unsafe-inline': {style_src:?}"
+            style_src_elem.contains(&"'self'") && style_src_elem.contains(&"'unsafe-inline'"),
+            "{field} style-src-elem must include 'self' and 'unsafe-inline': {style_src_elem:?}"
         );
         if field == "devCsp" {
             for origin in ["http://127.0.0.1:5173", "http://127.0.0.1:5174"] {
                 assert!(
-                    style_src.contains(&origin),
-                    "devCsp style-src must include {origin}: {style_src:?}"
+                    style_src_elem.contains(&origin),
+                    "devCsp style-src-elem must include {origin}: {style_src_elem:?}"
                 );
             }
         }
-        for restricted in ["default-src", "script-src"] {
-            if let Some(tokens) = csp_directive(&directives, restricted) {
+        let style_src_attr = csp_directive(&directives, "style-src-attr")
+            .unwrap_or_else(|| panic!("{field} must declare style-src-attr 'none'"));
+        assert_eq!(
+            style_src_attr,
+            ["'none'"],
+            "{field} style-src-attr must block inline style attributes"
+        );
+        let default_src = csp_directive(&directives, "default-src")
+            .unwrap_or_else(|| panic!("{field} must declare default-src"));
+        for forbidden in ["'unsafe-inline'", "'unsafe-eval'", "*"] {
+            assert!(
+                !default_src.contains(&forbidden),
+                "{field} default-src must not allow {forbidden}: {default_src:?}"
+            );
+            if let Some(script_src) = csp_directive(&directives, "script-src") {
                 assert!(
-                    !tokens.contains(&"'unsafe-inline'"),
-                    "{field} {restricted} must not allow 'unsafe-inline': {tokens:?}"
+                    !script_src.contains(&forbidden),
+                    "{field} script-src must not allow {forbidden}: {script_src:?}"
                 );
             }
         }

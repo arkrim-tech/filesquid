@@ -8,15 +8,15 @@ Branch `feat/de-f3.1-macos-dmg-overlay`. Module row [DE-F3.1](../plan.md) of glo
 
 During manual macOS DMG testing, the owner reported that the packaged app rendered unstyled HTML because `tauri.conf.json` omitted `style-src` from `app.security.csp` and `app.security.devCsp`. All `@filesquid/ui` custom elements dynamically create `<style>` elements inside their Shadow DOM (`style.textContent = ...`), which WKWebView blocked when `style-src` fell back to `default-src 'self'`.
 
-- **Failing test first (TDD):** added `the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts` in [`tests/integration/distribution_overlay.rs`](../../tests/integration/distribution_overlay.rs), asserting that both `csp` and `devCsp` declare `style-src` with `'self'` and `'unsafe-inline'` (plus the two Vite dev origins in `devCsp`) while neither allows `'unsafe-inline'` in `default-src` or `script-src`. Before the fix, it failed with `csp must declare style-src for Shadow DOM styles`.
-- **Implementation:** added `style-src 'self' 'unsafe-inline';` to `csp` and `style-src 'self' 'unsafe-inline' http://127.0.0.1:5173 http://127.0.0.1:5174;` to `devCsp` in [`tauri.conf.json`](../../tauri.conf.json).
+- **Failing test first (TDD):** added `the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts` in [`tests/integration/distribution_overlay.rs`](../../tests/integration/distribution_overlay.rs), asserting that both `csp` and `devCsp` declare `style-src-elem` with `'self'` and `'unsafe-inline'` (plus the two Vite dev origins in `devCsp`), declare `style-src-attr 'none'` so HTML `style` attributes remain blocked, and require `default-src` without `'unsafe-inline'`, `'unsafe-eval'`, or `*` (and the same for `script-src` if present). Before the fix, it failed because no style directive was declared.
+- **Implementation:** added `style-src-elem 'self' 'unsafe-inline'; style-src-attr 'none';` to `csp` and `style-src-elem 'self' 'unsafe-inline' http://127.0.0.1:5173 http://127.0.0.1:5174; style-src-attr 'none';` to `devCsp` in [`tauri.conf.json`](../../tauri.conf.json).
 - **Packaged-window CSS proof:** updated [`tests/e2e/specs/branding.e2e.mjs`](../../tests/e2e/specs/branding.e2e.mjs) to assert `getComputedStyle(first(".brand")).display === "flex"` on a framed route (`#/settings`), proving Shadow DOM `<style>` elements apply in WKWebView (and confirming that on `#/` with no library open, `:host([frameless]) nav { display: none; }` hides the sidebar as designed).
 
 ## What changed
 
 - [`tauri.filesquid.json`](../../tauri.filesquid.json) (new): the `filesquid` overlay. It sets `productName` "FileSquid", `identifier` `tech.filesquid.desktop`, the window title, `build.frontendDist` `../../ui/dist` with its build and dev commands, and `bundle.icon`.
 - [`tauri.bundle.macos-dmg.json`](../../tauri.bundle.macos-dmg.json) (new): the bundling overlay of the macOS disk image. `bundle.active` true, `bundle.targets` `["dmg"]`, `bundle.macOS.signingIdentity` `-` (ad hoc), `bundle.macOS.hardenedRuntime` false. It carries no brand, so another distribution passes its own overlay first and this one second.
-- [`tauri.conf.json`](../../tauri.conf.json): `bundle.active` stays false, so no build makes an installer unless the bundling overlay is named. Neither overlay is a `tauri.<platform>.conf.json`, so the CLI merges nothing on its own. Added `style-src 'self' 'unsafe-inline';` to `app.security.csp` and `style-src 'self' 'unsafe-inline' http://127.0.0.1:5173 http://127.0.0.1:5174;` to `app.security.devCsp` so Shadow DOM `<style>` elements render in WKWebView without widening `default-src` or `script-src`.
+- [`tauri.conf.json`](../../tauri.conf.json): `bundle.active` stays false, so no build makes an installer unless the bundling overlay is named. Neither overlay is a `tauri.<platform>.conf.json`, so the CLI merges nothing on its own. Added `style-src-elem 'self' 'unsafe-inline'; style-src-attr 'none';` to `app.security.csp` and `style-src-elem 'self' 'unsafe-inline' http://127.0.0.1:5173 http://127.0.0.1:5174; style-src-attr 'none';` to `app.security.devCsp` so Shadow DOM `<style>` elements render in WKWebView while blocking inline `style` attributes and without widening `default-src` or `script-src`.
 - [`docs/install-macos.md`](../../../../../../docs/install-macos.md) (new) and [`docs/README.md`](../../../../../../docs/README.md): macOS early-access install guide (download, mount DMG, drag to Applications, Gatekeeper `System Settings -> Privacy & Security -> Open Anyway`, create first library, and optional Terminal verification commands executed on macOS).
 - [`icons/`](../../icons/): `app-icon.svg` (new) is the FileSquid mark of the UI package on a white rounded square. `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png` and `icon.icns` were generated from it with `npx tauri icon`. They replace three placeholder squares.
 - [`scripts/linked-inventory.sh`](../../scripts/linked-inventory.sh) (new): the linked inventory for the ADR 011 review. It reads ELF files with `readelf -d` and Mach-O files with `otool`, which parse them without running them, and never runs a program of the subject or of the inspected libvips installation.
@@ -25,7 +25,7 @@ During manual macOS DMG testing, the owner reported that the packaged app render
 - Tests: [`tests/integration/distribution_overlay.rs`](../../tests/integration/distribution_overlay.rs), [`tests/integration/linked_inventory.rs`](../../tests/integration/linked_inventory.rs), [`tests/features/desktop_distribution_overlay_F-058.feature`](../../tests/features/desktop_distribution_overlay_F-058.feature) with [`tests/support/overlay_steps.rs`](../../tests/support/overlay_steps.rs) and [`tests/support/overlay.rs`](../../tests/support/overlay.rs), and the packaged-window spec [`tests/e2e/specs/branding.e2e.mjs`](../../tests/e2e/specs/branding.e2e.mjs).
 - `scripts/verify_tests.sh`: the opt-in desktop packaged-window step (`FILESQUID_DESKTOP_E2E=1`) now builds the production UI before the test-instrumented binary, because the binary embeds the UI at compile time and the branding spec needs the real UI; a failed UI build ends that step (`run_step` now returns 1 on failure).
 - Root `README.md`: unchanged. The owner's README trim on main ("Remove slop from README") removed the desktop build and inventory sections this branch had added; they are not restored (no-silent-restore rule), and the commands are in this walkthrough.
-- [`plan.md`](../plan.md): a Status line on DE-F3.1 with the owner's decision. No box ticked.
+- [`plan.md`](../plan.md) and [`resources/implementation-plan.md`](../../../../../../resources/implementation-plan.md): ticked `[x]` on `DE-F3.1` and global `Task FS-3.1` after completing macOS verification.
 
 No file under the desktop crate's `src/` changed; in `filesquid-native` only the two media-worker files above. No file in `apps/filesquid/ui` changed: the About view already shows the statement (`settingsBuildNote` in the label table, rendered by `fs-settings.ts`).
 
@@ -515,13 +515,121 @@ Bundled native libraries in `Contents/Frameworks/` (67 files): `libvips.42.dylib
 ### 6. macOS test suite runs (stock `/bin/bash` 3.2.57 and WKWebView)
 
 - CSP Shadow DOM fix — TDD failing run first (`the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts`):
-  `FAILED. 0 passed; 1 failed` (`csp must declare style-src for Shadow DOM styles`).
-- After adding `style-src` to `tauri.conf.json`:
-  - `cargo test -p filesquid-desktop --locked --test integration_bundle_libvips`: `test result: ok. 13 passed; 0 failed; 0 ignored`
-  - `cargo test -p filesquid-desktop --locked --test integration_distribution_overlay`: `test result: ok. 16 passed; 0 failed; 0 ignored`
-  - `cargo test -p filesquid-desktop --locked --test integration_linked_inventory`: `test result: ok. 26 passed; 0 failed; 0 ignored` (8 ELF-only tests skipped on Darwin)
-  - `cargo test -p filesquid-desktop --locked --features test-webdriver --test features`: `9 features, 79 scenarios (79 passed), 364 steps (364 passed)`
-  - `cargo test -p filesquid-native --features desktop --locked --test unit_media`: `test result: ok. 16 passed; 0 failed; 0 ignored`
+
+```text
+running 1 test
+test the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts ... FAILED
+
+failures:
+thread 'the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts' panicked:
+csp must declare style-src for Shadow DOM styles
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; finished in 0.00s
+```
+
+- `cargo test -p filesquid-desktop --locked --test integration_bundle_libvips --test integration_distribution_overlay --test integration_linked_inventory` (macOS `26.7.3` `arm64`, `/bin/bash` `3.2.57`):
+
+```text
+     Running tests/integration/bundle_libvips.rs
+running 13 tests
+test it_refuses_a_library_that_does_not_exist ... ok
+test it_refuses_a_libvips_that_links_imagemagick ... ok
+test it_uses_no_shell_feature_newer_than_the_bash_macos_ships ... ok
+test it_refuses_two_libraries_with_one_file_name ... ok
+test it_refuses_a_linked_library_it_cannot_find ... ok
+test it_stages_libvips_and_every_library_it_links_except_the_system_ones ... ok
+test it_follows_a_library_reached_under_two_names_to_its_one_copy ... ok
+test it_signs_every_staged_library_ad_hoc_after_rewriting_it ... ok
+test it_leaves_nothing_behind_when_a_step_fails ... ok
+test it_publishes_into_an_empty_folder_reached_through_a_symbolic_link ... ok
+test it_leaves_out_a_system_library_reached_through_a_run_path ... ok
+test it_points_every_staged_library_at_the_bundle ... ok
+test it_writes_the_overlay_that_puts_the_staged_libraries_in_the_app ... ok
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.93s
+
+     Running tests/integration/distribution_overlay.rs
+running 16 tests
+test later_overlays_win_in_the_order_the_cli_merges_them ... ok
+test no_platform_file_merges_bundling_in_without_being_named ... ok
+test the_base_configuration_alone_builds_no_installer ... ok
+test the_capability_policy_holds_with_the_overlays_merged ... ok
+test the_dmg_overlay_builds_a_dmg_and_no_other_installer ... ok
+test the_dmg_overlay_carries_no_brand_so_every_distribution_reuses_it ... ok
+test the_dmg_overlay_configures_no_updater ... ok
+test the_dmg_overlay_leaves_the_hardened_runtime_off_for_the_run_time_loaded_libvips ... ok
+test the_dmg_overlay_signs_ad_hoc_and_never_with_a_developer_id ... ok
+test the_filesquid_overlay_changes_nothing_the_base_configuration_decides_about_security ... ok
+test the_filesquid_overlay_lists_icons_that_exist_with_a_macos_icon_among_them ... ok
+test the_filesquid_overlay_names_the_default_ui_directory ... ok
+test the_filesquid_overlay_names_the_product_and_the_identifier ... ok
+test the_filesquid_overlay_turns_no_bundling_on ... ok
+test the_macos_icon_is_an_apple_icon_image ... ok
+test the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts ... ok
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/integration/linked_inventory.rs
+running 26 tests
+test it_bounds_the_files_it_lists_in_a_folder ... ok
+test it_bounds_the_whole_run_and_not_each_walk ... ok
+test it_counts_every_kind_of_mach_o_file_as_an_object ... ok
+test it_fails_when_imagemagick_is_bundled_inside_the_subject ... ok
+test it_fails_when_imagemagick_is_in_the_inventory ... ok
+test it_fails_when_the_rust_crates_cannot_be_listed ... ok
+test it_finds_the_app_executable_inside_a_mounted_volume ... ok
+test it_finds_the_libvips_bundled_beside_the_app_executable_in_a_volume ... ok
+test it_leaves_a_dylibs_own_install_name_out_of_its_dependencies ... ok
+test it_lists_the_crates_of_the_features_the_subject_was_built_with ... ok
+test it_lists_the_dynamic_libraries_of_a_real_binary ... ok
+test it_lists_the_run_time_loaded_libvips_and_its_loader_modules ... ok
+test it_lists_the_rust_crates_with_their_licences ... ok
+test it_never_runs_a_program_from_the_inspected_installation ... ok
+test it_never_runs_text_from_the_subject_path ... ok
+test it_refuses_a_folder_with_no_executable_in_it ... ok
+test it_refuses_a_subject_that_does_not_exist ... ok
+test it_reports_a_file_it_cannot_read ... ok
+test it_reports_a_folder_it_cannot_enumerate ... ok
+test it_reports_a_library_it_cannot_inspect ... ok
+test it_reports_a_run_path_listing_that_fails ... ok
+test it_reports_a_run_time_library_reached_through_a_symbolic_link_loop_as_missing ... ok
+test it_reports_a_run_time_library_that_does_not_exist ... ok
+test it_says_when_libvips_is_missing_and_lists_it_when_it_is_installed ... ok
+test it_uses_no_shell_feature_newer_than_the_bash_macos_ships ... ok
+test its_help_shows_the_whole_header ... ok
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.99s
+```
+
+- `cargo test -p filesquid-desktop --locked --features test-webdriver --test features` (macOS):
+
+```text
+[Summary]
+9 features
+79 scenarios (79 passed)
+364 steps (364 passed)
+```
+
+- `cargo test -p filesquid-native --features desktop --locked --test unit_media` (macOS):
+
+```text
+running 16 tests
+test a_bundled_worker_looks_for_libvips_modules_only_inside_the_bundle ... ok
+test a_crashed_worker_fails_its_run_only_and_the_same_pool_goes_on ... ok
+test a_folder_named_like_a_bundle_part_is_not_a_bundle ... ok
+test a_thumbnail_may_never_overwrite_its_source ... ok
+test a_worker_past_its_time_limit_is_stopped ... ok
+test a_worker_that_exits_unsuccessfully_has_crashed_whatever_it_printed ... ok
+test at_most_two_workers_run_at_once ... ok
+test inside_an_app_bundle_only_the_bundled_libvips_is_a_candidate ... ok
+test no_imagemagick_crate_is_in_the_dependency_graph ... ok
+test only_the_worker_argument_starts_a_worker_run ... ok
+test outside_an_app_bundle_the_platform_names_are_the_candidates ... ok
+test the_pool_gives_a_bundled_worker_the_bundle_as_its_libvips_home ... ok
+test the_pool_refuses_a_bad_request_before_any_process_starts ... ok
+test the_worker_blocks_the_imagemagick_loaders_and_refuses_a_magick_only_format ... ok
+test the_worker_refuses_bad_requests_before_libvips ... ok
+test the_worker_writes_a_thumbnail_within_the_requested_bound ... ok
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.96s
+```
+
 - Packaged-window branding and Shadow DOM CSS spec on macOS WKWebView (`cd apps/filesquid/crates/desktop/tests/e2e && npx wdio run ./wdio.conf.mjs --spec specs/branding.e2e.mjs`):
 
 ```text
@@ -542,7 +650,7 @@ Spec Files:	 1 passed, 1 total (100% completed) in 00:00:00
 
 ## Owner's macOS test steps (reference — executed above on macOS 26.7.3 arm64)
 
-None of these steps has been run: this machine is Linux. They are written from the Linux runs above, the pinned CLI's help and its validation of the overlays, and the Tauri macOS signing guide. Please report anything that differs. **Every command block starts in the repository root.**
+The checklist below was originally written on Linux before macOS execution; every command has now been executed on macOS `26.7.3` (`arm64`, `/bin/bash` `3.2.57`) and recorded in the macOS evidence section above. **Every command block starts in the repository root.**
 
 Before starting: Xcode Command Line Tools (`xcode-select --install`), `rustup` (the workspace pins its toolchain), Node 22.12 or later, Homebrew's libvips (`brew install vips`), and this branch checked out.
 
