@@ -634,7 +634,7 @@ test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
 ```text
 [webkit 605.1.15 macos #0-0] Running: webkit (v605.1.15) on macos
-[webkit 605.1.15 macos #0-0] Session ID: cc05881a-08c9-4ebc-92bb-0b6f4b1073a8
+[webkit 605.1.15 macos #0-0] Session ID: 69305379-4b4f-428e-af06-ed347b04169a
 [webkit 605.1.15 macos #0-0]
 [webkit 605.1.15 macos #0-0] » specs/branding.e2e.mjs
 [webkit 605.1.15 macos #0-0] the distribution's brand in a packaged window
@@ -644,8 +644,8 @@ test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 [webkit 605.1.15 macos #0-0]    ✓ detects an early-access label split across elements in a shadow tree
 [webkit 605.1.15 macos #0-0]    ✓ shows no early-access label on the Settings page or the file browser
 [webkit 605.1.15 macos #0-0]
-[webkit 605.1.15 macos #0-0] 5 passing (58ms)
-Spec Files:	 1 passed, 1 total (100% completed) in 00:00:00
+[webkit 605.1.15 macos #0-0] 5 passing (114ms)
+Spec Files:	 1 passed, 1 total (100% completed) in 00:00:01
 ```
 
 ## Owner's macOS test steps (reference — executed above on macOS 26.7.3 arm64)

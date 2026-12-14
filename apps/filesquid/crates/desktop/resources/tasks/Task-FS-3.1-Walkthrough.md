@@ -17,7 +17,7 @@ Branch `feat/de-f3.1-macos-dmg-overlay`. Global [Task FS-3.1](../../../../../../
 ## DE-S-007: One desktop binary MUST serve every distribution through a Tauri config overlay (product name, identifier, icons, UI directory)
 
 - Verified on macOS with `tauri.filesquid.json`, `tauri.bundle.macos-dmg.json`, and the generated `tauri.bundle.libvips.json` overlay, producing `FileSquid_0.1.0_aarch64.dmg` (22.39 MiB).
-- Verified in a packaged macOS WKWebView window (`branding.e2e.mjs`, 5 passing in 58 ms): product name `FileSquid`, logo mark, Shadow DOM CSS (`display: flex` on `.brand`), About statement `"This macOS build is not signed or notarised by Apple yet."`, and zero `"early access"` labels.
+- Verified in a packaged macOS WKWebView window (`branding.e2e.mjs`, 5 passing in 114 ms): product name `FileSquid`, logo mark, Shadow DOM CSS (`display: flex` on `.brand`), About statement `"This macOS build is not signed or notarised by Apple yet."`, and zero `"early access"` labels.
 
 ## ADR 035 Decision 3 & Decision 5: Unsigned early-access DMG, install guide, and ADR 011 linked inventory
 
