@@ -6,7 +6,10 @@
 use crate::aggregate_fixture::*;
 use crate::MonitorWorld;
 use cucumber::{given, then, when};
-use filesquid_api::canonical::refusal::{REBUILD_OPERATION, SNAPSHOT_DISAGREED};
+use filesquid_api::canonical::profile::PendingOperation;
+use filesquid_api::canonical::refusal::{
+    REBUILD_OPERATION, SNAPSHOT_DISAGREED, SNAPSHOT_STALE, STALE_OPERATION,
+};
 
 /// The operation ID of the step under test.
 const STEP_OPERATION: &str = "op-step";
@@ -35,12 +38,10 @@ pub struct AggregateWorld {
     before: BTreeMap<String, Vec<u8>>,
     /// The versions of every object but the snapshot before the step under test.
     counts: BTreeMap<String, usize>,
-    /// The snapshot's entity files before it was deleted.
-    snapshot: BTreeMap<String, Vec<u8>>,
-    /// The snapshot versions before the resume.
-    snapshot_versions: usize,
-    /// The versions the resume wrote.
-    resumed: Vec<CommitReceipt>,
+    /// The snapshot's entities before it was deleted.
+    snapshot: BTreeMap<String, DerivedEntity>,
+    /// The operations the resume finished.
+    resumed: Vec<PendingOperation>,
 }
 
 impl AggregateWorld {
@@ -192,15 +193,32 @@ fn host_stopped(world: &mut MonitorWorld, folder: String) {
     )
     .expect("commit")
     .expect("a version");
-    w.snapshot_versions = w.rig().versions(SNAPSHOT_ROOT);
 }
 
-#[given("aggregate-layout snapshot object was deleted")]
+#[given("aggregate-layout snapshot directory was deleted")]
 fn snapshot_deleted(world: &mut MonitorWorld) {
     let w = state(world);
-    w.snapshot = w.rig().snapshot_files();
-    w.rig().delete_prefix("snapshot/");
-    assert!(w.rig().snapshot_files().is_empty());
+    w.snapshot = w.rig().snapshot_entities();
+    w.rig().delete_prefix("extensions/filesquid-snapshot/");
+    assert!(w.rig().snapshot_entities().is_empty());
+}
+
+#[given("aggregate-layout storage root also has a snapshot OCFL object")]
+fn snapshot_object_beside_aggregate(world: &mut MonitorWorld) {
+    let w = state(world);
+    let rig = w.rig();
+    let area = StagingArea::new(&rig.staging, "old/snap-beside").expect("staging");
+    let id = format!("urn:filesquid:snapshot:{LIB}");
+    let model = ChangeModel::new(&rig.root, &rig.leases, "desktop", SNAPSHOT_ROOT, id, area);
+    let mut delta = SnapshotDelta::default();
+    delta
+        .puts
+        .insert("library.json".into(), b"{\"schema\":2}".to_vec());
+    let meta = VersionMeta::new("2026-12-12T00:00:00Z");
+    ready(commit_snapshot(&model, &OwnerReadable, &delta, meta))
+        .expect("commit")
+        .expect("a version");
+    w.begin();
 }
 
 #[given("aggregate-layout storage root in the snapshot-only layout")]
@@ -284,7 +302,69 @@ fn list_members(world: &mut MonitorWorld) {
 #[when("aggregate-layout host resumes")]
 fn host_resumes(world: &mut MonitorWorld) {
     let w = state(world);
-    w.resumed = ready(w.rig().profile().resume(None)).expect("resume");
+    w.resumed = ready(w.rig().profile().resume(&w.rig().guard("op-resume"))).expect("resume");
+}
+
+#[when("aggregate-layout owner creates a folder with a shard bound smaller than one entity")]
+fn create_folder_small_shard_bound(world: &mut MonitorWorld) {
+    let w = state(world);
+    w.begin();
+    let mut index = w.index.take().expect("an index");
+    let collection = w.id("collection");
+    // Choose a bound larger than the existing shard so pre-existing shards stay readable,
+    // and add a folder sharing that shard prefix whose line pushes the shard over the bound.
+    let existing_key = StorageKey::new(&shard_key(&collection).expect("key")).expect("key");
+    let existing_len = ready(read_verified(&w.rig().root, &existing_key, 16 * 1024))
+        .expect("shard")
+        .len();
+    let item = ItemRecord::Aggregate(aggregate(
+        &uuid(1, 88),
+        TYPE_FOLDER,
+        "Overflow",
+        Some(&collection),
+    ));
+    let mut profile = w.rig().profile();
+    profile.bounds = SnapshotBounds {
+        max_shard_bytes: existing_len + 32,
+        ..SnapshotBounds::DEFAULT
+    };
+    let options = CommitOptions {
+        message: Some(message(STEP_OPERATION)),
+        ..CommitOptions::default()
+    };
+    w.outcome = Some(ready(profile.write_item(
+        &mut index,
+        &item,
+        &options,
+        &w.rig().guard(STEP_OPERATION),
+    )));
+    w.index = Some(index);
+}
+
+#[when("aggregate-layout owner creates a folder at the library entity limit")]
+fn create_folder_at_entity_limit(world: &mut MonitorWorld) {
+    let w = state(world);
+    w.begin();
+    let mut index = w.index.take().expect("an index");
+    let collection = w.id("collection");
+    let item = ItemRecord::Aggregate(aggregate(
+        &uuid(2, 89),
+        TYPE_FOLDER,
+        "TooMany",
+        Some(&collection),
+    ));
+    let mut profile = w.rig().profile();
+    profile.bounds = SnapshotBounds {
+        max_entities: index.len(),
+        ..SnapshotBounds::DEFAULT
+    };
+    w.outcome = Some(ready(profile.write_item(
+        &mut index,
+        &item,
+        &CommitOptions::default(),
+        &w.rig().guard(STEP_OPERATION),
+    )));
+    w.index = Some(index);
 }
 
 #[when("aggregate-layout host rebuilds the snapshot")]
@@ -326,29 +406,42 @@ fn host_opens(world: &mut MonitorWorld) {
 fn one_library_aggregate(world: &mut MonitorWorld, name: String) {
     let w = state(world);
     let roots = RigKeys::object_roots(w.rig());
-    assert_eq!(
-        roots,
-        [format!("aggregates/{LIB}"), SNAPSHOT_ROOT.to_string()]
-    );
+    assert_eq!(roots, [format!("aggregates/{LIB}")]);
     let record = aggregate_record(w.rig(), LIB);
     assert_eq!(record.kind(), TYPE_LIBRARY);
     assert_eq!(record.title(), name);
 }
 
-#[then("aggregate-layout snapshot should be identified apart from the library aggregate")]
-fn snapshot_identified_apart(world: &mut MonitorWorld) {
+#[then(
+    "aggregate-layout snapshot should live outside OCFL versioning under extensions/filesquid-snapshot/"
+)]
+fn snapshot_outside_ocfl(world: &mut MonitorWorld) {
     let w = state(world);
-    let snapshot = ready(Object::open(&w.rig().root, SNAPSHOT_ROOT)).expect("snapshot");
-    assert_eq!(snapshot.id(), format!("urn:filesquid:snapshot:{LIB}"));
-    assert_ne!(snapshot.id(), aggregate_object_id(LIB));
+    assert!(!RigKeys::object_roots(w.rig()).contains(&SNAPSHOT_ROOT.to_string()));
+    let snap = ready(w.rig().profile().read_derived())
+        .expect("read")
+        .expect("complete snapshot");
+    assert_eq!(snap.manifest.schema, SNAPSHOT_SCHEMA);
+    assert_eq!(snap.manifest.library_id, LIB);
+    assert_eq!(snap.manifest.state, SnapshotState::Complete);
+}
+
+#[then("aggregate-layout storage root should hold the fixed snapshot description file")]
+fn has_description_file(world: &mut MonitorWorld) {
+    let w = state(world);
+    let stored = Rig::dump(&w.rig().root);
+    assert_eq!(
+        stored.get(SNAPSHOT_DESCRIPTION_KEY).map(Vec::as_slice),
+        Some(SNAPSHOT_DESCRIPTION.as_bytes())
+    );
 }
 
 #[then("aggregate-layout snapshot should equal a rebuild from the objects alone")]
 fn snapshot_equals_rebuild(world: &mut MonitorWorld) {
     let w = state(world);
     let read = ready(w.rig().profile().read_objects()).expect("objects");
-    let derived = read.index.snapshot_files().expect("entities");
-    assert_eq!(derived, w.rig().snapshot_files());
+    let derived = read.index.derived_entities().expect("entities");
+    assert_eq!(derived, w.rig().snapshot_entities());
 }
 
 /// Assert the step under test wrote one version, of the object at `object_root` only.
@@ -446,15 +539,14 @@ fn list_shows_file_only(world: &mut MonitorWorld) {
     assert_eq!(aggregate_record(w.rig(), &list).members().len(), 2);
 }
 
-#[then("aggregate-layout resume should write one snapshot version under the same operation ID")]
+#[then("aggregate-layout resume should bring the snapshot up to date under the same operation ID")]
 fn resume_wrote_one(world: &mut MonitorWorld) {
     let w = state(world);
     assert_eq!(w.resumed.len(), 1);
-    assert_eq!(w.rig().versions(SNAPSHOT_ROOT), w.snapshot_versions + 1);
-    let snapshot = ready(Object::open(&w.rig().root, SNAPSHOT_ROOT)).expect("snapshot");
-    let head = snapshot.history().pop().expect("a version");
-    let message = head.message.expect("a message");
-    assert!(message.contains(CRASHED_OPERATION), "{message}");
+    assert_eq!(
+        w.resumed[0].operation_id.as_deref(),
+        Some(CRASHED_OPERATION)
+    );
 }
 
 #[then("aggregate-layout second resume should write nothing")]
@@ -463,17 +555,18 @@ fn second_resume(world: &mut MonitorWorld) {
     assert!(ready(w.rig().profile().pending())
         .expect("pending")
         .is_empty());
-    assert!(ready(w.rig().profile().resume(None))
-        .expect("resume")
-        .is_empty());
-    assert_eq!(w.rig().versions(SNAPSHOT_ROOT), w.snapshot_versions + 1);
+    assert!(
+        ready(w.rig().profile().resume(&w.rig().guard("op-resume-2")))
+            .expect("resume")
+            .is_empty()
+    );
 }
 
 #[then("aggregate-layout snapshot should equal the one before")]
 fn snapshot_as_before(world: &mut MonitorWorld) {
     let w = state(world);
     assert!(!w.snapshot.is_empty());
-    assert_eq!(w.rig().snapshot_files(), w.snapshot);
+    assert_eq!(w.rig().snapshot_entities(), w.snapshot);
 }
 
 #[then("aggregate-layout rebuild should be journaled once")]
@@ -486,14 +579,37 @@ fn rebuild_journaled(world: &mut MonitorWorld) {
     assert_eq!(journaled[0].operation_id.as_deref(), Some("op-rebuild"));
 }
 
-#[then("aggregate-layout snapshot versions should carry no PROV-O record")]
-fn snapshot_has_no_provenance(world: &mut MonitorWorld) {
+#[then("aggregate-layout storage root should hold no snapshot OCFL object")]
+fn no_snapshot_ocfl_object(world: &mut MonitorWorld) {
     let w = state(world);
-    let paths = w.rig().head_paths(SNAPSHOT_ROOT);
-    assert!(
-        paths.iter().all(|path| !path.starts_with("provenance/")),
-        "{paths:?}"
-    );
+    assert!(!RigKeys::object_roots(w.rig()).contains(&SNAPSHOT_ROOT.to_string()));
+}
+
+#[then("aggregate-layout command should succeed and mark the snapshot stale")]
+fn command_succeeded_and_stale(world: &mut MonitorWorld) {
+    let w = state(world);
+    let outcome = w.outcome.take().expect("an outcome");
+    outcome.expect("must not refuse").expect("a version");
+    let raw: SnapshotManifest = serde_json::from_slice(
+        &ready(read_verified(
+            &w.rig().root,
+            &StorageKey::new(SNAPSHOT_MANIFEST_KEY).expect("key"),
+            16 * 1024,
+        ))
+        .expect("manifest"),
+    )
+    .expect("json");
+    assert_eq!(raw.state, SnapshotState::Stale);
+}
+
+#[then("aggregate-layout stale transition should be journaled once")]
+fn stale_journaled(world: &mut MonitorWorld) {
+    let w = state(world);
+    let journaled = w.rig().journal.take();
+    assert_eq!(journaled.len(), 1, "{journaled:?}");
+    assert_eq!(journaled[0].operation, STALE_OPERATION);
+    assert_eq!(journaled[0].error_code.as_deref(), Some(SNAPSHOT_STALE));
+    assert_eq!(journaled[0].operation_id.as_deref(), Some(STEP_OPERATION));
 }
 
 #[then(expr = "aggregate-layout change should be refused as {word} with the code {string}")]

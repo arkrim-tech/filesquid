@@ -11,8 +11,7 @@ mod fixture;
 use fixture::*;
 
 #[test]
-fn the_layout_names_aggregates_and_the_snapshot_apart() {
-    let library = LibraryId::new(LIB).unwrap();
+fn the_layout_names_aggregates_and_shards_the_snapshot() {
     assert_eq!(
         aggregate_object_root(LIB).unwrap(),
         format!("aggregates/{LIB}")
@@ -22,16 +21,11 @@ fn the_layout_names_aggregates_and_the_snapshot_apart() {
         aggregate_record_path(LIB).unwrap(),
         format!("metadata/{LIB}.metadata.md")
     );
+    assert_eq!(shard_prefix(LIB).unwrap(), "0b0");
     assert_eq!(
-        derived_snapshot_id(&library),
-        format!("urn:filesquid:snapshot:{LIB}")
+        shard_key(LIB).unwrap(),
+        "extensions/filesquid-snapshot/shards/0b0.jsonl"
     );
-    assert_ne!(derived_snapshot_id(&library), aggregate_object_id(LIB));
-    assert_eq!(
-        snapshot_library_of(&derived_snapshot_id(&library)).as_deref(),
-        Some(LIB)
-    );
-    assert_eq!(snapshot_library_of(&format!("urn:uuid:{LIB}")), None);
     assert!(aggregate_object_root("../x").is_err());
     assert_eq!(MAX_PARENT_DEPTH, 16);
 }
@@ -48,20 +42,18 @@ fn a_new_library_has_exactly_one_library_aggregate_and_a_snapshot_derived_from_i
     assert_eq!(record.retention_days(), None);
     assert_eq!(record.item().parent_id(), None);
     let stored = RigKeys::object_roots(&rig);
-    assert_eq!(
-        stored,
-        [format!("aggregates/{LIB}"), "snapshot".to_string()]
-    );
-    let snapshot = ready(Object::open(&rig.root, SNAPSHOT_ROOT)).unwrap();
-    assert_eq!(snapshot.id(), format!("urn:filesquid:snapshot:{LIB}"));
-    assert_eq!(
-        rig.snapshot_files().keys().collect::<Vec<_>>(),
-        ["library.json"]
-    );
+    assert_eq!(stored, [format!("aggregates/{LIB}")]);
+    let snap = ready(rig.profile().read_derived())
+        .unwrap()
+        .expect("snapshot");
+    assert_eq!(snap.manifest.schema, SNAPSHOT_SCHEMA);
+    assert_eq!(snap.manifest.library_id, LIB);
+    assert_eq!(snap.manifest.state, SnapshotState::Complete);
+    assert_eq!(snap.entities.keys().collect::<Vec<_>>(), [LIB]);
     let rebuilt = ready(rig.profile().read_objects()).unwrap();
     assert_eq!(
-        rebuilt.index.snapshot_files().unwrap(),
-        rig.snapshot_files()
+        rebuilt.index.derived_entities().unwrap(),
+        rig.snapshot_entities()
     );
     assert!(rig.journal.take().is_empty());
 }
@@ -112,7 +104,7 @@ fn the_library_aggregate_keeps_the_name_and_the_retention_period() {
     .unwrap()
     .unwrap();
     assert_eq!(rig.versions(&format!("aggregates/{LIB}")), 2);
-    rig.delete_prefix("snapshot/");
+    rig.delete_prefix("extensions/filesquid-snapshot/");
     let read = ready(rig.profile().read_objects()).unwrap();
     let library = read.index.get(LIB).unwrap();
     assert_eq!(library.retention_days, Some(45));
@@ -173,10 +165,9 @@ fn a_collection_a_folder_and_a_virtual_collection_are_each_an_aggregate_object()
         assert_eq!(&aggregate_record(&rig, id), record);
     }
     assert_eq!(rig.versions(&format!("aggregates/{collection}")), 1);
-    let snapshot_paths = rig.head_paths(SNAPSHOT_ROOT);
     assert!(
-        snapshot_paths.iter().all(|p| !p.starts_with("provenance/")),
-        "a snapshot version carries no PROV-O record: {snapshot_paths:?}"
+        !RigKeys::object_roots(&rig).contains(&SNAPSHOT_ROOT.to_string()),
+        "the derived snapshot is not an OCFL object and carries no PROV-O record"
     );
 }
 
@@ -520,8 +511,8 @@ fn items_beneath_a_deleted_folder_read_as_deleted_with_its_dates() {
     assert_eq!(aggregate_record(&rig, &inner).item().deleted(), None);
     let rebuilt = ready(rig.profile().read_objects()).unwrap();
     assert_eq!(
-        rebuilt.index.snapshot_files().unwrap(),
-        rig.snapshot_files()
+        rebuilt.index.derived_entities().unwrap(),
+        rig.snapshot_entities()
     );
 }
 
@@ -555,8 +546,8 @@ fn restoring_a_deleted_folder_clears_only_its_own_state() {
     );
     let rebuilt = ready(rig.profile().read_objects()).unwrap();
     assert_eq!(
-        rebuilt.index.snapshot_files().unwrap(),
-        rig.snapshot_files()
+        rebuilt.index.derived_entities().unwrap(),
+        rig.snapshot_entities()
     );
 }
 
@@ -621,11 +612,11 @@ fn a_virtual_collection_lists_a_file_that_keeps_its_one_parent() {
     let DerivedEntity::Aggregate(entity) = derived(&rig, &kind, &list) else {
         panic!("not an aggregate entity");
     };
-    assert_eq!(entity.members, [file.as_str()]);
+    assert_eq!(entity.member_count, 1);
     let rebuilt = ready(rig.profile().read_objects()).unwrap();
     assert_eq!(
-        rebuilt.index.snapshot_files().unwrap(),
-        rig.snapshot_files()
+        rebuilt.index.derived_entities().unwrap(),
+        rig.snapshot_entities()
     );
     // The stale identifier is dropped the next time the record is written.
     let mut next = aggregate_record(&rig, &list);
@@ -699,30 +690,23 @@ fn a_snapshot_deleted_or_altered_is_rebuilt_from_the_objects_alone() {
     let mut record = aggregate_record(&rig, &list);
     record.set_members(vec![file.as_str().to_string()]).unwrap();
     write(&rig, &mut index, &ItemRecord::Aggregate(record), "op-list").unwrap();
-    let before = rig.snapshot_files();
+    let before = rig.snapshot_entities();
     assert_eq!(before.len(), 5);
     // Unchanged: nothing is written and nothing is journaled.
     let same = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild-0"))).unwrap();
-    assert!(same.receipt.is_none() && !same.disagreed);
+    assert_eq!(same.shards_written, 0);
+    assert!(!same.disagreed);
     assert!(rig.journal.take().is_empty());
-    // Altered: a stale entity, a missing one and one of no object.
-    let model = snapshot_model(&rig);
-    let mut delta = SnapshotDelta::default();
-    let path = entity_path(&EntryKind::File, file.as_str()).unwrap();
-    delta.puts.insert(path.clone(), b"{\"schema\":2}".to_vec());
-    delta.puts.insert(
-        format!("files/{}.json", uuid(4, 404)),
-        before[&path].clone(),
-    );
-    delta.removes.insert(format!("aggregates/{folder}.json"));
-    let meta = VersionMeta::new("2026-12-12T00:00:02Z");
-    ready(commit_snapshot(&model, &OwnerReadable, &delta, meta))
-        .unwrap()
-        .unwrap();
-    assert_ne!(rig.snapshot_files(), before);
+    // Altered: a corrupt shard and an extra shard of no object.
+    let key = StorageKey::new(&shard_key(file.as_str()).unwrap()).unwrap();
+    ready(rig.root.put(&key, b"{\"corrupt\":true}\n")).unwrap();
+    let stray = StorageKey::new("extensions/filesquid-snapshot/shards/fff.jsonl").unwrap();
+    ready(rig.root.put(&stray, b"not json\n")).unwrap();
+    assert!(ready(rig.profile().read_derived()).unwrap().is_none());
     let rebuilt = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild-1"))).unwrap();
-    assert!(rebuilt.disagreed && rebuilt.receipt.is_some());
-    assert_eq!(rig.snapshot_files(), before, "the object wins");
+    assert!(rebuilt.disagreed && rebuilt.shards_written > 0);
+    assert_eq!(rig.snapshot_entities(), before, "the object wins");
+    assert!(!ready(rig.root.exists(&stray)).unwrap());
     assert_eq!(rebuilt.index, index);
     let journaled = rig.journal.take();
     assert_eq!(journaled.len(), 1, "{journaled:?}");
@@ -732,12 +716,12 @@ fn a_snapshot_deleted_or_altered_is_rebuilt_from_the_objects_alone() {
         Some("snapshot_disagreed")
     );
     assert_eq!(journaled[0].operation_id.as_deref(), Some("op-rebuild-1"));
-    // Deleted: the snapshot object is made again and equals the one before.
-    rig.delete_prefix("snapshot/");
+    // Deleted: the snapshot directory is made again and equals the one before.
+    rig.delete_prefix("extensions/filesquid-snapshot/");
     assert!(ready(rig.profile().read_derived()).unwrap().is_none());
     let remade = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild-2"))).unwrap();
     assert!(remade.disagreed);
-    assert_eq!(rig.snapshot_files(), before);
+    assert_eq!(rig.snapshot_entities(), before);
     assert_eq!(rig.journal.take().len(), 1);
     assert_eq!(rig.versions(&file_object_root(&file).unwrap()), 1);
 }
@@ -746,8 +730,7 @@ fn a_snapshot_deleted_or_altered_is_rebuilt_from_the_objects_alone() {
 fn a_crash_between_the_object_and_the_snapshot_resumes_once_under_the_same_operation() {
     let rig = Rig::new();
     let (index, collection, folder, _) = organised(&rig);
-    let before = rig.snapshot_files();
-    let snapshot_versions = rig.versions(SNAPSHOT_ROOT);
+    let before = rig.snapshot_entities();
     // The object version is committed; the host stops before the snapshot.
     let mut moved = aggregate_record(&rig, &folder);
     moved.set_title("Moved").unwrap();
@@ -770,92 +753,87 @@ fn a_crash_between_the_object_and_the_snapshot_resumes_once_under_the_same_opera
     )
     .unwrap()
     .unwrap();
-    assert_eq!(rig.snapshot_files(), before, "the snapshot is stale");
+    assert_eq!(rig.snapshot_entities(), before, "the snapshot is behind");
     let pending = ready(rig.profile().pending()).unwrap();
     assert_eq!(pending.len(), 1, "{pending:?}");
     assert_eq!(pending[0].operation_id.as_deref(), Some("op-crashed"));
     let ids: BTreeSet<&str> = pending[0].objects.iter().map(String::as_str).collect();
     assert_eq!(ids, BTreeSet::from([folder.as_str(), created.as_str()]));
-    // The resume writes one snapshot version, under the same operation ID.
-    let resumed = ready(rig.profile().resume(None)).unwrap();
+    // The resume catches up once under the same operation ID.
+    let resumed = ready(rig.profile().resume(&rig.guard("op-resume"))).unwrap();
     assert_eq!(resumed.len(), 1);
-    assert_eq!(rig.versions(SNAPSHOT_ROOT), snapshot_versions + 1);
-    let snapshot = ready(Object::open(&rig.root, SNAPSHOT_ROOT)).unwrap();
-    let message = snapshot.history().last().unwrap().message.clone().unwrap();
-    assert!(
-        message.contains("\"operation_id\":\"op-crashed\""),
-        "{message}"
-    );
+    assert_eq!(resumed[0].operation_id.as_deref(), Some("op-crashed"));
     let rebuilt = ready(rig.profile().read_objects()).unwrap();
     assert_eq!(
-        rebuilt.index.snapshot_files().unwrap(),
-        rig.snapshot_files()
+        rebuilt.index.derived_entities().unwrap(),
+        rig.snapshot_entities()
     );
     assert_eq!(rebuilt.index.get(&folder).unwrap().name, "Moved");
     // Once: a second resume has nothing to do.
     assert!(ready(rig.profile().pending()).unwrap().is_empty());
-    assert!(ready(rig.profile().resume(None)).unwrap().is_empty());
-    assert_eq!(rig.versions(SNAPSHOT_ROOT), snapshot_versions + 1);
+    assert!(ready(rig.profile().resume(&rig.guard("op-resume-2")))
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
-fn a_change_of_many_objects_is_committed_as_the_whole_derived_state() {
-    use filesquid_api::canonical::profile::MAX_STAGED_ENTITIES;
+fn a_change_of_many_objects_updates_changed_shards_and_deletes_collection_cleanly() {
     let rig = Rig::new();
     let (mut index, collection, folder, _) = organised(&rig);
-    // Another file of the snapshot object that is no entity file is carried over.
-    let mut other = SnapshotDelta::default();
-    other
-        .puts
-        .insert("namespaces.md".into(), b"registry".to_vec());
-    alter_snapshot(&rig, &other);
     let mut changed = BTreeSet::new();
-    for n in 0..=MAX_STAGED_ENTITIES as u32 {
-        let name = format!("file-{n}.jpg");
-        let (_, ids) = commit_upload(&rig, &mut index, (n, &name), &folder, "op-import");
-        changed.extend(ids);
+    for n in 0..30u32 {
+        let file = FileId::new(spread_uuid(4, n)).unwrap();
+        let record = upload_record(&file, &format!("file-{n}.jpg"), Some(&folder), "op-import");
+        let root = file_object_root(&file).unwrap();
+        let area = StagingArea::new(&rig.staging, &format!("uploads/{root}")).unwrap();
+        let model = ChangeModel::new(
+            &rig.root,
+            &rig.leases,
+            "desktop",
+            &root,
+            file_object_id(&file),
+            area,
+        );
+        let meta = VersionMeta::new("2026-12-12T00:00:01Z").with_message(message("op-import"));
+        let receipt = ready(commit_file_original(
+            &model,
+            &OwnerReadable,
+            &file,
+            &record,
+            None,
+            BYTES,
+            meta,
+        ))
+        .unwrap()
+        .unwrap();
+        changed.extend(index.apply(Entry::of_file(
+            file.as_str(),
+            &record,
+            &receipt.version.to_string(),
+        )));
     }
-    let before = rig.versions(SNAPSHOT_ROOT);
-    let stamp = rig.guard("op-import").stamp(None);
-    let receipt = ready(rig.profile().sync_snapshot(&index, &changed, &stamp)).unwrap();
-    assert_eq!(receipt.unwrap().written.len(), MAX_STAGED_ENTITIES + 1);
-    assert_eq!(
-        rig.versions(SNAPSHOT_ROOT),
-        before + 1,
-        "one snapshot version"
-    );
-    assert_eq!(index.snapshot_files().unwrap(), rig.snapshot_files());
-    assert!(rig
-        .head_paths(SNAPSHOT_ROOT)
-        .contains(&"namespaces.md".to_string()));
+    let sync = ready(
+        rig.profile()
+            .sync_snapshot(&index, &changed, &rig.guard("op-import")),
+    )
+    .unwrap();
     assert!(
-        Rig::dump(&rig.staging).is_empty(),
-        "the staged tree is cleared"
+        sync.shards_written > 1 && !sync.stale,
+        "must exercise multi-shard updating path"
     );
-    // Deleting the collection changes every entity beneath it, again in one version.
+    assert_eq!(index.derived_entities().unwrap(), rig.snapshot_entities());
+    // Deleting the collection updates effective_deleted across all descendants in multiple shards.
     let mut gone = aggregate_record(&rig, &collection);
     gone.item_mut()
         .set_deleted(DELETED_AT, PURGE_AFTER)
         .unwrap();
     write_ok(&rig, &mut index, &ItemRecord::Aggregate(gone), "op-delete");
-    assert_eq!(rig.versions(SNAPSHOT_ROOT), before + 2);
-    assert_eq!(index.snapshot_files().unwrap(), rig.snapshot_files());
+    assert_eq!(index.derived_entities().unwrap(), rig.snapshot_entities());
     let rebuilt = ready(rig.profile().read_objects()).unwrap();
     assert_eq!(
-        rebuilt.index.snapshot_files().unwrap(),
-        rig.snapshot_files()
+        rebuilt.index.derived_entities().unwrap(),
+        rig.snapshot_entities()
     );
-    assert!(rig
-        .head_paths(SNAPSHOT_ROOT)
-        .contains(&"namespaces.md".to_string()));
-}
-
-/// Commit `delta` to the rig's snapshot object as another writer would.
-fn alter_snapshot(rig: &Rig, delta: &SnapshotDelta) {
-    let model = snapshot_model(rig);
-    let meta = VersionMeta::new("2026-12-12T00:00:02Z");
-    let commit = commit_snapshot(&model, &OwnerReadable, delta, meta);
-    ready(commit).unwrap().unwrap();
 }
 
 /// The fixed reason of a decode failure.
@@ -867,46 +845,50 @@ fn decode_reason<T: std::fmt::Debug>(result: Result<T, ProfileError>) -> String 
 }
 
 #[test]
-fn an_entity_file_over_the_read_bound_is_refused_unread_and_replaced_by_a_rebuild() {
+fn a_shard_over_the_read_bound_is_treated_as_absent_unread_and_replaced_by_a_rebuild() {
     let rig = Rig::new();
     organised(&rig);
-    let before = rig.snapshot_files();
-    let mut delta = SnapshotDelta::default();
-    let stray = format!("files/{}.json", uuid(4, 404));
-    delta.puts.insert(stray, vec![b' '; (1 << 20) + 1]);
-    delta
-        .puts
-        .insert("library.json".into(), vec![b' '; (1 << 20) + 1]);
-    alter_snapshot(&rig, &delta);
-    let reason = decode_reason(ready(rig.profile().read_derived()));
-    assert_eq!(reason, "the file is larger than its read bound");
-    let rebuilt = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild"))).unwrap();
+    let before = rig.snapshot_entities();
+    let key = StorageKey::new(&shard_key(LIB).unwrap()).unwrap();
+    let mut profile = rig.profile();
+    profile.bounds = SnapshotBounds {
+        max_shard_bytes: 4096,
+        max_entity_line_bytes: 512,
+        ..SnapshotBounds::DEFAULT
+    };
+    // 1. Shard over max_shard_bytes is treated as absent unread and replaced by rebuild.
+    ready(rig.root.put(&key, &vec![b' '; 4097])).unwrap();
+    assert!(ready(profile.read_derived()).unwrap().is_none());
+    let rebuilt = ready(profile.rebuild_snapshot(&rig.guard("op-rebuild"))).unwrap();
     assert!(rebuilt.disagreed);
-    assert_eq!(rig.snapshot_files(), before);
+    assert_eq!(rig.snapshot_entities(), before);
     assert_eq!(rig.journal.take().len(), 1);
-}
-
-#[test]
-fn a_snapshot_entity_that_does_not_match_its_digest_is_refused_with_a_fixed_reason() {
-    let rig = Rig::new();
-    organised(&rig);
-    let stored = Rig::dump(&rig.root);
-    let is_library = |key: &&String| key.starts_with("snapshot/") && key.ends_with("/library.json");
-    let key = stored
-        .keys()
-        .find(is_library)
-        .expect("the library entity's content");
-    let key = StorageKey::new(key).unwrap();
-    ready(
-        rig.root
-            .put(&key, b"{\"schema\": 2, \"title\": \"Private\"}"),
+    // 2. Shard with a single line over max_entity_line_bytes is treated as absent and rebuilt.
+    let mut long_line = vec![b' '; 600];
+    long_line.push(b'\n');
+    ready(rig.root.put(&key, &long_line)).unwrap();
+    assert!(ready(profile.read_derived()).unwrap().is_none());
+    let rebuilt = ready(profile.rebuild_snapshot(&rig.guard("op-rebuild-line"))).unwrap();
+    assert!(rebuilt.disagreed);
+    assert_eq!(rig.snapshot_entities(), before);
+    assert_eq!(rig.journal.take().len(), 1);
+    // 3. Manifest declaring > max_entities is treated as absent and rebuilt.
+    let manifest_key = StorageKey::new(SNAPSHOT_MANIFEST_KEY).unwrap();
+    let over_limit = SnapshotManifest::new(
+        LIB,
+        filesquid_api::canonical::derived::MAX_SNAPSHOT_ENTITIES + 1,
+        1,
+        SnapshotState::Complete,
+        None,
     )
+    .encode()
     .unwrap();
-    let reason = decode_reason(ready(rig.profile().read_derived()));
-    assert_eq!(reason, "content does not match its digest");
-    assert!(!reason.contains("Private"));
-    let rebuild = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild")));
-    assert_eq!(decode_reason(rebuild), "content does not match its digest");
+    ready(rig.root.put(&manifest_key, &over_limit)).unwrap();
+    assert!(ready(profile.read_derived()).unwrap().is_none());
+    let rebuilt = ready(profile.rebuild_snapshot(&rig.guard("op-rebuild-limit"))).unwrap();
+    assert!(rebuilt.disagreed);
+    assert_eq!(rig.snapshot_entities(), before);
+    assert_eq!(rig.journal.take().len(), 1);
 }
 
 /// A storage root in the earlier layout: a snapshot object and no library aggregate.
@@ -988,7 +970,7 @@ fn nothing_reads_converts_or_repairs_a_snapshot_only_storage_root() {
         matches!(written, Err(ProfileError::LayoutUnsupported)),
         "{written:?}"
     );
-    let resume = ready(rig.profile().resume(None));
+    let resume = ready(rig.profile().resume(&rig.guard("op-resume")));
     assert!(
         matches!(resume, Err(ProfileError::LayoutUnsupported)),
         "{resume:?}"
@@ -1155,37 +1137,36 @@ fn an_object_outside_the_layout_is_reported_and_not_read() {
 }
 
 #[test]
-fn a_stored_snapshot_of_another_library_or_with_a_repeated_identifier_is_refused() {
+fn a_stored_snapshot_of_another_library_or_wrong_schema_is_treated_as_absent_and_rebuilt() {
     let rig = Rig::new();
     let (mut index, _, folder, _) = organised(&rig);
-    let file = upload(&rig, &mut index, 1, "a.jpg", &folder);
-    let files = index.snapshot_files().unwrap();
-    assert_eq!(
-        LibraryIndex::from_snapshot(LIB, &files).unwrap().len(),
-        index.len()
-    );
-    let foreign = LibraryIndex::from_snapshot(OTHER_LIBRARY_AGGREGATE, &files);
-    assert_eq!(
-        decode_reason(foreign.map_err(ProfileError::from)),
-        "library entity is of another library"
-    );
-    let mut twice = files.clone();
-    let mut twin = folder_entry(file.as_str(), "Twin", Some(&folder));
-    twin.version = "v1".into();
-    let mut with_twin = LibraryIndex::new(LIB);
-    with_twin.apply(twin);
-    let (path, bytes) = with_twin
-        .snapshot_files()
-        .unwrap()
-        .into_iter()
-        .next()
-        .unwrap();
-    twice.insert(path, bytes);
-    let repeated = LibraryIndex::from_snapshot(LIB, &twice);
-    assert_eq!(
-        decode_reason(repeated.map_err(ProfileError::from)),
-        "identifier names two entities"
-    );
+    let _file = upload(&rig, &mut index, 1, "a.jpg", &folder);
+    let before = rig.snapshot_entities();
+    let manifest_key = StorageKey::new(SNAPSHOT_MANIFEST_KEY).unwrap();
+    // Another library's manifest is treated as absent and rebuilt.
+    let foreign = SnapshotManifest::new(
+        OTHER_LIBRARY_AGGREGATE,
+        before.len(),
+        1,
+        SnapshotState::Complete,
+        None,
+    )
+    .encode()
+    .unwrap();
+    ready(rig.root.put(&manifest_key, &foreign)).unwrap();
+    assert!(ready(rig.profile().read_derived()).unwrap().is_none());
+    let rebuilt = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild-1"))).unwrap();
+    assert!(rebuilt.disagreed);
+    assert_eq!(rig.snapshot_entities(), before);
+    // Another schema is treated as absent and rebuilt.
+    let mut wrong_schema =
+        SnapshotManifest::new(LIB, before.len(), 1, SnapshotState::Complete, None);
+    wrong_schema.schema = "filesquid.snapshot.v99".into();
+    ready(rig.root.put(&manifest_key, &wrong_schema.encode().unwrap())).unwrap();
+    assert!(ready(rig.profile().read_derived()).unwrap().is_none());
+    let rebuilt = ready(rig.profile().rebuild_snapshot(&rig.guard("op-rebuild-2"))).unwrap();
+    assert!(rebuilt.disagreed);
+    assert_eq!(rig.snapshot_entities(), before);
 }
 
 #[test]

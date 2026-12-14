@@ -41,6 +41,7 @@ pub mod original;
 pub mod outgoing;
 pub mod profile;
 pub mod refusal;
+mod snapshot_store;
 pub mod store;
 pub mod tombstone;
 mod transform;
