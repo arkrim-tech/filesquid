@@ -192,10 +192,16 @@ impl SnapshotManifest {
             return None;
         }
         let manifest: Self = serde_json::from_slice(bytes).ok()?;
+        let op_ok = manifest.state != SnapshotState::Updating
+            || manifest
+                .operation_id
+                .as_deref()
+                .is_some_and(|id| !id.is_empty());
         let valid = manifest.schema == SNAPSHOT_SCHEMA
             && manifest.library_id == library_id
             && manifest.entities <= bounds.max_entities
-            && manifest.shards <= MAX_SHARDS;
+            && manifest.shards <= MAX_SHARDS
+            && op_ok;
         valid.then_some(manifest)
     }
 }

@@ -90,7 +90,7 @@ test result: ok. 32 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fin
 
      Running tests/unit/derived_snapshot.rs
 
-running 14 tests
+running 15 tests
 test named_constants_match_srs_bounds ... ok
 test new_library_has_current_state_snapshot_outside_ocfl_and_no_snapshot_object ... ok
 test library_aggregate_keeps_namespaces_md_through_rebuild ... ok
@@ -105,8 +105,9 @@ test resume_preserves_stale_on_overflow_and_virtual_collection_member_count ... 
 test single_object_command_rewrites_one_shard_and_sixty_commands_succeed_without_ocfl_mutation ... ok
 test storage_root_and_recursive_copy_validate_as_ocfl_1_1_and_rebuild_identically ... ok
 test rebuild_discovers_more_than_one_page_of_object_roots ... ok
+test stranded_updating_manifest_and_ownerless_updating_manifest_both_recover ... ok
 
-test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.41s
 ```
 
 ### BDD feature tests

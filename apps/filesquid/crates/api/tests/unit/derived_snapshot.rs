@@ -864,3 +864,56 @@ fn rebuild_discovers_more_than_one_page_of_object_roots() {
     assert_eq!(rebuilt.index.len(), index.len());
     assert_eq!(rig.snapshot_entities().len(), index.len());
 }
+
+#[test]
+fn stranded_updating_manifest_and_ownerless_updating_manifest_both_recover() {
+    let rig = Rig::new();
+    let (mut index, collection, _, _) = organised(&rig);
+    let manifest_key = StorageKey::new(SNAPSHOT_MANIFEST_KEY).unwrap();
+    // 1. Stranded `updating` manifest whose owner finished its shards, plus a foreign pending op.
+    let stranded = SnapshotManifest::new(
+        LIB,
+        index.len(),
+        2,
+        SnapshotState::Updating,
+        Some("op-stranded".into()),
+    )
+    .encode()
+    .unwrap();
+    ready(rig.root.put(&manifest_key, &stranded)).unwrap();
+    let f1 = "55500000-0000-4000-8000-000000000001".to_string();
+    let item = ItemRecord::Aggregate(aggregate(&f1, TYPE_FOLDER, "Foreign", Some(&collection)));
+    let receipt = ready(rig.profile().commit_item(
+        &index,
+        &item,
+        &CommitOptions {
+            message: Some(message("op-foreign")),
+            ..CommitOptions::default()
+        },
+        &rig.guard("op-foreign"),
+    ))
+    .unwrap()
+    .unwrap();
+    index.apply(item.entry(&receipt.version.to_string()));
+    let resumed = ready(rig.profile().resume(&rig.guard("op-resume"))).unwrap();
+    assert_eq!(resumed.len(), 2);
+    assert_eq!(resumed[0].operation_id.as_deref(), Some("op-stranded"));
+    assert_eq!(resumed[1].operation_id.as_deref(), Some("op-foreign"));
+    let snap = ready(rig.profile().read_derived())
+        .unwrap()
+        .expect("complete after recovery");
+    assert!(snap.entities.contains_key(&f1));
+
+    // 2. Ownerless `updating` manifest is rejected as invalid and recovers cleanly via resume.
+    let ownerless = SnapshotManifest::new(LIB, index.len(), 2, SnapshotState::Updating, None)
+        .encode()
+        .unwrap();
+    ready(rig.root.put(&manifest_key, &ownerless)).unwrap();
+    assert!(ready(rig.profile().read_derived()).unwrap().is_none());
+    ready(rig.profile().resume(&rig.guard("op-recover-ownerless"))).unwrap();
+    let snap = ready(rig.profile().read_derived())
+        .unwrap()
+        .expect("recovered from ownerless updating");
+    assert_eq!(snap.manifest.state, SnapshotState::Complete);
+    assert_eq!(snap.manifest.entities, index.len());
+}

@@ -474,24 +474,12 @@ where
             });
         }
         ensure_description_file(self.storage, self.bounds).await?;
-        let status = read_manifest_status(self.storage, self.library(), self.bounds).await?;
         let op_id = guard.attempt.operation_id;
-        let (was_absent_or_invalid, was_updating) = match &status {
-            ManifestRead::Absent | ManifestRead::Invalid => (true, false),
-            ManifestRead::Valid(m, _) => match m.state {
-                SnapshotState::Stale => {
-                    return Ok(SnapshotSync {
-                        shards_written: 0,
-                        stale: true,
-                    });
-                }
-                SnapshotState::Rebuilding => return Err(CanonicalError::Conflict.into()),
-                SnapshotState::Updating if m.operation_id.as_deref() != Some(op_id) => {
-                    return Err(CanonicalError::Conflict.into());
-                }
-                SnapshotState::Updating => (false, true),
-                SnapshotState::Complete => (false, false),
-            },
+        let Some(plan) = self.check_sync_manifest(op_id).await? else {
+            return Ok(SnapshotSync {
+                shards_written: 0,
+                stale: true,
+            });
         };
         let grouped = group_by_shard(changed)?;
         let multi = grouped.len() > 1;
@@ -512,13 +500,13 @@ where
                 stale: rebuilt.stale,
             });
         }
-        if batch.written > 0 || multi || was_absent_or_invalid || was_updating {
+        if batch.written > 0 || multi || plan.was_absent_or_invalid || plan.was_updating {
             self.mark_complete(
                 index,
                 op_id,
                 batch.entity_delta,
                 batch.shard_delta,
-                was_updating,
+                plan.was_updating,
             )
             .await?;
         }
@@ -526,6 +514,33 @@ where
             shards_written: batch.written,
             stale: false,
         })
+    }
+
+    /// Inspect the stored manifest before syncing `op_id`. Returns `Ok(None)` when already
+    /// `stale`, `Err(Conflict)` when busy under another operation or `rebuilding`.
+    async fn check_sync_manifest(&self, op_id: &str) -> Result<Option<SyncPlan>, ProfileError> {
+        let status = read_manifest_status(self.storage, self.library(), self.bounds).await?;
+        match status {
+            ManifestRead::Absent | ManifestRead::Invalid => Ok(Some(SyncPlan {
+                was_absent_or_invalid: true,
+                was_updating: false,
+            })),
+            ManifestRead::Valid(m, _) => match m.state {
+                SnapshotState::Stale => Ok(None),
+                SnapshotState::Rebuilding => Err(CanonicalError::Conflict.into()),
+                SnapshotState::Updating if m.operation_id.as_deref() != Some(op_id) => {
+                    Err(CanonicalError::Conflict.into())
+                }
+                SnapshotState::Updating => Ok(Some(SyncPlan {
+                    was_absent_or_invalid: false,
+                    was_updating: true,
+                })),
+                SnapshotState::Complete => Ok(Some(SyncPlan {
+                    was_absent_or_invalid: false,
+                    was_updating: false,
+                })),
+            },
+        }
     }
 
     /// Conditionally mark the manifest `updating` with `operation_id`, refusing if another
@@ -830,6 +845,12 @@ where
     }
 }
 
+/// Manifest preconditions observed at the start of `sync_snapshot`.
+struct SyncPlan {
+    was_absent_or_invalid: bool,
+    was_updating: bool,
+}
+
 /// Accumulated result of updating a batch of shards.
 #[derive(Default)]
 struct ShardBatch {
@@ -881,19 +902,42 @@ fn manifest_busy_for(cur: Option<&SnapshotManifest>, operation_id: &str) -> bool
     })
 }
 
-/// Append a manifest-only repair operation when all shard entities match but the manifest
-/// is still `updating` or has stale entity/shard counts (e.g. crash after single-shard write).
+/// Order pending operations so a stranded `updating` manifest owner always finishes first
+/// (or inherits into a collapsed batch), and append a manifest-only repair when all shard
+/// entities match but the manifest is `updating` or has stale entity/shard counts. Pure.
 fn append_manifest_repair(
     ops: &mut Vec<PendingOperation>,
     status: &ManifestRead,
     shown: &LibraryIndex,
 ) -> Result<(), ProfileError> {
-    if !ops.is_empty() {
+    let ManifestRead::Valid(m, _) = status else {
         return Ok(());
+    };
+    if m.state == SnapshotState::Updating {
+        if let Some(owner) = m.operation_id.as_deref() {
+            if let Some(pos) = ops
+                .iter()
+                .position(|op| op.operation_id.as_deref() == Some(owner))
+            {
+                let owned = ops.remove(pos);
+                ops.insert(0, owned);
+            } else if ops.len() == 1 && ops[0].operation_id.is_none() {
+                ops[0].operation_id = Some(owner.to_string());
+            } else {
+                ops.insert(
+                    0,
+                    PendingOperation {
+                        operation_id: Some(owner.to_string()),
+                        objects: Vec::new(),
+                    },
+                );
+            }
+            return Ok(());
+        }
     }
-    if let ManifestRead::Valid(m, _) = status {
+    if ops.is_empty() {
         let counts_mismatch = m.entities != shown.len() || m.shards != distinct_shard_count(shown)?;
-        if m.state == SnapshotState::Updating || counts_mismatch {
+        if counts_mismatch {
             ops.push(PendingOperation {
                 operation_id: m.operation_id.clone(),
                 objects: Vec::new(),

@@ -781,26 +781,36 @@ fn a_change_of_many_objects_updates_changed_shards_and_deletes_collection_cleanl
     let rig = Rig::new();
     let (mut index, collection, folder, _) = organised(&rig);
     let mut changed = BTreeSet::new();
-    for n in 0..40u32 {
-        let id = spread_uuid(4, n);
-        let item = ItemRecord::Aggregate(aggregate(
-            &id,
-            TYPE_FOLDER,
-            &format!("Sub-{n}"),
-            Some(&folder),
-        ));
-        let receipt = ready(rig.profile().commit_item(
-            &index,
-            &item,
-            &CommitOptions {
-                message: Some(message("op-import")),
-                ..CommitOptions::default()
-            },
-            &rig.guard("op-import"),
+    for n in 0..30u32 {
+        let file = FileId::new(spread_uuid(4, n)).unwrap();
+        let record = upload_record(&file, &format!("file-{n}.jpg"), Some(&folder), "op-import");
+        let root = file_object_root(&file).unwrap();
+        let area = StagingArea::new(&rig.staging, &format!("uploads/{root}")).unwrap();
+        let model = ChangeModel::new(
+            &rig.root,
+            &rig.leases,
+            "desktop",
+            &root,
+            file_object_id(&file),
+            area,
+        );
+        let meta = VersionMeta::new("2026-12-12T00:00:01Z").with_message(message("op-import"));
+        let receipt = ready(commit_file_original(
+            &model,
+            &OwnerReadable,
+            &file,
+            &record,
+            None,
+            BYTES,
+            meta,
         ))
         .unwrap()
         .unwrap();
-        changed.extend(index.apply(item.entry(&receipt.version.to_string())));
+        changed.extend(index.apply(Entry::of_file(
+            file.as_str(),
+            &record,
+            &receipt.version.to_string(),
+        )));
     }
     let sync = ready(
         rig.profile()
