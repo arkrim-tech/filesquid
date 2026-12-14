@@ -781,19 +781,38 @@ fn a_change_of_many_objects_updates_changed_shards_and_deletes_collection_cleanl
     let rig = Rig::new();
     let (mut index, collection, folder, _) = organised(&rig);
     let mut changed = BTreeSet::new();
-    for n in 0..300u32 {
-        let name = format!("file-{n}.jpg");
-        let (_, ids) = commit_upload(&rig, &mut index, (n, &name), &folder, "op-import");
-        changed.extend(ids);
+    for n in 0..40u32 {
+        let id = spread_uuid(4, n);
+        let item = ItemRecord::Aggregate(aggregate(
+            &id,
+            TYPE_FOLDER,
+            &format!("Sub-{n}"),
+            Some(&folder),
+        ));
+        let receipt = ready(rig.profile().commit_item(
+            &index,
+            &item,
+            &CommitOptions {
+                message: Some(message("op-import")),
+                ..CommitOptions::default()
+            },
+            &rig.guard("op-import"),
+        ))
+        .unwrap()
+        .unwrap();
+        changed.extend(index.apply(item.entry(&receipt.version.to_string())));
     }
     let sync = ready(
         rig.profile()
             .sync_snapshot(&index, &changed, &rig.guard("op-import")),
     )
     .unwrap();
-    assert!(sync.shards_written >= 1 && !sync.stale);
+    assert!(
+        sync.shards_written > 1 && !sync.stale,
+        "must exercise multi-shard updating path"
+    );
     assert_eq!(index.derived_entities().unwrap(), rig.snapshot_entities());
-    // Deleting the collection updates effective_deleted across all descendants.
+    // Deleting the collection updates effective_deleted across all descendants in multiple shards.
     let mut gone = aggregate_record(&rig, &collection);
     gone.item_mut()
         .set_deleted(DELETED_AT, PURGE_AFTER)
@@ -824,11 +843,39 @@ fn a_shard_over_the_read_bound_is_treated_as_absent_unread_and_replaced_by_a_reb
     let mut profile = rig.profile();
     profile.bounds = SnapshotBounds {
         max_shard_bytes: 4096,
+        max_entity_line_bytes: 512,
         ..SnapshotBounds::DEFAULT
     };
+    // 1. Shard over max_shard_bytes is treated as absent unread and replaced by rebuild.
     ready(rig.root.put(&key, &vec![b' '; 4097])).unwrap();
     assert!(ready(profile.read_derived()).unwrap().is_none());
     let rebuilt = ready(profile.rebuild_snapshot(&rig.guard("op-rebuild"))).unwrap();
+    assert!(rebuilt.disagreed);
+    assert_eq!(rig.snapshot_entities(), before);
+    assert_eq!(rig.journal.take().len(), 1);
+    // 2. Shard with a single line over max_entity_line_bytes is treated as absent and rebuilt.
+    let mut long_line = vec![b' '; 600];
+    long_line.push(b'\n');
+    ready(rig.root.put(&key, &long_line)).unwrap();
+    assert!(ready(profile.read_derived()).unwrap().is_none());
+    let rebuilt = ready(profile.rebuild_snapshot(&rig.guard("op-rebuild-line"))).unwrap();
+    assert!(rebuilt.disagreed);
+    assert_eq!(rig.snapshot_entities(), before);
+    assert_eq!(rig.journal.take().len(), 1);
+    // 3. Manifest declaring > max_entities is treated as absent and rebuilt.
+    let manifest_key = StorageKey::new(SNAPSHOT_MANIFEST_KEY).unwrap();
+    let over_limit = SnapshotManifest::new(
+        LIB,
+        filesquid_api::canonical::derived::MAX_SNAPSHOT_ENTITIES + 1,
+        1,
+        SnapshotState::Complete,
+        None,
+    )
+    .encode()
+    .unwrap();
+    ready(rig.root.put(&manifest_key, &over_limit)).unwrap();
+    assert!(ready(profile.read_derived()).unwrap().is_none());
+    let rebuilt = ready(profile.rebuild_snapshot(&rig.guard("op-rebuild-limit"))).unwrap();
     assert!(rebuilt.disagreed);
     assert_eq!(rig.snapshot_entities(), before);
     assert_eq!(rig.journal.take().len(), 1);

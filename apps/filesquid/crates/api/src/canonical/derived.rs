@@ -170,7 +170,7 @@ impl SnapshotManifest {
         }
     }
 
-    /// Encode this manifest as compact UTF-8 JSON terminated by `\n`.
+    /// Encode this manifest as pretty-printed UTF-8 JSON terminated by `\n`.
     ///
     /// # Errors
     /// [`CanonicalError::Encode`] when serialization fails or exceeds [`MAX_MANIFEST_BYTES`].

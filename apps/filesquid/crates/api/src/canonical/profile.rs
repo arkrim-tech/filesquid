@@ -43,9 +43,10 @@ use super::objects::{read_aggregate, read_objects_with_limit, HeadFacts, Objects
 use super::original::{companion_path, original_path_of};
 use super::refusal::{Guard, ProfileError};
 use super::snapshot_store::{
-    cas_update_shard, cas_write_manifest, cas_write_rebuilt_shard, delete_if_present,
-    ensure_description_file, list_shard_keys, mark_manifest_stale, parse_key,
-    read_complete_snapshot, read_raw_manifest, read_readable_shards, snapshot_matches,
+    cas_try_write_manifest, cas_update_shard, cas_write_manifest, cas_write_rebuilt_shard,
+    delete_if_present, ensure_description_file, ensure_manifest_etag, list_shard_keys,
+    mark_manifest_stale, parse_key, put_manifest_if_match, read_complete_snapshot,
+    read_manifest_status, read_readable_entities, snapshot_matches, ManifestRead,
     ShardWriteOutcome,
 };
 use super::store::has_object;
@@ -473,18 +474,29 @@ where
             });
         }
         ensure_description_file(self.storage, self.bounds).await?;
-        let raw = read_raw_manifest(self.storage, self.library(), self.bounds).await?;
-        if matches!(raw, Some((ref m, _)) if m.state == SnapshotState::Stale) {
-            return Ok(SnapshotSync {
-                shards_written: 0,
-                stale: true,
-            });
-        }
+        let status = read_manifest_status(self.storage, self.library(), self.bounds).await?;
+        let op_id = guard.attempt.operation_id;
+        let (was_absent_or_invalid, was_updating) = match &status {
+            ManifestRead::Absent | ManifestRead::Invalid => (true, false),
+            ManifestRead::Valid(m, _) => match m.state {
+                SnapshotState::Stale => {
+                    return Ok(SnapshotSync {
+                        shards_written: 0,
+                        stale: true,
+                    });
+                }
+                SnapshotState::Rebuilding => return Err(CanonicalError::Conflict.into()),
+                SnapshotState::Updating if m.operation_id.as_deref() != Some(op_id) => {
+                    return Err(CanonicalError::Conflict.into());
+                }
+                SnapshotState::Updating => (false, true),
+                SnapshotState::Complete => (false, false),
+            },
+        };
         let grouped = group_by_shard(changed)?;
         let multi = grouped.len() > 1;
-        let was_updating = matches!(raw, Some((ref m, _)) if m.state == SnapshotState::Updating);
         if multi {
-            self.mark_updating(guard.attempt.operation_id).await?;
+            self.mark_updating(op_id).await?;
         }
         let batch = self.write_shard_batch(index, &grouped, guard).await?;
         if batch.stale {
@@ -500,9 +512,15 @@ where
                 stale: rebuilt.stale,
             });
         }
-        if batch.written > 0 || multi || raw.is_none() || was_updating {
-            self.mark_complete(index, batch.entity_delta, batch.shard_delta, was_updating)
-                .await?;
+        if batch.written > 0 || multi || was_absent_or_invalid || was_updating {
+            self.mark_complete(
+                index,
+                op_id,
+                batch.entity_delta,
+                batch.shard_delta,
+                was_updating,
+            )
+            .await?;
         }
         Ok(SnapshotSync {
             shards_written: batch.written,
@@ -510,28 +528,34 @@ where
         })
     }
 
-    /// Conditionally mark the manifest `updating` with `operation_id`.
+    /// Conditionally mark the manifest `updating` with `operation_id`, refusing if another
+    /// operation owns `updating`, or if the manifest is `rebuilding` or `stale`.
     async fn mark_updating(&self, operation_id: &str) -> Result<(), ProfileError> {
         let lib = self.library();
         let op = operation_id.to_string();
-        let _ = cas_write_manifest(self.storage, lib, self.bounds, |cur| {
+        let _ = cas_try_write_manifest(self.storage, lib, self.bounds, |cur| {
+            if manifest_busy_for(cur, operation_id) {
+                return None;
+            }
             let (entities, shards) = cur.map_or((0, 0), |m| (m.entities, m.shards));
-            SnapshotManifest::new(
+            Some(SnapshotManifest::new(
                 lib,
                 entities,
                 shards,
                 SnapshotState::Updating,
                 Some(op.clone()),
-            )
+            ))
         })
         .await?;
         Ok(())
     }
 
-    /// Conditionally write the `complete` manifest after shard updates finish.
+    /// Conditionally write the `complete` manifest after shard updates finish, refusing if
+    /// another operation owns `updating`, or if the manifest is `rebuilding` or `stale`.
     async fn mark_complete(
         &self,
         index: &LibraryIndex,
+        operation_id: &str,
         entity_delta: isize,
         shard_delta: isize,
         exact_counts: bool,
@@ -539,7 +563,10 @@ where
         let lib = self.library();
         let exact_entities = index.len();
         let exact_shards = distinct_shard_count(index)?;
-        let _ = cas_write_manifest(self.storage, lib, self.bounds, |cur| {
+        let _ = cas_try_write_manifest(self.storage, lib, self.bounds, |cur| {
+            if manifest_busy_for(cur, operation_id) {
+                return None;
+            }
             let (entities, shards) = match (cur, exact_counts) {
                 (Some(m), false) => (
                     m.entities.saturating_add_signed(entity_delta),
@@ -547,7 +574,13 @@ where
                 ),
                 _ => (exact_entities, exact_shards),
             };
-            SnapshotManifest::new(lib, entities, shards, SnapshotState::Complete, None)
+            Some(SnapshotManifest::new(
+                lib,
+                entities,
+                shards,
+                SnapshotState::Complete,
+                None,
+            ))
         })
         .await?;
         Ok(())
@@ -611,9 +644,34 @@ where
         Ok(Some(DerivedSnapshot { manifest, entities }))
     }
 
+    /// Read the manifest status and (when the manifest is not invalid) the readable shard
+    /// entities into a `LibraryIndex` with virtual-collection member lists populated from
+    /// `objects` so `resume` re-derives `member_count` accurately.
+    async fn read_shown_state(
+        &self,
+        objects: &ObjectsRead,
+    ) -> Result<(ManifestRead, BTreeMap<String, DerivedEntity>, LibraryIndex), ProfileError> {
+        let status = read_manifest_status(self.storage, self.library(), self.bounds).await?;
+        let entities = match &status {
+            ManifestRead::Invalid => BTreeMap::new(),
+            ManifestRead::Absent | ManifestRead::Valid(_, _) => {
+                read_readable_entities(self.storage, self.library(), self.bounds).await?
+            }
+        };
+        let mut shown = LibraryIndex::new(self.library());
+        for entity in entities.values() {
+            let mut entry = entity.entry();
+            if let Some(obj) = objects.index.get(&entry.id) {
+                entry.members = obj.members.clone();
+            }
+            shown.apply(entry);
+        }
+        Ok((status, entities, shown))
+    }
+
     /// The operations whose object versions the snapshot does not show yet, oldest first:
     /// what a host that stopped between an object version and the snapshot (or part-way
-    /// through a multi-shard update) left behind. Reads every object's head.
+    /// through a multi-shard update, or before updating manifest counts) left behind.
     ///
     /// # Errors
     /// [`ProfileError::LayoutUnsupported`] for a root with an OCFL object at `snapshot/`;
@@ -621,17 +679,9 @@ where
     pub async fn pending(&self) -> Result<Vec<PendingOperation>, ProfileError> {
         self.layout().await?;
         let objects = self.read_objects().await?;
-        let raw = read_raw_manifest(self.storage, self.library(), self.bounds).await?;
-        let shown = read_readable_shards(self.storage, self.library(), self.bounds).await?;
-        let mut ops = pending_operations(&objects, &shown);
-        if ops.is_empty() {
-            if let Some((m, _)) = raw.filter(|(m, _)| m.state == SnapshotState::Updating) {
-                ops.push(PendingOperation {
-                    operation_id: m.operation_id,
-                    objects: Vec::new(),
-                });
-            }
-        }
+        let (status, entities, shown) = self.read_shown_state(&objects).await?;
+        let mut ops = pending_operations(&objects, &entities, &shown);
+        append_manifest_repair(&mut ops, &status, &shown)?;
         Ok(ops)
     }
 
@@ -645,25 +695,22 @@ where
     pub async fn resume(&self, guard: &Guard<'_>) -> Result<Vec<PendingOperation>, ProfileError> {
         self.layout().await?;
         let objects = self.read_objects().await?;
-        let raw = read_raw_manifest(self.storage, self.library(), self.bounds).await?;
-        let mut shown = read_readable_shards(self.storage, self.library(), self.bounds).await?;
-        let mut ops = bounded(pending_operations(&objects, &shown));
-        if ops.is_empty() {
-            if let Some((m, _)) = raw.filter(|(m, _)| m.state == SnapshotState::Updating) {
-                ops.push(PendingOperation {
-                    operation_id: m.operation_id,
-                    objects: Vec::new(),
-                });
-            }
-        }
+        let (status, entities, mut shown) = self.read_shown_state(&objects).await?;
+        let mut ops = bounded(pending_operations(&objects, &entities, &shown));
+        append_manifest_repair(&mut ops, &status, &shown)?;
         for operation in &ops {
             let changed = catch_up(&mut shown, &objects.index, &operation.objects);
             let op_guard = guard_with_op(guard, operation.operation_id.as_deref());
             if changed.is_empty() {
-                self.mark_complete(&shown, 0, 0, true).await?;
+                self.mark_complete(&shown, op_guard.attempt.operation_id, 0, 0, true)
+                    .await?;
             } else {
-                self.sync_snapshot(&shown, &changed, &op_guard).await?;
-                self.mark_complete(&shown, 0, 0, true).await?;
+                let sync = self.sync_snapshot(&shown, &changed, &op_guard).await?;
+                if sync.stale {
+                    break;
+                }
+                self.mark_complete(&shown, op_guard.attempt.operation_id, 0, 0, true)
+                    .await?;
             }
         }
         Ok(ops)
@@ -722,8 +769,8 @@ where
         })
     }
 
-    /// Write `rebuilding`, all changed shards in `wanted`, remove obsolete shards, and write
-    /// `complete` last.
+    /// Write `rebuilding`, all changed shards in `wanted`, remove obsolete shards while
+    /// holding the `rebuilding` manifest ETag, and write `complete` with `IfMatch`.
     async fn write_rebuilt_snapshot(
         &self,
         index: &LibraryIndex,
@@ -731,19 +778,27 @@ where
     ) -> Result<usize, ProfileError> {
         let lib = self.library();
         ensure_description_file(self.storage, self.bounds).await?;
-        let _ = cas_write_manifest(self.storage, lib, self.bounds, |cur| {
+        let (_, rebuilding_etag) = cas_write_manifest(self.storage, lib, self.bounds, |cur| {
             let (e, s) = cur.map_or((0, 0), |m| (m.entities, m.shards));
             SnapshotManifest::new(lib, e, s, SnapshotState::Rebuilding, None)
         })
         .await?;
-        let existing_keys = list_shard_keys(self.storage).await?.unwrap_or_default();
+        let Some(existing_keys) = list_shard_keys(self.storage).await? else {
+            return Err(CanonicalError::Failed(
+                "snapshot shards directory holds too many keys".into(),
+            )
+            .into());
+        };
         let mut existing_prefixes = BTreeSet::new();
         for key in &existing_keys {
             match parse_shard_prefix(key.as_str()) {
                 Some(prefix) => {
                     existing_prefixes.insert(prefix.to_string());
                 }
-                None => delete_if_present(self.storage, key).await?,
+                None => {
+                    ensure_manifest_etag(self.storage, &rebuilding_etag).await?;
+                    delete_if_present(self.storage, key).await?;
+                }
             }
         }
         let mut shards_written = 0usize;
@@ -759,19 +814,18 @@ where
             .iter()
             .filter(|p| !wanted.contains_key(*p))
         {
+            ensure_manifest_etag(self.storage, &rebuilding_etag).await?;
             let key = parse_key(&shard_key_for_prefix(old))?;
             delete_if_present(self.storage, &key).await?;
         }
-        let _ = cas_write_manifest(self.storage, lib, self.bounds, |_| {
-            SnapshotManifest::new(
-                lib,
-                index.len(),
-                wanted.len(),
-                SnapshotState::Complete,
-                None,
-            )
-        })
-        .await?;
+        let complete = SnapshotManifest::new(
+            lib,
+            index.len(),
+            wanted.len(),
+            SnapshotState::Complete,
+            None,
+        );
+        put_manifest_if_match(self.storage, &complete, rebuilding_etag).await?;
         Ok(shards_written)
     }
 }
@@ -818,12 +872,56 @@ fn guard_with_op<'a>(guard: &Guard<'a>, operation_id: Option<&'a str>) -> Guard<
     next
 }
 
+/// Whether `cur` forbids `operation_id` from transitioning the manifest. Pure.
+fn manifest_busy_for(cur: Option<&SnapshotManifest>, operation_id: &str) -> bool {
+    cur.is_some_and(|m| {
+        matches!(m.state, SnapshotState::Rebuilding | SnapshotState::Stale)
+            || (m.state == SnapshotState::Updating
+                && m.operation_id.as_deref() != Some(operation_id))
+    })
+}
+
+/// Append a manifest-only repair operation when all shard entities match but the manifest
+/// is still `updating` or has stale entity/shard counts (e.g. crash after single-shard write).
+fn append_manifest_repair(
+    ops: &mut Vec<PendingOperation>,
+    status: &ManifestRead,
+    shown: &LibraryIndex,
+) -> Result<(), ProfileError> {
+    if !ops.is_empty() {
+        return Ok(());
+    }
+    if let ManifestRead::Valid(m, _) = status {
+        let counts_mismatch = m.entities != shown.len() || m.shards != distinct_shard_count(shown)?;
+        if m.state == SnapshotState::Updating || counts_mismatch {
+            ops.push(PendingOperation {
+                operation_id: m.operation_id.clone(),
+                objects: Vec::new(),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// The operations whose objects `shown` (the stored snapshot) is behind on: an object whose
-/// head version is not the one its entity names, an object with no entity, and an entity
-/// whose object is gone. Grouped by the operation ID of the head version and ordered by the
-/// earliest such version, then by operation ID. Pure.
-fn pending_operations(objects: &ObjectsRead, shown: &LibraryIndex) -> Vec<PendingOperation> {
-    let behind = |entry: &&Entry| shown.get(&entry.id).map(|e| &e.version) != Some(&entry.version);
+/// head version or derived `member_count` disagrees with its entity, an object with no entity,
+/// and an entity whose object is gone. Grouped by the operation ID of the head version and
+/// ordered by the earliest such version, then by operation ID. Pure.
+fn pending_operations(
+    objects: &ObjectsRead,
+    entities: &BTreeMap<String, DerivedEntity>,
+    shown: &LibraryIndex,
+) -> Vec<PendingOperation> {
+    let behind = |entry: &&Entry| {
+        if shown.get(&entry.id).map(|e| &e.version) != Some(&entry.version) {
+            return true;
+        }
+        matches!(
+            entities.get(&entry.id),
+            Some(DerivedEntity::Aggregate(agg))
+                if agg.member_count != objects.index.listed_members(&entry.id).len()
+        )
+    };
     let mut groups: BTreeMap<Option<String>, (String, Vec<String>)> = BTreeMap::new();
     for entry in objects.index.entries().filter(behind) {
         let facts = objects.heads.get(&entry.id);

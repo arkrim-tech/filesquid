@@ -311,15 +311,21 @@ fn create_folder_small_shard_bound(world: &mut MonitorWorld) {
     w.begin();
     let mut index = w.index.take().expect("an index");
     let collection = w.id("collection");
+    // Choose a bound larger than the existing shard so pre-existing shards stay readable,
+    // and add a folder sharing that shard prefix whose line pushes the shard over the bound.
+    let existing_key = StorageKey::new(&shard_key(&collection).expect("key")).expect("key");
+    let existing_len = ready(read_verified(&w.rig().root, &existing_key, 16 * 1024))
+        .expect("shard")
+        .len();
     let item = ItemRecord::Aggregate(aggregate(
-        &uuid(2, 88),
+        &uuid(1, 88),
         TYPE_FOLDER,
         "Overflow",
         Some(&collection),
     ));
     let mut profile = w.rig().profile();
     profile.bounds = SnapshotBounds {
-        max_shard_bytes: 64,
+        max_shard_bytes: existing_len + 32,
         ..SnapshotBounds::DEFAULT
     };
     let options = CommitOptions {
@@ -603,6 +609,7 @@ fn stale_journaled(world: &mut MonitorWorld) {
     assert_eq!(journaled.len(), 1, "{journaled:?}");
     assert_eq!(journaled[0].operation, STALE_OPERATION);
     assert_eq!(journaled[0].error_code.as_deref(), Some(SNAPSHOT_STALE));
+    assert_eq!(journaled[0].operation_id.as_deref(), Some(STEP_OPERATION));
 }
 
 #[then(expr = "aggregate-layout change should be refused as {word} with the code {string}")]

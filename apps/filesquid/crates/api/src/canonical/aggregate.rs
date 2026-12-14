@@ -6,10 +6,11 @@
 //!   virtual collection at `aggregates/<aggregate-id>`, object identifier
 //!   `urn:uuid:<aggregate-id>`. The library aggregate's identifier is the library's.
 //! - An aggregate object holds only its record `metadata/<aggregate-uuid>.metadata.md`
-//!   (the `filesquid-metadata` aggregate record, MD-S-015), the history files each
-//!   version binds under `provenance/`, and — on the library aggregate only — the
-//!   namespace registry `metadata/namespaces.md` (API-S-035, MD-S-012). It holds no
-//!   content bytes.
+//!   (the `filesquid-metadata` aggregate record, MD-S-015) and the history files each
+//!   version binds under `provenance/`. The library aggregate may also hold
+//!   `metadata/namespaces.md` (API-S-035, MD-S-012), which the profile leaves untouched
+//!   through rebuilds (the namespace registry routes move there in Task API-F2.37). It
+//!   holds no content bytes.
 //! - The derived snapshot is not an OCFL object and has no identifier (Decision 11,
 //!   amended 2026-12-12). `urn:filesquid:snapshot:<library-id>` names nothing and MUST NOT
 //!   be given to any object.

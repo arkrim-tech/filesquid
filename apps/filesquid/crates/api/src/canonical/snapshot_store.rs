@@ -103,7 +103,7 @@ pub(crate) async fn ensure_description_file<B: StorageBackend>(
 }
 
 /// List every storage key under `extensions/filesquid-snapshot/shards/`, bounded.
-/// Returns `Ok(None)` if the directory holds more keys than [`MAX_SHARDS`] + 1.
+/// Returns `Ok(None)` if the directory holds more than [`MAX_SHARDS`] keys.
 pub(crate) async fn list_shard_keys<B: StorageBackend>(
     backend: &B,
 ) -> Result<Option<Vec<StorageKey>>, ProfileError> {
@@ -127,22 +127,79 @@ pub(crate) async fn list_shard_keys<B: StorageBackend>(
     Ok(None)
 }
 
+/// Outcome of reading the raw manifest: absent, present-but-invalid, or valid + ETag.
+pub(crate) enum ManifestRead {
+    Absent,
+    Invalid,
+    Valid(SnapshotManifest, ETag),
+}
+
+/// Read the raw manifest and distinguish absent from present-but-invalid (wrong library,
+/// wrong schema, unreadable, oversized, or declaring more than `bounds.max_entities`).
+pub(crate) async fn read_manifest_status<B: StorageBackend>(
+    backend: &B,
+    library_id: &str,
+    bounds: SnapshotBounds,
+) -> Result<ManifestRead, ProfileError> {
+    let key = parse_key(SNAPSHOT_MANIFEST_KEY)?;
+    match read_bounded(backend, &key, MAX_MANIFEST_BYTES).await? {
+        BoundedRead::Absent => Ok(ManifestRead::Absent),
+        BoundedRead::TooLarge(_) => Ok(ManifestRead::Invalid),
+        BoundedRead::Present(stored) => {
+            match SnapshotManifest::decode_valid(&stored.bytes, library_id, bounds) {
+                Some(m) => Ok(ManifestRead::Valid(m, stored.etag)),
+                None => Ok(ManifestRead::Invalid),
+            }
+        }
+    }
+}
+
 /// Read the raw manifest and its ETag (if present and valid for `library_id`).
 pub(crate) async fn read_raw_manifest<B: StorageBackend>(
     backend: &B,
     library_id: &str,
     bounds: SnapshotBounds,
 ) -> Result<Option<(SnapshotManifest, ETag)>, ProfileError> {
-    let key = parse_key(SNAPSHOT_MANIFEST_KEY)?;
-    match read_bounded(backend, &key, MAX_MANIFEST_BYTES).await? {
-        BoundedRead::Present(stored) => {
-            Ok(
-                SnapshotManifest::decode_valid(&stored.bytes, library_id, bounds)
-                    .map(|m| (m, stored.etag)),
-            )
-        }
-        BoundedRead::Absent | BoundedRead::TooLarge(_) => Ok(None),
+    match read_manifest_status(backend, library_id, bounds).await? {
+        ManifestRead::Valid(m, etag) => Ok(Some((m, etag))),
+        ManifestRead::Absent | ManifestRead::Invalid => Ok(None),
     }
+}
+
+/// Conditionally write a manifest computed by `build(current_manifest)` with CAS retries.
+/// When `build` returns `None`, the write is aborted with [`CanonicalError::Conflict`].
+pub(crate) async fn cas_try_write_manifest<B, F>(
+    backend: &B,
+    library_id: &str,
+    bounds: SnapshotBounds,
+    mut build: F,
+) -> Result<(SnapshotManifest, ETag), ProfileError>
+where
+    B: StorageBackend,
+    F: FnMut(Option<&SnapshotManifest>) -> Option<SnapshotManifest>,
+{
+    let key = parse_key(SNAPSHOT_MANIFEST_KEY)?;
+    let eff = bounds.effective();
+    for _ in 0..eff.max_cas_attempts {
+        let (current, precondition) = match read_bounded(backend, &key, MAX_MANIFEST_BYTES).await? {
+            BoundedRead::Absent => (None, Precondition::IfAbsent),
+            BoundedRead::TooLarge(etag) => (None, Precondition::IfMatch(etag)),
+            BoundedRead::Present(stored) => {
+                let decoded = SnapshotManifest::decode_valid(&stored.bytes, library_id, eff);
+                (decoded, Precondition::IfMatch(stored.etag))
+            }
+        };
+        let Some(next) = build(current.as_ref()) else {
+            return Err(CanonicalError::Conflict.into());
+        };
+        let bytes = next.encode()?;
+        match backend.put_if(&key, &bytes, &precondition).await {
+            Ok(meta) => return Ok((next, meta.etag)),
+            Err(StorageError::PreconditionFailed { .. }) => continue,
+            Err(err) => return Err(storage_err(err)),
+        }
+    }
+    Err(CanonicalError::Conflict.into())
 }
 
 /// Conditionally write a manifest computed by `build(current_manifest)` with CAS retries.
@@ -158,26 +215,38 @@ where
     B: StorageBackend,
     F: FnMut(Option<&SnapshotManifest>) -> SnapshotManifest,
 {
+    cas_try_write_manifest(backend, library_id, bounds, |cur| Some(build(cur))).await
+}
+
+/// Conditionally write `manifest` only if the stored manifest still has `expected_etag`.
+pub(crate) async fn put_manifest_if_match<B: StorageBackend>(
+    backend: &B,
+    manifest: &SnapshotManifest,
+    expected_etag: ETag,
+) -> Result<ETag, ProfileError> {
     let key = parse_key(SNAPSHOT_MANIFEST_KEY)?;
-    let eff = bounds.effective();
-    for _ in 0..eff.max_cas_attempts {
-        let (current, precondition) = match read_bounded(backend, &key, MAX_MANIFEST_BYTES).await? {
-            BoundedRead::Absent => (None, Precondition::IfAbsent),
-            BoundedRead::TooLarge(etag) => (None, Precondition::IfMatch(etag)),
-            BoundedRead::Present(stored) => {
-                let decoded = SnapshotManifest::decode_valid(&stored.bytes, library_id, eff);
-                (decoded, Precondition::IfMatch(stored.etag))
-            }
-        };
-        let next = build(current.as_ref());
-        let bytes = next.encode()?;
-        match backend.put_if(&key, &bytes, &precondition).await {
-            Ok(meta) => return Ok((next, meta.etag)),
-            Err(StorageError::PreconditionFailed { .. }) => continue,
-            Err(err) => return Err(storage_err(err)),
-        }
+    let bytes = manifest.encode()?;
+    match backend
+        .put_if(&key, &bytes, &Precondition::IfMatch(expected_etag))
+        .await
+    {
+        Ok(meta) => Ok(meta.etag),
+        Err(StorageError::PreconditionFailed { .. }) => Err(CanonicalError::Conflict.into()),
+        Err(err) => Err(storage_err(err)),
     }
-    Err(CanonicalError::Conflict.into())
+}
+
+/// Verify that the stored manifest still has `expected_etag`; returns `Conflict` if changed.
+pub(crate) async fn ensure_manifest_etag<B: StorageBackend>(
+    backend: &B,
+    expected_etag: &ETag,
+) -> Result<(), ProfileError> {
+    let key = parse_key(SNAPSHOT_MANIFEST_KEY)?;
+    match backend.head(&key).await {
+        Ok(meta) if meta.etag == *expected_etag => Ok(()),
+        Ok(_) | Err(StorageError::NotFound { .. }) => Err(CanonicalError::Conflict.into()),
+        Err(err) => Err(storage_err(err)),
+    }
 }
 
 /// Outcome of conditionally updating one shard.
@@ -327,18 +396,20 @@ pub(crate) async fn cas_write_rebuilt_shard<B: StorageBackend>(
     Err(CanonicalError::Conflict.into())
 }
 
-/// Read all readable shards into a `LibraryIndex` (used by `pending`/`resume` when the
-/// manifest is `updating`). Unreadable or oversized shards are skipped so `resume` repairs them.
-pub(crate) async fn read_readable_shards<B: StorageBackend>(
+/// Read all readable shards into a map of decoded entities (used by `pending`/`resume`).
+/// Returns an error if the shards directory holds more than [`MAX_SHARDS`] keys.
+pub(crate) async fn read_readable_entities<B: StorageBackend>(
     backend: &B,
     library_id: &str,
     bounds: SnapshotBounds,
-) -> Result<LibraryIndex, ProfileError> {
+) -> Result<BTreeMap<String, DerivedEntity>, ProfileError> {
     let eff = bounds.effective();
     let Some(keys) = list_shard_keys(backend).await? else {
-        return Ok(LibraryIndex::new(library_id));
+        return Err(
+            CanonicalError::Failed("snapshot shards directory holds too many keys".into()).into(),
+        );
     };
-    let mut index = LibraryIndex::new(library_id);
+    let mut entities = BTreeMap::new();
     for key in &keys {
         let Some(prefix) = parse_shard_prefix(key.as_str()) else {
             continue;
@@ -350,11 +421,9 @@ pub(crate) async fn read_readable_shards<B: StorageBackend>(
         let Some(decoded) = decode_shard(prefix, library_id, &stored.bytes, eff) else {
             continue;
         };
-        for entity in decoded.values() {
-            index.apply(entity.entry());
-        }
+        entities.extend(decoded);
     }
-    Ok(index)
+    Ok(entities)
 }
 
 /// Mark the manifest `stale` via CAS and return `Ok(())`.
@@ -379,7 +448,7 @@ pub(crate) async fn read_complete_snapshot<B: StorageBackend>(
     bounds: SnapshotBounds,
 ) -> Result<Option<(SnapshotManifest, BTreeMap<String, DerivedEntity>)>, ProfileError> {
     let eff = bounds.effective();
-    let Some((manifest, _)) = read_raw_manifest(backend, library_id, eff).await? else {
+    let Some((manifest, start_etag)) = read_raw_manifest(backend, library_id, eff).await? else {
         return Ok(None);
     };
     if manifest.state != SnapshotState::Complete {
@@ -413,6 +482,10 @@ pub(crate) async fn read_complete_snapshot<B: StorageBackend>(
     let library_ok =
         entities.is_empty() || matches!(entities.get(library_id), Some(DerivedEntity::Library(_)));
     if !library_ok || entities.len() != manifest.entities || non_empty_shards != manifest.shards {
+        return Ok(None);
+    }
+    // Re-check manifest ETag after reading all shards to reject torn concurrent updates.
+    if ensure_manifest_etag(backend, &start_etag).await.is_err() {
         return Ok(None);
     }
     Ok(Some((manifest, entities)))

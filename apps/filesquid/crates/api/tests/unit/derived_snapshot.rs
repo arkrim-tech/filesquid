@@ -34,6 +34,8 @@ struct CountingBackend {
     puts: Mutex<Vec<String>>,
     put_ifs: Mutex<Vec<String>>,
     deletes: Mutex<Vec<String>>,
+    multiparts: Mutex<Vec<String>>,
+    shard_reads: Mutex<Vec<String>>,
     fail_put_if_prefix: Mutex<Option<(String, usize, StorageError)>>,
     cas_conflicts_remaining: Mutex<Option<CasConflict>>,
     put_if_seen: AtomicUsize,
@@ -46,6 +48,8 @@ impl CountingBackend {
             puts: Mutex::new(Vec::new()),
             put_ifs: Mutex::new(Vec::new()),
             deletes: Mutex::new(Vec::new()),
+            multiparts: Mutex::new(Vec::new()),
+            shard_reads: Mutex::new(Vec::new()),
             fail_put_if_prefix: Mutex::new(None),
             cas_conflicts_remaining: Mutex::new(None),
             put_if_seen: AtomicUsize::new(0),
@@ -62,6 +66,12 @@ impl CountingBackend {
         self.puts.lock().unwrap().clear();
         self.put_ifs.lock().unwrap().clear();
         self.deletes.lock().unwrap().clear();
+        self.multiparts.lock().unwrap().clear();
+        self.shard_reads.lock().unwrap().clear();
+    }
+
+    fn shard_read_count(&self) -> usize {
+        self.shard_reads.lock().unwrap().len()
     }
 
     fn shard_writes(&self) -> Vec<String> {
@@ -86,6 +96,14 @@ impl CountingBackend {
             .collect();
         out.extend(self.put_ifs.lock().unwrap().iter().filter(is_ocfl).cloned());
         out.extend(self.deletes.lock().unwrap().iter().filter(is_ocfl).cloned());
+        out.extend(
+            self.multiparts
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(is_ocfl)
+                .cloned(),
+        );
         out
     }
 
@@ -172,10 +190,28 @@ impl StorageBackend for CountingBackend {
     }
 
     async fn get_range(&self, key: &StorageKey, range: ByteRange) -> Result<Vec<u8>, StorageError> {
+        if key
+            .as_str()
+            .starts_with("extensions/filesquid-snapshot/shards/")
+        {
+            self.shard_reads
+                .lock()
+                .unwrap()
+                .push(key.as_str().to_string());
+        }
         self.inner.get_range(key, range).await
     }
 
     async fn head(&self, key: &StorageKey) -> Result<ObjectMeta, StorageError> {
+        if key
+            .as_str()
+            .starts_with("extensions/filesquid-snapshot/shards/")
+        {
+            self.shard_reads
+                .lock()
+                .unwrap()
+                .push(key.as_str().to_string());
+        }
         self.inner.head(key).await
     }
 
@@ -198,6 +234,10 @@ impl StorageBackend for CountingBackend {
     }
 
     async fn create_multipart(&self, key: &StorageKey) -> Result<UploadId, StorageError> {
+        self.multiparts
+            .lock()
+            .unwrap()
+            .push(key.as_str().to_string());
         self.inner.create_multipart(key).await
     }
 
@@ -511,15 +551,23 @@ fn mid_update_crash_leaves_updating_manifest_and_resumes_cleanly() {
     assert_eq!(raw_manifest.operation_id.as_deref(), Some("op-multi"));
     assert!(ready(rig.profile().read_derived()).unwrap().is_none());
 
+    // A different operation must NOT finalize op-multi's updating manifest.
+    let f3 = "33300000-0000-4000-8000-000000000003".to_string();
+    let other_item = ItemRecord::Aggregate(aggregate(&f3, TYPE_FOLDER, "Other", Some(&collection)));
+    let mut other_index = index.clone();
+    let err = write(&rig, &mut other_index, &other_item, "op-other").unwrap_err();
+    assert_eq!(err.kind(), "conflict");
+
     // Resume writes remaining shard and marks manifest complete; second resume does nothing.
     let resumed = ready(rig.profile().resume(&rig.guard("op-resume"))).unwrap();
-    assert_eq!(resumed.len(), 1);
+    assert!(!resumed.is_empty());
     let snap = ready(rig.profile().read_derived())
         .unwrap()
         .expect("complete");
     assert_eq!(snap.manifest.state, SnapshotState::Complete);
     assert!(snap.entities.contains_key(&f1));
     assert!(snap.entities.contains_key(&f2));
+    assert!(snap.entities.contains_key(&f3));
     assert!(ready(rig.profile().resume(&rig.guard("op-resume-2")))
         .unwrap()
         .is_empty());
@@ -529,12 +577,18 @@ fn mid_update_crash_leaves_updating_manifest_and_resumes_cleanly() {
 fn shard_over_bound_marks_manifest_stale_without_refusing_command() {
     let rig = Rig::new();
     let (mut index, collection, _, _) = organised(&rig);
+    // Bound fits the existing shard so it is readable, but adding another folder in the same
+    // shard prefix overflows the shard directly (without hitting the corrupt-shard path).
+    let existing_key = StorageKey::new(&shard_key(&collection).unwrap()).unwrap();
+    let existing_len = ready(read_verified(&rig.root, &existing_key, 16 * 1024))
+        .unwrap()
+        .len();
     let mut profile = rig.profile();
     profile.bounds = SnapshotBounds {
-        max_shard_bytes: 64,
+        max_shard_bytes: existing_len + 32,
         ..SnapshotBounds::DEFAULT
     };
-    let f1 = "33300000-0000-4000-8000-000000000001".to_string();
+    let f1 = uuid(1, 99);
     let item = ItemRecord::Aggregate(aggregate(&f1, TYPE_FOLDER, "Overflow", Some(&collection)));
     let options = CommitOptions {
         message: Some(message("op-overflow")),
@@ -653,4 +707,160 @@ fn library_aggregate_keeps_namespaces_md_through_rebuild() {
     assert!(rig
         .head_paths(&format!("aggregates/{LIB}"))
         .contains(&"metadata/namespaces.md".to_string()));
+}
+
+#[test]
+fn single_shard_crash_before_manifest_update_is_detected_and_repaired_by_resume() {
+    let rig = counting_rig();
+    let (mut index, collection, _, _) = organised(&rig);
+    let f1 = "44400000-0000-4000-8000-000000000001".to_string();
+    let item = ItemRecord::Aggregate(aggregate(
+        &f1,
+        TYPE_FOLDER,
+        "CrashManifest",
+        Some(&collection),
+    ));
+    // Fail the manifest write after the single shard write succeeds.
+    rig.root.fail_on_nth_put_if(
+        SNAPSHOT_MANIFEST_KEY,
+        0,
+        StorageError::Io {
+            key: SNAPSHOT_MANIFEST_KEY.into(),
+            kind: std::io::ErrorKind::Other,
+            message: "simulated crash before manifest".into(),
+        },
+    );
+    let err = write(&rig, &mut index, &item, "op-crash-manifest").unwrap_err();
+    assert_eq!(err.kind(), "unavailable");
+    assert!(ready(rig.profile().read_derived()).unwrap().is_none());
+    let pending = ready(rig.profile().pending()).unwrap();
+    assert_eq!(pending.len(), 1);
+    let resumed = ready(rig.profile().resume(&rig.guard("op-resume"))).unwrap();
+    assert_eq!(resumed.len(), 1);
+    let snap = ready(rig.profile().read_derived())
+        .unwrap()
+        .expect("repaired complete snapshot");
+    assert_eq!(snap.manifest.entities, index.len());
+    assert!(snap.entities.contains_key(&f1));
+}
+
+#[test]
+fn over_limit_manifest_refuses_unread_without_reading_any_shard() {
+    let rig = counting_rig();
+    organised(&rig);
+    let manifest_key = StorageKey::new(SNAPSHOT_MANIFEST_KEY).unwrap();
+    let over_limit = SnapshotManifest::new(
+        LIB,
+        MAX_SNAPSHOT_ENTITIES + 1,
+        1,
+        SnapshotState::Complete,
+        None,
+    )
+    .encode()
+    .unwrap();
+    ready(rig.root.put(&manifest_key, &over_limit)).unwrap();
+    rig.root.clear_counts();
+    assert!(ready(rig.profile().read_derived()).unwrap().is_none());
+    assert_eq!(rig.root.shard_read_count(), 0);
+    let pending = ready(rig.profile().pending()).unwrap();
+    assert!(!pending.is_empty());
+    assert_eq!(rig.root.shard_read_count(), 0);
+}
+
+#[test]
+fn resume_preserves_stale_on_overflow_and_virtual_collection_member_count() {
+    let rig = Rig::new();
+    let (mut index, collection, folder, list) = organised(&rig);
+    let file = upload(&rig, &mut index, 1, "a.jpg", &folder);
+    let mut vc = aggregate_record(&rig, &list);
+    vc.set_members(vec![file.as_str().to_string()]).unwrap();
+    write_ok(&rig, &mut index, &ItemRecord::Aggregate(vc), "op-vc");
+    // Crash after renaming folder (leaving vc untouched in objects); resume must keep vc member_count = 1.
+    let mut renamed = aggregate_record(&rig, &folder);
+    renamed.set_title("Renamed").unwrap();
+    ready(rig.profile().commit_item(
+        &index,
+        &ItemRecord::Aggregate(renamed),
+        &CommitOptions {
+            message: Some(message("op-crash-vc")),
+            ..CommitOptions::default()
+        },
+        &rig.guard("op-crash-vc"),
+    ))
+    .unwrap()
+    .unwrap();
+    ready(rig.profile().resume(&rig.guard("op-resume-vc"))).unwrap();
+    let DerivedEntity::Aggregate(vc_entity) = derived(&rig, &EntryKind::File, &list) else {
+        panic!("expected aggregate entity");
+    };
+    assert_eq!(vc_entity.member_count, 1);
+
+    // Resume encountering a shard overflow must keep manifest stale, not overwrite with complete.
+    let existing_key = StorageKey::new(&shard_key(&collection).unwrap()).unwrap();
+    let existing_len = ready(read_verified(&rig.root, &existing_key, 16 * 1024))
+        .unwrap()
+        .len();
+    let extra = uuid(1, 77);
+    let item = ItemRecord::Aggregate(aggregate(&extra, TYPE_FOLDER, "TooBig", Some(&collection)));
+    ready(rig.profile().commit_item(
+        &index,
+        &item,
+        &CommitOptions {
+            message: Some(message("op-crash-overflow")),
+            ..CommitOptions::default()
+        },
+        &rig.guard("op-crash-overflow"),
+    ))
+    .unwrap()
+    .unwrap();
+    let mut profile = rig.profile();
+    profile.bounds = SnapshotBounds {
+        max_shard_bytes: existing_len + 32,
+        ..SnapshotBounds::DEFAULT
+    };
+    ready(profile.resume(&rig.guard("op-resume-overflow"))).unwrap();
+    let raw: SnapshotManifest = serde_json::from_slice(
+        &ready(read_verified(
+            &rig.root,
+            &StorageKey::new(SNAPSHOT_MANIFEST_KEY).unwrap(),
+            16 * 1024,
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(raw.state, SnapshotState::Stale);
+}
+
+#[test]
+fn rebuild_discovers_more_than_one_page_of_object_roots() {
+    let rig = Rig::new();
+    let (mut index, collection, _, _) = organised(&rig);
+    let page_size = filesquid_ocfl::read::MAX_OBJECT_ROOTS_PAGE;
+    for n in 0..(page_size as u32 + 5) {
+        let id = spread_uuid(7, n);
+        let item = ItemRecord::Aggregate(aggregate(
+            &id,
+            TYPE_FOLDER,
+            &format!("P{n}"),
+            Some(&collection),
+        ));
+        let receipt = ready(rig.profile().commit_item(
+            &index,
+            &item,
+            &CommitOptions::default(),
+            &rig.guard("op-page"),
+        ))
+        .unwrap()
+        .unwrap();
+        index.apply(item.entry(&receipt.version.to_string()));
+    }
+    rig.delete_prefix("extensions/filesquid-snapshot/");
+    let rebuilt = ready(
+        rig.profile()
+            .rebuild_snapshot(&rig.guard("op-rebuild-paged")),
+    )
+    .unwrap();
+    assert!(rebuilt.disagreed);
+    assert_eq!(rebuilt.index.len(), index.len());
+    assert_eq!(rig.snapshot_entities().len(), index.len());
 }
