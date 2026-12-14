@@ -345,3 +345,71 @@ pub async fn read_aggregate<B: StorageBackend>(
         .await
         .map(Some)
 }
+
+/// Discover the library's `library` aggregate record and head version in `backend`, or
+/// `Ok(None)` when the storage root holds no `library` aggregate yet.
+///
+/// Any storage root that holds an OCFL object at `snapshot/` is refused as
+/// [`ProfileError::LayoutUnsupported`] without reading or changing it (API-S-039
+/// **No migration**).
+///
+/// # Errors
+/// [`ProfileError::LayoutUnsupported`] for a root with an OCFL object at `snapshot/`;
+/// [`ProfileError::LibraryAggregate`] when more than one `library` aggregate exists;
+/// [`ProfileError::Canonical`] on decode or storage failure.
+pub async fn discover_library_aggregate<B: StorageBackend>(
+    backend: &B,
+) -> Result<Option<(AggregateRecord, VersionNum)>, ProfileError> {
+    if has_object(backend, SNAPSHOT_ROOT).await? {
+        return Err(ProfileError::LayoutUnsupported);
+    }
+    let mut discovery = match StorageRoot::discover(backend).await {
+        Ok(d) => d,
+        Err(err @ filesquid_ocfl::ReadError::Storage(_)) => {
+            return Err(CanonicalError::from(err).into());
+        }
+        Err(_) => return Ok(None),
+    };
+    let mut found: Option<(AggregateRecord, VersionNum)> = None;
+    let mut after: Option<String> = None;
+    for _ in 0..MAX_DISCOVERY_PAGES {
+        let page = discovery
+            .next_page(after.as_deref())
+            .await
+            .map_err(CanonicalError::from)?;
+        for object_root in &page.roots {
+            if !under(object_root, AGGREGATES_ROOT) {
+                continue;
+            }
+            let object = discovery
+                .open_object(object_root)
+                .await
+                .map_err(CanonicalError::from)?;
+            let (record, head) = read_aggregate_at(backend, &object, object_root).await?;
+            if record.kind() == TYPE_LIBRARY {
+                if found.is_some() {
+                    return Err(ProfileError::LibraryAggregate("library_aggregate_repeated"));
+                }
+                found = Some((record, head));
+            }
+        }
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    Ok(found)
+}
+
+/// Discover the UUID of the library held in `backend` from its `library` aggregate object,
+/// or `Ok(None)` when the root holds no `library` aggregate yet.
+///
+/// # Errors
+/// As [`discover_library_aggregate`].
+pub async fn discover_library_id<B: StorageBackend>(
+    backend: &B,
+) -> Result<Option<String>, ProfileError> {
+    Ok(discover_library_aggregate(backend)
+        .await?
+        .map(|(record, _)| record.identifier().to_string()))
+}

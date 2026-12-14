@@ -237,7 +237,7 @@ async fn recently_deleted_lists_the_deleted_files_of_every_library_with_their_ow
     assert_eq!(deleted.status, StatusCode::OK, "{:?}", deleted.json());
     assert_eq!(deleted.json()["kind"], "committed");
     let collection = trash
-        .command(LIBRARY, json!({"command": "delete_collection", "library_id": LIBRARY, "collection_id": COLLECTION}))
+        .command(LIBRARY, json!({"command": "delete_collection", "library_id": LIBRARY, "collection_id": COLLECTION, "confirmed": true}))
         .await;
     assert_eq!(collection.status, StatusCode::OK, "{:?}", collection.json());
     assert_eq!(collection.result()["deletion"]["cause"], "with_collection");
@@ -320,7 +320,7 @@ async fn a_restore_whose_home_is_gone_names_the_untitled_collection_it_created()
     let trash = Trash::new(None).await;
     let file = trash.file("site-visit.jpg", LIBRARY, COLLECTION).await;
     trash
-        .command(LIBRARY, json!({"command": "delete_collection", "library_id": LIBRARY, "collection_id": COLLECTION}))
+        .command(LIBRARY, json!({"command": "delete_collection", "library_id": LIBRARY, "collection_id": COLLECTION, "confirmed": true}))
         .await;
     let restored = trash
         .command(
@@ -342,7 +342,7 @@ async fn a_restore_with_no_free_untitled_title_carries_its_sub_code() {
     let trash = Trash::new(None).await;
     let file = trash.file("site-visit.jpg", LIBRARY, COLLECTION).await;
     trash
-        .command(LIBRARY, json!({"command": "delete_collection", "library_id": LIBRARY, "collection_id": COLLECTION}))
+        .command(LIBRARY, json!({"command": "delete_collection", "library_id": LIBRARY, "collection_id": COLLECTION, "confirmed": true}))
         .await;
     let library = LibraryId::new(LIBRARY).expect("library");
     for n in 1..=MAX_UNTITLED_TITLES {

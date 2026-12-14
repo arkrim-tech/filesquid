@@ -434,6 +434,41 @@ where
         read_aggregate(self.storage, aggregate_id).await
     }
 
+    /// Permanently delete a deleted non-library aggregate `aggregate_id` from storage,
+    /// remove it from `index`, and update the derived snapshot (API-S-039 **Aggregates do
+    /// not expire**). Refused as [`ProfileError::AggregateNotEmpty`] while any unexpired,
+    /// non-permanently-deleted file or aggregate names `aggregate_id` as its parent.
+    ///
+    /// # Errors
+    /// [`ProfileError::LayoutUnsupported`], [`ProfileError::TypeReserved`] for the library
+    /// aggregate, [`ProfileError::Record`] when absent or not deleted,
+    /// [`ProfileError::AggregateNotEmpty`] when live children exist, or storage failure.
+    pub async fn delete_aggregate_permanently(
+        &self,
+        index: &mut LibraryIndex,
+        aggregate_id: &str,
+        guard: &Guard<'_>,
+    ) -> Result<(), ProfileError> {
+        self.check_layout(guard).await?;
+        let Some(entry) = index.get(aggregate_id) else {
+            return Err(guard.refuse(ProfileError::Record("object_not_found"), &[aggregate_id]));
+        };
+        if !matches!(entry.kind, EntryKind::Aggregate(_)) || entry.kind.is_type(TYPE_LIBRARY) {
+            return Err(guard.refuse(ProfileError::TypeReserved, &[aggregate_id]));
+        }
+        if index.effective_deleted(aggregate_id).is_none() {
+            return Err(guard.refuse(ProfileError::Record("not_deleted"), &[aggregate_id]));
+        }
+        if index.has_live_children(aggregate_id) {
+            return Err(guard.refuse(ProfileError::AggregateNotEmpty, &[aggregate_id]));
+        }
+        let root = aggregate_object_root(aggregate_id)?;
+        remove_object_keys(self.storage, &root).await?;
+        let changed = index.remove(aggregate_id);
+        self.sync_snapshot(index, &changed, guard).await?;
+        Ok(())
+    }
+
     /// Every file and aggregate of the library, read from its objects alone in bounded pages.
     ///
     /// # Errors
@@ -1014,6 +1049,29 @@ fn bounded(pending: Vec<PendingOperation>) -> Vec<PendingOperation> {
         operation_id: None,
         objects: objects.collect(),
     }]
+}
+
+/// Delete every stored key under `object_root/` in `storage`, in bounded pages. Storage I/O.
+async fn remove_object_keys<B: StorageBackend>(
+    storage: &B,
+    object_root: &str,
+) -> Result<(), ProfileError> {
+    let prefix = format!("{}/", object_root.trim_end_matches('/'));
+    let mut after: Option<filesquid_ocfl::storage::StorageKey> = None;
+    for _ in 0..1_024 {
+        let page = storage
+            .list(&prefix, after.as_ref(), 1_000)
+            .await
+            .map_err(|e| CanonicalError::Unavailable(e.to_string()))?;
+        for key in &page.keys {
+            delete_if_present(storage, key).await?;
+        }
+        match page.next {
+            Some(next) => after = Some(next),
+            None => return Ok(()),
+        }
+    }
+    Err(CanonicalError::Failed("object holds too many keys to remove".into()).into())
 }
 
 /// Bring `shown` up to the objects `ids` name as `objects` records them (taking out those it

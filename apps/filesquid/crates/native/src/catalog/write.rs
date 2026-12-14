@@ -410,6 +410,11 @@ fn apply_change(
         }
         CatalogChange::PurgeFile(id) => exec(tx, "DELETE FROM files WHERE id = ?1", id.as_str()),
         CatalogChange::ExpireFile { .. } => Err(failed("an expiry is applied with its commit")),
+        CatalogChange::DeleteAggregate { .. }
+        | CatalogChange::PurgeAggregate(_)
+        | CatalogChange::ReorderItem { .. } => {
+            Err(failed("aggregate-layout change requires catalog v5"))
+        }
     }
 }
 

@@ -250,6 +250,23 @@ impl LibraryService {
         self.failures.send(entry);
     }
 
+    /// Read-only deletion preview of `aggregate_id` in `library_id` (API-S-039 **Deleting
+    /// an aggregate**): counts files and aggregates beneath it and lists every other
+    /// aggregate that an affected file is a member of, capped at 1,000 with total count.
+    ///
+    /// # Errors
+    /// `not_found` when the library or aggregate does not exist; `unavailable` or `internal`
+    /// on catalog failure.
+    pub fn deletion_preview(
+        &self,
+        library_id: &LibraryId,
+        aggregate_id: &str,
+    ) -> Result<crate::canonical::hierarchy::DeletionPreview, LibraryError> {
+        self.catalog
+            .deletion_preview(library_id, aggregate_id)?
+            .ok_or(LibraryError::NotFound("aggregate"))
+    }
+
     /// Announce that files may have left any view, so clients reread their trees.
     pub(super) fn announce_everything(&self) {
         self.announce(Some(super::NavigationParents::Everything));

@@ -173,11 +173,12 @@ pub trait FileOperations: Send + Sync {
         caller: Caller,
     ) -> FileFuture<'_, Committed<MetadataCommitView>>;
 
-    /// Register a namespace by `actor`.
+    /// Register a namespace by `actor`, expecting the library aggregate's head `expected`.
     fn register_namespace(
         &self,
         request: RegisterNamespaceRequest,
         caller: Caller,
+        expected: String,
     ) -> FileFuture<'_, Committed<MetadataCommitView>>;
 
     /// The bytes one file's history keeps.
@@ -366,8 +367,11 @@ where
         &self,
         request: RegisterNamespaceRequest,
         caller: Caller,
+        expected: String,
     ) -> FileFuture<'_, Committed<MetadataCommitView>> {
-        Box::pin(async move { FileService::register_namespace(self, request, caller).await })
+        Box::pin(
+            async move { FileService::register_namespace(self, request, caller, &expected).await },
+        )
     }
 
     fn library_history_size(&self, query: LibraryQuery) -> FileFuture<'_, LibraryHistorySizeView> {

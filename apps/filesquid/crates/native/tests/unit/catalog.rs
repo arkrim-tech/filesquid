@@ -332,6 +332,7 @@ fn deleting_a_collection_deletes_its_files_in_place() {
         LibraryCommand::DeleteCollection {
             library_id: lib.clone(),
             collection_id: home.clone(),
+            confirmed: true,
         },
     );
     let ordinary = list(

@@ -9,16 +9,18 @@
 //! touches an import entry or the original name. A `dcterms:` term passes the ISO 15836-2
 //! `/terms/` register (`dc:` maps onto it), `schema:` is accepted as the Schema.org overflow,
 //! and any other prefix must be registered (MD-S-012). The registry is the library's
-//! `namespaces.md` in its collection-snapshot object.
+//! `metadata/namespaces.md` in its library aggregate object (`aggregates/<library-id>`,
+//! API-S-035, API-S-039, ADR 042 Decision 9).
 
 use super::error::FileError;
 use super::provenance::{Caller, Committed, Prepared, Write};
 use super::records::file_id_of;
 use super::service::{resolve, FileService, Library};
 use super::HOLDER;
-use crate::canonical::layout::{
-    file_object_id, file_object_root, snapshot_object_id, SNAPSHOT_ROOT,
+use crate::canonical::aggregate::{
+    aggregate_object_id, aggregate_object_root, library_aggregate_id, RECORD_DIR,
 };
+use crate::canonical::layout::{file_object_id, file_object_root};
 use crate::canonical::original::companion_path;
 use crate::canonical::read_file_original;
 use crate::canonical::OwnerReadable;
@@ -492,11 +494,15 @@ where
     }
 
     /// Register a namespace in a library by `caller` (the owner), in one new version of the
-    /// library's snapshot object.
+    /// library's aggregate object (`aggregates/<library-id>`, `metadata/namespaces.md`).
+    ///
+    /// `expected` is the library aggregate's head version as the caller read it; any other is
+    /// refused as `conflict` with no change (API-S-035, API-S-039).
     pub async fn register_namespace(
         &self,
         request: RegisterNamespaceRequest,
         caller: impl Into<Caller>,
+        expected: &str,
     ) -> Result<Committed<MetadataCommitView>, FileError> {
         let caller = caller.into();
         let registration = match request.kind {
@@ -511,8 +517,12 @@ where
         if request.kind == NamespaceKind::Custom && request.terms.is_some() {
             return Err(FileError::invalid("A custom namespace has no term list."));
         }
+        let lib_id = parse_library_id(&request.library_id)?;
+        let agg_root = aggregate_object_root(library_aggregate_id(&lib_id))
+            .map_err(|_| FileError::not_found())?;
         let library = self.library(&request.library_id)?;
         let _writing = library.writes.lock().await;
+        super::service::check_head(library.files.backend.as_ref(), &agg_root, expected).await?;
         let mut registry = self.registry(&request.library_id).await?;
         let added = registry
             .register(registration)
@@ -629,12 +639,17 @@ fn normalised_curie(curie: &str) -> String {
     }
 }
 
-/// The reference of the registry record of `library_id`: `namespaces.md` in the library's
-/// collection-snapshot object.
+/// Logical path of the namespace registry inside the library aggregate object (API-S-035,
+/// API-S-039, MD-S-012).
+pub const NAMESPACES_LOGICAL_PATH: &str = "metadata/namespaces.md";
+
+/// The reference of the registry record of `library_id`: `metadata/namespaces.md` in the
+/// library's aggregate object (`aggregates/<library-id>`, `urn:uuid:<library-id>`).
 fn registry_ref(library_id: &str) -> Result<FileRef, FileError> {
     let id = parse_library_id(library_id)?;
-    FileRef::new(&snapshot_object_id(&id), NAMESPACES_MD)
-        .and_then(|reference| reference.with_record_path(NAMESPACES_MD))
+    let path = format!("{RECORD_DIR}/{NAMESPACES_MD}");
+    FileRef::new(&aggregate_object_id(library_aggregate_id(&id)), &path)
+        .and_then(|reference| reference.with_record_path(&path))
         .map_err(|_| FileError::internal("the registry reference was refused"))
 }
 
@@ -651,7 +666,10 @@ fn store_of<'a, B, R, S>(
     library_id: &str,
     clock: super::FileClock,
 ) -> Result<LibraryStore<'a, B, R, S>, FileError> {
-    let snapshot = snapshot_object_id(&parse_library_id(library_id)?);
+    let id = parse_library_id(library_id)?;
+    let lib_uuid = library_aggregate_id(&id);
+    let lib_object_id = aggregate_object_id(lib_uuid);
+    let lib_root = aggregate_object_root(lib_uuid).map_err(|_| FileError::not_found())?;
     let files = &library.files;
     Ok(OcflStore {
         storage: files.backend.as_ref(),
@@ -660,19 +678,21 @@ fn store_of<'a, B, R, S>(
         staging_prefix: format!("{}/metadata", files.staging_prefix.trim_end_matches('/')),
         holder: HOLDER.to_string(),
         clock: StoreClock(clock),
-        object_root: Box::new(move |object_id: &str| object_root(&snapshot, object_id)),
+        object_root: Box::new(move |object_id: &str| {
+            object_root(&lib_object_id, &lib_root, object_id)
+        }),
     })
 }
 
-/// The object root of one of a library's object identifiers: the collection snapshot for
-/// `snapshot`, else the file object `files/<file-id>`. Library and file identifiers are both
-/// UUIDs, so the snapshot is matched first. Pure.
-fn object_root(snapshot: &str, object_id: &str) -> String {
-    if object_id == snapshot {
-        return SNAPSHOT_ROOT.to_string();
+/// The object root of one of a library's object identifiers: the library aggregate for
+/// `lib_object_id`, else the file object `files/<file-id>`. Library and file identifiers are
+/// both UUIDs, so the library aggregate is matched first. Pure.
+fn object_root(lib_object_id: &str, lib_root: &str, object_id: &str) -> String {
+    if object_id == lib_object_id {
+        return lib_root.to_string();
     }
     match file_id_of(object_id) {
         Some(file_id) => format!("files/{}", file_id.as_str()),
-        None => SNAPSHOT_ROOT.to_string(),
+        None => "..".to_string(),
     }
 }

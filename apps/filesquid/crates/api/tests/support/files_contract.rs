@@ -62,6 +62,7 @@ pub async fn install(state: &ApiState, monitor: &Monitor) {
     );
     commit_samples(root.as_ref(), leases.as_ref()).await;
     commit_file_object(root.as_ref(), leases.as_ref()).await;
+    commit_library_aggregate(root.as_ref(), leases.as_ref()).await;
     let service = FileService::new();
     let opened = service.open_library(
         &library,
@@ -79,6 +80,44 @@ pub async fn install(state: &ApiState, monitor: &Monitor) {
         filesquid_core::CollectionId::new(crate::drive_catalog::COLLECTION).expect("collection");
     home.add_collection(&library, &collection);
     assert!(state.install_home_collections(home));
+}
+
+/// Commit the sample library aggregate (`aggregates/<LIBRARY>`, v1) for namespace registration.
+async fn commit_library_aggregate(
+    root: &MemoryBackend,
+    leases: &LeaseStore<MemoryBackend, SystemClock>,
+) {
+    use filesquid_api::canonical::aggregate::{
+        aggregate_object_id, aggregate_object_root, aggregate_record_path,
+    };
+    use filesquid_metadata::aggregate::{AggregateRecord, Creation};
+    let creation = Creation {
+        created_at: "2026-12-14T00:00:00Z".into(),
+        filesquid_version: "0.1.0".into(),
+        filesquid_build: "test".into(),
+        distribution: "filesquid".into(),
+    };
+    let record = AggregateRecord::library(LIBRARY, "Contract library", creation).expect("lib");
+    let staging = MemoryBackend::new();
+    let area = StagingArea::new(&staging, "lib-agg").expect("area");
+    let agg_root = aggregate_object_root(LIBRARY).expect("agg root");
+    let rec_path = aggregate_record_path(LIBRARY).expect("rec path");
+    let model = ChangeModel::new(
+        root,
+        leases,
+        "contract",
+        &agg_root,
+        aggregate_object_id(LIBRARY),
+        area,
+    );
+    model
+        .stage_bytes(&rec_path, record.to_markdown().as_bytes())
+        .await
+        .expect("stage");
+    model
+        .commit(VersionMeta::new("2026-12-14T00:00:00Z"))
+        .await
+        .expect("commit library aggregate");
 }
 
 /// Commit the sample object's two versions through the engine.
@@ -280,15 +319,29 @@ pub fn sample(
             Some((
                 "application/json",
                 json!({
-                    "library_id": LIBRARY,
-                    "prefix": "rico",
-                    "iri": "https://www.ica.org/standards/RiC/ontology#",
-                    "kind": "extension",
-                    "terms": ["title"],
+                    "envelope": {
+                        "schema_version": 1,
+                        "operation_id": "op-contract-reg-ns",
+                        "expected_revision": "v1",
+                        "scope": format!("library:{LIBRARY}"),
+                    },
+                    "input": {
+                        "library_id": LIBRARY,
+                        "prefix": "rico",
+                        "iri": "https://www.ica.org/standards/RiC/ontology#",
+                        "kind": "extension",
+                        "terms": ["title"],
+                    },
                 })
                 .to_string()
                 .into_bytes(),
             )),
+        ),
+        ("GET", "/api/v1/recently-deleted/deletion-preview") => (
+            format!(
+                "{path}?library_id=5e0c1b2a-3948-4f57-8a6b-7c8d9e0f1a2b&aggregate_id=7a2e3d4c-5b6a-4179-8c8d-9e0f1a2b3c4d"
+            ),
+            None,
         ),
         ("PUT", "/api/v1/preferences") => {
             let defaults = filesquid_api::preferences::Preferences::default();

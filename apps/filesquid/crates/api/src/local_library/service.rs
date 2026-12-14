@@ -174,7 +174,7 @@ impl LocalLibraryService {
         library_id: &LibraryId,
         root: &B,
     ) -> Result<RebuildReport, LocalLibraryError> {
-        let result = self.rebuild_all(root).await;
+        let result = self.rebuild_all(actor, root).await;
         self.journal_outcome(actor, REBUILD_OPERATION, library_id, &result);
         result
     }
@@ -197,17 +197,21 @@ impl LocalLibraryService {
         after: Option<String>,
         progress: &mut (dyn RebuildProgress + Send),
     ) -> Result<RebuildEnd, LocalLibraryError> {
-        let result = self.rebuild_objects(root, after.as_deref(), progress).await;
+        let result = self
+            .rebuild_objects(actor, root, after.as_deref(), progress)
+            .await;
         if !matches!(result, Ok(RebuildEnd::Stopped)) {
             self.journal_outcome(actor, REBUILD_OPERATION, library_id, &result);
         }
         result
     }
 
-    /// The objects of `root` after `after`, then, once they are all gone through and a
-    /// journal restore is installed, its journal. Storage and journal-store I/O.
+    /// The objects of `root` after `after`, then, once they are all gone through, rebuild
+    /// the derived snapshot under `extensions/filesquid-snapshot/` when `root` holds a
+    /// `library` aggregate (API-S-025, API-S-039) and restore its journal when installed.
     async fn rebuild_objects<B: StorageBackend>(
         &self,
+        actor: &str,
         root: &B,
         after: Option<&str>,
         progress: &mut (dyn RebuildProgress + Send),
@@ -215,11 +219,72 @@ impl LocalLibraryService {
         let Some(total) = rebuild_from(root, after, progress).await? else {
             return Ok(RebuildEnd::Stopped);
         };
+        self.rebuild_derived_snapshot(actor, root).await?;
         let journal = match &self.journal_restore {
             Some(restore) => Some(rebuild_journal(root, restore).await?),
             None => None,
         };
         Ok(RebuildEnd::Finished { total, journal })
+    }
+
+    /// When `root` holds a `library` aggregate, rebuild its derived snapshot under
+    /// `extensions/filesquid-snapshot/` from its objects alone (API-S-025, API-S-039).
+    async fn rebuild_derived_snapshot<B: StorageBackend>(
+        &self,
+        actor: &str,
+        root: &B,
+    ) -> Result<(), LocalLibraryError> {
+        let Ok(Some(id)) = crate::canonical::objects::discover_library_id(root).await else {
+            return Ok(());
+        };
+        let Ok(library_id) = LibraryId::new(&id) else {
+            return Ok(());
+        };
+        let staging = filesquid_ocfl::storage::MemoryBackend::new();
+        let Ok(leases) = filesquid_ocfl::write::LeaseStore::new(
+            filesquid_ocfl::storage::MemoryBackend::new(),
+            "rebuild-leases",
+            filesquid_ocfl::write::SystemClock,
+            filesquid_ocfl::write::LeaseConfig::default(),
+        ) else {
+            return Ok(());
+        };
+        let profile = crate::canonical::profile::Profile {
+            storage: root,
+            reservations: &leases,
+            staging: &staging,
+            staging_prefix: format!("rebuild/{id}"),
+            holder: "filesquid-rebuild".into(),
+            clock: filesquid_ocfl::write::SystemClock,
+            library_id,
+            bounds: crate::canonical::derived::SnapshotBounds::default(),
+        };
+        struct Sink<'a>(&'a JournalSender);
+        impl crate::canonical::refusal::RefusalJournal for Sink<'_> {
+            fn record(&self, entry: JournalEntry) {
+                self.0.send(entry);
+            }
+        }
+        let sink = Sink(&self.journal);
+        let elsewhere = |_: &str| false;
+        let guard = crate::canonical::refusal::Guard {
+            attempt: crate::canonical::refusal::Attempt {
+                operation: REBUILD_OPERATION,
+                operation_id: "rebuild",
+                actor,
+            },
+            journal: &sink,
+            elsewhere: &elsewhere,
+        };
+        if let Err(err) = profile.rebuild_snapshot(&guard).await {
+            tracing::warn!(
+                target: LOG_TARGET,
+                operation = REBUILD_OPERATION,
+                error_code = err.code(),
+                "derived snapshot rebuild failed"
+            );
+        }
+        Ok(())
     }
 
     /// The objects of `root` whose committed head lacks its version inventory: what the
@@ -410,9 +475,11 @@ impl LocalLibraryService {
     /// Storage and journal-store I/O.
     async fn rebuild_all<B: StorageBackend>(
         &self,
+        actor: &str,
         root: &B,
     ) -> Result<RebuildReport, LocalLibraryError> {
         let mut report = rebuild(root).await?;
+        self.rebuild_derived_snapshot(actor, root).await?;
         if let Some(restore) = &self.journal_restore {
             report.journal = Some(rebuild_journal(root, restore).await?);
         }

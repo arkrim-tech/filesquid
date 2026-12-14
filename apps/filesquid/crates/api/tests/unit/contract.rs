@@ -85,7 +85,7 @@ fn contract_is_openapi_3_1_with_the_crate_api_version() {
     let doc = contract();
     assert_eq!(doc["openapi"], "3.1.0");
     assert_eq!(doc["info"]["version"], API_VERSION);
-    assert_eq!(API_VERSION, "0.46.0");
+    assert_eq!(API_VERSION, "0.47.0");
 }
 
 #[test]
@@ -456,6 +456,9 @@ fn sample_body(method: &Method, path: &str) -> Body {
 /// The library of the contract's Recently deleted library service.
 const TRASH_LIBRARY: &str = "5e0c1b2a-3948-4f57-8a6b-7c8d9e0f1a2b";
 
+/// A collection inside [`TRASH_LIBRARY`] for the deletion-preview contract probe.
+const TRASH_COLLECTION: &str = "7a2e3d4c-5b6a-4179-8c8d-9e0f1a2b3c4d";
+
 /// The library the create-collection sample creates its collection in, apart from
 /// [`TRASH_LIBRARY`] so that sample does not move the revision the Recently deleted sample
 /// expects.
@@ -503,12 +506,21 @@ fn install_recently_deleted(state: &ApiState, monitor: &Monitor) {
         ),
         name: "Trash library".into(),
     };
+    let collection = filesquid_core::Collection::new(
+        filesquid_core::CollectionId::new(TRASH_COLLECTION).expect("col"),
+        library.clone(),
+        "Sample collection".to_string(),
+    )
+    .expect("collection");
     catalog
         .commit(CatalogCommit {
             operation_id: filesquid_api::operation::OperationId::new("seed").expect("op"),
             library_id: library,
             expected_revision: filesquid_api::operation::ExpectedRevision::new("0").expect("rev"),
-            changes: vec![CatalogChange::CreateLibrary(record)],
+            changes: vec![
+                CatalogChange::CreateLibrary(record),
+                CatalogChange::PutCollection(collection),
+            ],
             journal: JournalEntry::new("seed", filesquid_api::journal::Outcome::Succeeded),
             created_id: None,
             deletion: None,
@@ -1812,6 +1824,17 @@ fn recently_deleted_samples() -> Vec<(&'static str, Vec<Value>)> {
         LibraryCommand::DeleteCollection {
             library_id: library.clone(),
             collection_id: collection.clone(),
+            confirmed: true,
+        },
+        LibraryCommand::DeleteAggregate {
+            library_id: library.clone(),
+            aggregate_id: collection.as_str().to_string(),
+            confirmed: true,
+        },
+        LibraryCommand::PurgeAggregate {
+            library_id: library.clone(),
+            aggregate_id: collection.as_str().to_string(),
+            confirmed: true,
         },
         LibraryCommand::RestoreFiles {
             library_id: library.clone(),
@@ -1849,6 +1872,53 @@ fn recently_deleted_samples() -> Vec<(&'static str, Vec<Value>)> {
             [DeletionCause::OneByOne, DeletionCause::WithCollection]
                 .map(to_value)
                 .to_vec(),
+        ),
+        (
+            "OtherAggregateRef",
+            vec![to_value(
+                &filesquid_api::canonical::hierarchy::OtherAggregateRef {
+                    aggregate_id: "33333333-3333-4333-8333-333333333333".into(),
+                    title: "Favorites".into(),
+                    kind: "virtual-collection".into(),
+                },
+            )],
+        ),
+        (
+            "DeletionPreview",
+            vec![to_value(
+                &filesquid_api::recently_deleted::DeletionPreviewView {
+                    library_id: "11111111-1111-4111-8111-111111111111".into(),
+                    aggregate_id: "22222222-2222-4222-8222-222222222222".into(),
+                    file_count: 2,
+                    aggregate_count: 1,
+                    other_aggregates: vec![
+                        filesquid_api::canonical::hierarchy::OtherAggregateRef {
+                            aggregate_id: "33333333-3333-4333-8333-333333333333".into(),
+                            title: "Favorites".into(),
+                            kind: "virtual-collection".into(),
+                        },
+                    ],
+                    other_aggregates_total: 1,
+                },
+            )],
+        ),
+        (
+            "RegisterNamespaceCommand",
+            vec![serde_json::json!({
+                "envelope": {
+                    "schema_version": 1,
+                    "operation_id": "op-reg-1",
+                    "expected_revision": "v1",
+                    "scope": "library:11111111-1111-4111-8111-111111111111"
+                },
+                "input": {
+                    "library_id": "11111111-1111-4111-8111-111111111111",
+                    "prefix": "rico",
+                    "iri": "https://www.ica.org/standards/RiC/ontology#",
+                    "kind": "extension",
+                    "terms": ["title"]
+                }
+            })],
         ),
         (
             "RecentlyDeletedSettingsCommand",

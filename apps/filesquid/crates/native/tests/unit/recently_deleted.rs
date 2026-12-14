@@ -89,6 +89,7 @@ fn the_cause_and_the_removed_home_title_survive_a_rebuild() {
         LibraryCommand::DeleteCollection {
             library_id: lib.clone(),
             collection_id: visits.clone(),
+            confirmed: true,
         },
     );
     let entity = snapshot_of(&fx, &lib)
@@ -167,6 +168,7 @@ fn a_restore_whose_home_is_gone_creates_an_untitled_collection_in_one_version() 
         LibraryCommand::DeleteCollection {
             library_id: lib.clone(),
             collection_id: visits.clone(),
+            confirmed: true,
         },
     );
     let before = snapshot_of(&fx, &lib).version;

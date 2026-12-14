@@ -239,6 +239,7 @@ fn deleting_a_collection_deletes_its_files_in_place() {
     let deleted = fx.run(LibraryCommand::DeleteCollection {
         library_id: fx.library(),
         collection_id: collection.clone(),
+        confirmed: true,
     });
     let deletion = deleted.deletion.expect("its file was newly deleted");
     assert_eq!(deletion.deleted_at_ms, NOW_MS);
@@ -280,6 +281,7 @@ fn deleting_a_collection_keeps_the_times_of_files_already_deleted() {
         LibraryCommand::DeleteCollection {
             library_id: fx.library(),
             collection_id: collection,
+            confirmed: true,
         },
     );
     let answered = deleted.deletion.expect("deletion");
@@ -303,12 +305,14 @@ fn deleting_a_collection_whose_files_are_all_deleted_answers_no_new_deletion() {
     let deleted = fx.run(LibraryCommand::DeleteCollection {
         library_id: fx.library(),
         collection_id: collection,
+        confirmed: true,
     });
     assert_eq!(deleted.deletion, None);
     let empty = fx.create_collection("Empty");
     let deleted = fx.run(LibraryCommand::DeleteCollection {
         library_id: fx.library(),
         collection_id: empty,
+        confirmed: true,
     });
     assert_eq!(deleted.deletion, None);
 }
@@ -361,6 +365,7 @@ fn deleting_a_collection_without_files_only_removes_it() {
     let deleted = fx.run(LibraryCommand::DeleteCollection {
         library_id: fx.library(),
         collection_id: empty.clone(),
+        confirmed: true,
     });
     assert_eq!(deleted.deletion, None);
     assert!(fx.catalog.collection(&empty).expect("read").is_none());
@@ -409,6 +414,7 @@ fn a_library_s_own_retention_sets_the_purge_after_time() {
     let all = fx.run(LibraryCommand::DeleteCollection {
         library_id: fx.library(),
         collection_id: collection,
+        confirmed: true,
     });
     assert_eq!(
         all.deletion.expect("deleted").purge_after_ms,
@@ -698,6 +704,7 @@ fn refused_commands_are_journaled_as_failed() {
         .try_run(LibraryCommand::DeleteCollection {
             library_id: fx.library(),
             collection_id: missing,
+            confirmed: true,
         })
         .expect_err("not found");
     let entries = fx.failure_journal();
@@ -873,6 +880,7 @@ fn catalog_failures_are_journaled_exactly_once_with_the_journal_layer_installed(
         command: LibraryCommand::DeleteCollection {
             library_id: LibraryId::new("lib-1").expect("id"),
             collection_id: CollectionId::new("c-1").expect("id"),
+            confirmed: true,
         },
     };
     let err = tracing::subscriber::with_default(subscriber, || {

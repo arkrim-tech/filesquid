@@ -65,6 +65,9 @@ pub enum ProfileError {
     /// The storage root holds an OCFL object at `snapshot/`, written by a development build.
     /// It is left unchanged and never read, converted or repaired.
     LayoutUnsupported,
+    /// Permanent deletion of a deleted aggregate was refused because a live (unexpired,
+    /// non-permanently-deleted) file or aggregate still names it as parent.
+    AggregateNotEmpty,
     /// The record is not one the `metadata` codec accepts, or another writer changed the
     /// same record first; the detail is a fixed code, never a stored value.
     Record(&'static str),
@@ -79,7 +82,7 @@ impl ProfileError {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Parent(_) | Self::TypeReserved | Self::EntityLimit => "invalid_request",
-            Self::LibraryExists | Self::LayoutUnsupported => "conflict",
+            Self::LibraryExists | Self::LayoutUnsupported | Self::AggregateNotEmpty => "conflict",
             Self::Record("conflict") | Self::Canonical(CanonicalError::Conflict) => "conflict",
             Self::Canonical(CanonicalError::Unavailable(_)) => "unavailable",
             Self::Record(_) => "invalid_request",
@@ -95,6 +98,7 @@ impl ProfileError {
             Self::EntityLimit => "library_entity_limit",
             Self::LibraryExists => "library_exists",
             Self::LayoutUnsupported => "library_layout_unsupported",
+            Self::AggregateNotEmpty => "aggregate_not_empty",
             Self::Record(code) | Self::LibraryAggregate(code) => code,
             Self::Canonical(error) => error.code(),
         }
@@ -111,6 +115,9 @@ impl ProfileError {
             Self::EntityLimit => "This library has reached the limit of items it can hold.",
             Self::LibraryExists => "This folder already holds a library.",
             Self::LayoutUnsupported => LAYOUT_MESSAGE,
+            Self::AggregateNotEmpty => {
+                "This folder or collection still has items in it and cannot be permanently deleted."
+            }
             Self::Record("conflict") | Self::Canonical(CanonicalError::Conflict) => {
                 "Something else changed this item first. Nothing was changed."
             }
@@ -133,7 +140,7 @@ impl From<CanonicalError> for ProfileError {
 
 /// Where the profile's refusals are journaled. The host hands in its journal; the entry is
 /// recorded before the refusal is answered.
-pub trait RefusalJournal {
+pub trait RefusalJournal: Send + Sync {
     /// Record `entry` in the activity journal.
     fn record(&self, entry: JournalEntry);
 }
@@ -158,7 +165,7 @@ pub struct Guard<'a> {
     pub journal: &'a dyn RefusalJournal,
     /// Whether an identifier this library does not hold names an aggregate of another
     /// library the host knows.
-    pub elsewhere: &'a dyn Fn(&str) -> bool,
+    pub elsewhere: &'a (dyn Fn(&str) -> bool + Send + Sync),
 }
 
 impl<'a> Guard<'a> {

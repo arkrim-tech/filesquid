@@ -196,6 +196,25 @@ pub enum CatalogChange {
     },
     /// Remove a recoverably deleted file and its memberships for good.
     PurgeFile(FileId),
+    /// Mark a non-library aggregate (collection or folder) as recoverably deleted (ADR 042
+    /// Decision 8). Writes one version of that aggregate only; descendants inherit effective
+    /// deleted state.
+    DeleteAggregate {
+        /// The aggregate UUID.
+        aggregate_id: String,
+        /// The deletion record (`deleted_at` and `purge_after`).
+        deletion: Deletion,
+    },
+    /// Permanently delete a deleted non-library aggregate that has no live children
+    /// (API-S-039 **Aggregates do not expire**).
+    PurgeAggregate(String),
+    /// Update the listing order key of one file or aggregate (API-S-039, MD-S-015).
+    ReorderItem {
+        /// File or aggregate UUID.
+        item_id: String,
+        /// New order key, or `None` to clear.
+        order_key: Option<String>,
+    },
 }
 
 /// Everything one command commits, applied by the host in one transaction.
@@ -342,4 +361,118 @@ pub trait LibraryCatalog: Send + Sync {
     ///
     /// A failure at any step MUST leave the catalog as it was.
     fn commit(&self, commit: CatalogCommit) -> Result<CommitReceipt, CatalogError>;
+
+    /// Whether this catalog uses per-object expected revisions (API-S-039 **Expected
+    /// revision**: `"0"` for newly created objects, object head version `"vN"` for edits,
+    /// library aggregate head for library-level commands). Defaults to `false` for legacy
+    /// catalogs not yet moved to the aggregate layout.
+    fn aggregate_mode(&self) -> bool {
+        false
+    }
+
+    /// Current head version of `object_id` inside `library_id` (for per-object expected
+    /// revision checks), or `None` when absent or unsupported by a legacy catalog.
+    fn object_revision(
+        &self,
+        _library_id: &LibraryId,
+        _object_id: &str,
+    ) -> Result<Option<String>, CatalogError> {
+        Ok(None)
+    }
+
+    /// Read-only deletion preview of `aggregate_id` in `library_id` (API-S-039 **Deleting
+    /// an aggregate**): counts files and aggregates beneath it and lists every virtual
+    /// collection listing an affected file, capped at 1,000 with total count.
+    fn deletion_preview(
+        &self,
+        library_id: &LibraryId,
+        aggregate_id: &str,
+    ) -> Result<Option<crate::canonical::hierarchy::DeletionPreview>, CatalogError> {
+        default_deletion_preview(self, library_id, aggregate_id)
+    }
+
+    /// Whether `aggregate_id` in `library_id` is an aggregate in the deleted state:
+    /// `Some(true)` when deleted, `Some(false)` when live, `None` when not found.
+    fn is_aggregate_deleted(
+        &self,
+        _library_id: &LibraryId,
+        _aggregate_id: &str,
+    ) -> Result<Option<bool>, CatalogError> {
+        Ok(None)
+    }
+
+    /// Whether any live (unexpired, non-permanently-deleted) file or aggregate in
+    /// `library_id` names `aggregate_id` as its parent.
+    fn has_live_children(
+        &self,
+        _library_id: &LibraryId,
+        _aggregate_id: &str,
+    ) -> Result<bool, CatalogError> {
+        Ok(false)
+    }
+}
+
+/// Default deletion preview computed from the legacy `LibraryCatalog` query methods.
+fn default_deletion_preview<C: LibraryCatalog + ?Sized>(
+    catalog: &C,
+    library_id: &LibraryId,
+    aggregate_id: &str,
+) -> Result<Option<crate::canonical::hierarchy::DeletionPreview>, CatalogError> {
+    let Ok(col_id) = CollectionId::new(aggregate_id) else {
+        return Ok(None);
+    };
+    let Some(col) = catalog.collection(&col_id)? else {
+        return Ok(None);
+    };
+    if col.library_id() != library_id {
+        return Ok(None);
+    }
+    let mut file_ids = std::collections::BTreeSet::new();
+    for visibility in [
+        VisibilityFilter::Ordinary,
+        VisibilityFilter::Hidden,
+        VisibilityFilter::Deleted,
+    ] {
+        let listing = FileListing {
+            library_id: library_id.clone(),
+            scope: FileScope::Collection {
+                collection_id: col_id.clone(),
+            },
+            visibility,
+        };
+        let page = catalog.files(&listing, None, 1_000)?;
+        for keyed in page {
+            file_ids.insert(keyed.item.file.id().as_str().to_string());
+        }
+    }
+    let mut others = Vec::new();
+    let vcs = catalog.virtual_collections(library_id, None, 1_000)?;
+    for keyed in vcs {
+        let vc = keyed.item;
+        let mut hits = false;
+        for fid in &file_ids {
+            if let Ok(file_id) = FileId::new(fid) {
+                if catalog.is_virtual_member(vc.id(), &file_id)? {
+                    hits = true;
+                    break;
+                }
+            }
+        }
+        if hits {
+            others.push(crate::canonical::hierarchy::OtherAggregateRef {
+                aggregate_id: vc.id().as_str().to_string(),
+                title: vc.title().to_string(),
+                kind: filesquid_metadata::aggregate::TYPE_VIRTUAL_COLLECTION.to_string(),
+            });
+        }
+    }
+    let other_aggregates_total = others.len();
+    others.truncate(crate::canonical::hierarchy::MAX_DELETION_PREVIEW_AGGREGATES);
+    Ok(Some(crate::canonical::hierarchy::DeletionPreview {
+        aggregate_id: aggregate_id.to_string(),
+        file_count: file_ids.len(),
+        aggregate_count: 0,
+        other_aggregates: others,
+        other_aggregates_total,
+    }))
 }

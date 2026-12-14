@@ -57,6 +57,9 @@ pub const SETTINGS_SCOPE: &str = "installation";
 /// Journal operation of a refusal made by the settings read route itself.
 pub const SETTINGS_READ_OPERATION: &str = "settings.recently_deleted.read";
 
+/// Journal operation of a refusal made by the deletion-preview route.
+pub const DELETION_PREVIEW_OPERATION: &str = "recently_deleted.deletion_preview";
+
 /// Most libraries one settings answer lists (AGENTS.md §22).
 pub const MAX_SETTINGS_LIBRARIES: usize = 1_000;
 
@@ -72,11 +75,44 @@ pub(crate) fn routes() -> Vec<Route> {
             Action::WriteFiles,
         ),
         (
+            "/recently-deleted/deletion-preview",
+            get(deletion_preview),
+            Action::ReadFiles,
+        ),
+        (
             "/settings/recently-deleted",
             get(read_settings).put(write_settings),
             Action::ReadLibraries,
         ),
     ]
+}
+
+/// Query of `GET /api/v1/recently-deleted/deletion-preview`.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeletionPreviewQuery {
+    /// The library holding the aggregate.
+    pub library_id: LibraryId,
+    /// The aggregate UUID to preview deletion for.
+    pub aggregate_id: String,
+}
+
+/// Answer of `GET /api/v1/recently-deleted/deletion-preview` (API-S-039 **Deleting an
+/// aggregate**).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DeletionPreviewView {
+    /// The library.
+    pub library_id: String,
+    /// The aggregate to be deleted.
+    pub aggregate_id: String,
+    /// Number of files beneath this aggregate.
+    pub file_count: usize,
+    /// Number of descendant aggregates beneath this aggregate.
+    pub aggregate_count: usize,
+    /// Every other aggregate (virtual collection) listing an affected file, capped at 1,000.
+    pub other_aggregates: Vec<crate::canonical::hierarchy::OtherAggregateRef>,
+    /// Total count of other aggregates listing an affected file (may exceed 1,000).
+    pub other_aggregates_total: usize,
 }
 
 /// One library's own retention in the settings answer.
@@ -167,11 +203,70 @@ fn check_command(
     Ok((service, request))
 }
 
+/// `GET /api/v1/recently-deleted/deletion-preview`: read-only preview of deleting an
+/// aggregate (API-S-039 **Deleting an aggregate**).
+async fn deletion_preview(
+    State(state): State<ApiState>,
+    Extension(principal): Extension<Principal>,
+    query: Result<
+        axum::extract::Query<DeletionPreviewQuery>,
+        axum::extract::rejection::QueryRejection,
+    >,
+) -> Response {
+    let actor = principal.actor();
+    let Ok(axum::extract::Query(params)) = query else {
+        let err = invalid("The query must name library_id and aggregate_id.");
+        return refuse(&state, DELETION_PREVIEW_OPERATION, actor, None, err).await;
+    };
+    if !may_read(&state, &principal, &params.library_id) {
+        let err = ApiError::new(ErrorCode::NotFound, "That library is not known here.");
+        return refuse(&state, DELETION_PREVIEW_OPERATION, actor, None, err).await;
+    }
+    let Some(service) = state.library_service() else {
+        return refuse(
+            &state,
+            DELETION_PREVIEW_OPERATION,
+            actor,
+            None,
+            unavailable(),
+        )
+        .await;
+    };
+    let lib = params.library_id.clone();
+    let agg = params.aggregate_id.clone();
+    let read = tokio::task::spawn_blocking(move || service.deletion_preview(&lib, &agg)).await;
+    match read {
+        Ok(Ok(preview)) => Json(DeletionPreviewView {
+            library_id: params.library_id.as_str().to_string(),
+            aggregate_id: preview.aggregate_id,
+            file_count: preview.file_count,
+            aggregate_count: preview.aggregate_count,
+            other_aggregates: preview.other_aggregates,
+            other_aggregates_total: preview.other_aggregates_total,
+        })
+        .into_response(),
+        Ok(Err(err)) => {
+            refuse(
+                &state,
+                DELETION_PREVIEW_OPERATION,
+                actor,
+                None,
+                library_error(&err),
+            )
+            .await
+        }
+        Err(_) => ApiError::internal(DELETION_PREVIEW_OPERATION, "the preview task failed")
+            .into_response(),
+    }
+}
+
 /// The library of a command this route takes, or `None` for any other command. Pure.
 fn trash_library(command: &LibraryCommand) -> Option<&LibraryId> {
     match command {
         LibraryCommand::DeleteFiles { library_id, .. }
         | LibraryCommand::DeleteCollection { library_id, .. }
+        | LibraryCommand::DeleteAggregate { library_id, .. }
+        | LibraryCommand::PurgeAggregate { library_id, .. }
         | LibraryCommand::RestoreFiles { library_id, .. }
         | LibraryCommand::PurgeFiles { library_id, .. }
         | LibraryCommand::SetLibraryRetention { library_id, .. } => Some(library_id),

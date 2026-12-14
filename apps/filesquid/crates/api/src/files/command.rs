@@ -108,6 +108,7 @@ library_input!(
     super::view::RestoreRequest,
     super::view::LabelRequest,
     super::statements::RenameRequest,
+    super::statements::RegisterNamespaceRequest,
     super::copy::CopyRequest,
     super::view::CollectionMoveRequest,
 );

@@ -284,6 +284,9 @@ impl State {
                 }
             }
             CatalogChange::PurgeFile(id) => self.purge(&id),
+            CatalogChange::DeleteAggregate { .. }
+            | CatalogChange::PurgeAggregate(_)
+            | CatalogChange::ReorderItem { .. } => {}
             CatalogChange::ExpireFile { file_id, mode } => {
                 self.purge(&file_id);
                 let library = commit_library.as_str().to_string();

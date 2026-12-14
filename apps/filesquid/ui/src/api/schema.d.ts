@@ -1032,7 +1032,7 @@ export interface paths {
         put?: never;
         /**
          * Register a namespace
-         * @description Register an extension namespace (IRI and optional term list) or a custom namespace as the owner, in the library's `namespaces.md` (MD-S-012). A prefix already registered is 409. Publishes exactly one OCFL version through the metadata module's `ocfl` store, or is refused without publishing (409 when nothing would change or another writer moved the record first). The commit is linked to the activity journal (API-S-028): its version `user` is the installation (name `FileSquid installation`, address `urn:uuid:<installation-uuid>`) once the host configures provenance, else the caller; its message is `filesquid.operation.v1` with a new operation_id and kind `metadata.edit`; with provenance configured the version carries its PROV-O record; and it is journaled with opaque IDs only, once as `ocfl.commit` and once as `files.metadata.register` and `metadata.edit`, each with the operation_id and the object reference `<object-id>@vN`. A refusal is journaled once and commits nothing.
+         * @description Register an extension namespace (IRI and optional term list) or a custom namespace as the owner, in `metadata/namespaces.md` of the library aggregate object (`aggregates/<library-id>`, `urn:uuid:<library-id>`, API-S-035, API-S-039, MD-S-012, ADR 042 Decision 9). Takes a CommandEnvelope whose scope is `library:<library_id>` and whose `expected_revision` is the library aggregate's head version; a stale revision or already-registered prefix is HTTP 409 with a conflict outcome. Publishes one OCFL version of the library aggregate with its PROV-O record and answers a committed CommandOutcome with MetadataCommit as result. A repeated operation_id answers its first outcome with no second version.
          */
         post: operations["registerNamespace"];
         delete?: never;
@@ -1521,6 +1521,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recently-deleted/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview deleting a collection or folder aggregate
+         * @description Read-only preview of deleting an aggregate (API-S-039 Deleting an aggregate, ADR 042 Decision 8): counts all files and descendant aggregates beneath it and lists every other aggregate (virtual collection) that lists an affected file, capped at 1,000 entries with the total count.
+         */
+        get: operations["getDeletionPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/recently-deleted": {
         parameters: {
             query?: never;
@@ -1661,10 +1681,10 @@ export interface components {
          */
         DenialReason: "missing_credentials" | "invalid_credentials" | "not_permitted";
         /**
-         * @description The rule a refusal broke, beside its HTTP status and `code` (API-S-011 Destination, API-S-019; owner decision 2026-10-31): destination_required (400 invalid_request: an upload, copy, move or import named no destination collection), collection_not_found (404 not_found: the destination collection is unknown or belongs to another library), path_suffix_exhausted (409 conflict: every numbered name from -1 to -9999 beside a taken logical path is taken), restore_name_exhausted (409 conflict: a restore needs a new "untitled collection" and every such title is taken), name_too_long (400 invalid_request: a name or numbered name is over 255 bytes) or invalid_path (400 invalid_request: a destination folder or logical path is not valid inside a collection). It is the rule code the journal records for the same refusal. Absent on every other error.
+         * @description The rule a refusal broke, beside its HTTP status and `code` (API-S-011 Destination, API-S-019, API-S-039; ADR 042): destination_required, collection_not_found, path_suffix_exhausted, restore_name_exhausted, name_too_long, invalid_path, confirmation_required (400 invalid_request: deleting or permanently deleting an aggregate without explicit confirmation), aggregate_not_empty (409 conflict: permanently deleting a deleted aggregate that still has live children), library_layout_unsupported (409 conflict: opening a storage root with an OCFL object at snapshot/), parent_not_found, parent_not_allowed, parent_cycle, or parent_too_deep. It is the rule code the journal records for the same refusal. Absent on every other error.
          * @enum {string}
          */
-        ErrorSubCode: "destination_required" | "collection_not_found" | "path_suffix_exhausted" | "restore_name_exhausted" | "name_too_long" | "invalid_path";
+        ErrorSubCode: "destination_required" | "collection_not_found" | "path_suffix_exhausted" | "restore_name_exhausted" | "name_too_long" | "invalid_path" | "confirmation_required" | "aggregate_not_empty" | "library_layout_unsupported" | "parent_not_found" | "parent_not_allowed" | "parent_cycle" | "parent_too_deep";
         /** @description Body of every failed API request. Authorisation denials (401 unauthorized, 403 forbidden) also carry `reason`. A refusal whose rule the contract names also carries `sub_code`, so a client tells it apart without reading `message` (API-S-011). */
         ApiError: {
             code: components["schemas"]["ErrorCode"];
@@ -3528,6 +3548,26 @@ export interface components {
             library_id: string;
             /** @description The collection. */
             collection_id: string;
+            /** @description Explicit confirmation after reviewing the deletion preview; false is refused as confirmation_required. */
+            confirmed?: boolean;
+        } | {
+            /** @constant */
+            command: "delete_aggregate";
+            /** @description The library. */
+            library_id: string;
+            /** @description The aggregate UUID. */
+            aggregate_id: string;
+            /** @description Explicit confirmation after reviewing the deletion preview; false is refused as confirmation_required. */
+            confirmed?: boolean;
+        } | {
+            /** @constant */
+            command: "purge_aggregate";
+            /** @description The library. */
+            library_id: string;
+            /** @description The deleted aggregate UUID. */
+            aggregate_id: string;
+            /** @description Explicit confirmation; false is refused as confirmation_required. */
+            confirmed?: boolean;
         } | {
             /** @constant */
             command: "restore_files";
@@ -3557,10 +3597,39 @@ export interface components {
             /** @description Days, or null for the installation default. */
             retention_days: number | null;
         };
-        /** @description Body of POST /api/v1/recently-deleted/commands: the command envelope (scope `library:<library_id>`, expected_revision the library's current revision) and the command. */
+        /** @description Body of POST /api/v1/recently-deleted/commands: the command envelope (scope `library:<library_id>`, expected_revision the head version of the object the command changes or the library aggregate's head for library-level commands) and the command. */
         RecentlyDeletedCommand: {
             envelope: components["schemas"]["CommandEnvelope"];
             input: components["schemas"]["RecentlyDeletedCommandInput"];
+        };
+        /** @description Another aggregate (for example a virtual collection) that lists an affected file. */
+        OtherAggregateRef: {
+            /** @description The other aggregate's UUID. */
+            aggregate_id: string;
+            /** @description Its title shown to people. */
+            title: string;
+            /** @description Its aggregate type name (e.g. `virtual-collection`). */
+            kind: string;
+        };
+        /** @description Answer of GET /api/v1/recently-deleted/deletion-preview (API-S-039 Deleting an aggregate). */
+        DeletionPreview: {
+            /** @description The library. */
+            library_id: string;
+            /** @description The aggregate to be deleted. */
+            aggregate_id: string;
+            /** @description Number of files beneath this aggregate. */
+            file_count: number;
+            /** @description Number of descendant aggregates beneath this aggregate. */
+            aggregate_count: number;
+            /** @description Other aggregates (virtual collections) that list an affected file, capped at 1,000. */
+            other_aggregates: components["schemas"]["OtherAggregateRef"][];
+            /** @description Total count of other aggregates that list an affected file (may exceed 1,000). */
+            other_aggregates_total: number;
+        };
+        /** @description Body of POST /api/v1/files/metadata/registrations: CommandEnvelope (scope `library:<library_id>`, expected_revision the library aggregate's head version) and RegisterNamespaceRequest. */
+        RegisterNamespaceCommand: {
+            envelope: components["schemas"]["CommandEnvelope"];
+            input: components["schemas"]["RegisterNamespaceRequest"];
         };
         /** @description The answer of a Recently deleted command: the `CommandOutcome` fields (kind `committed`) and the command's result. A repeated operation_id of a command that changed something answers its first outcome from the catalog's receipt, without the restored collections. */
         RecentlyDeletedCommandOutcome: {
@@ -5802,24 +5871,24 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RegisterNamespaceRequest"];
+                "application/json": components["schemas"]["RegisterNamespaceCommand"];
             };
         };
         responses: {
-            /** @description The version published in the collection snapshot. */
+            /** @description The committed CommandOutcome with the version published on the library aggregate. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MetadataCommit"];
+                    "application/json": components["schemas"]["MetadataCommitOutcome"];
                 };
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["CommandConflict"];
             500: components["responses"]["Internal"];
             503: components["responses"]["FilesUnavailable"];
         };
@@ -6588,6 +6657,37 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LibraryCommandConflict"];
+            500: components["responses"]["Internal"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getDeletionPreview: {
+        parameters: {
+            query: {
+                /** @description The library. */
+                library_id: components["parameters"]["LibraryId"];
+                /** @description UUID v4 of the collection or folder aggregate to preview deletion for. */
+                aggregate_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deletion preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionPreview"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["Internal"];
             503: components["responses"]["Unavailable"];
         };

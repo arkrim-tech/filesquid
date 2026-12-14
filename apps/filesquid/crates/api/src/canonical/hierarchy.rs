@@ -36,6 +36,39 @@ use std::collections::{BTreeMap, BTreeSet};
 /// `parent_too_deep`.
 pub const MAX_PARENT_DEPTH: usize = 16;
 
+/// Most other aggregates (virtual collections) listed in a deletion preview (API-S-039
+/// **Deleting an aggregate**; owner decision 2026-12-11: "I confirm the 1,000 cap").
+pub const MAX_DELETION_PREVIEW_AGGREGATES: usize = 1_000;
+
+/// Another aggregate (for example a virtual collection) that lists an affected file.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OtherAggregateRef {
+    /// The other aggregate's UUID.
+    pub aggregate_id: String,
+    /// Its title shown to people.
+    pub title: String,
+    /// Its aggregate type name (e.g. `virtual-collection`).
+    pub kind: String,
+}
+
+/// Read-only preview of deleting an aggregate: how many files and aggregates sit beneath it
+/// and every other aggregate that lists an affected file, capped at
+/// [`MAX_DELETION_PREVIEW_AGGREGATES`] with the total count.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeletionPreview {
+    /// The aggregate to be deleted.
+    pub aggregate_id: String,
+    /// Number of files beneath this aggregate.
+    pub file_count: usize,
+    /// Number of descendant aggregates beneath this aggregate.
+    pub aggregate_count: usize,
+    /// Other aggregates that list at least one affected file, capped at
+    /// [`MAX_DELETION_PREVIEW_AGGREGATES`].
+    pub other_aggregates: Vec<OtherAggregateRef>,
+    /// Total number of other aggregates that list an affected file (may exceed the cap).
+    pub other_aggregates_total: usize,
+}
+
 /// The key of the top of the hierarchy in the children map.
 const TOP: &str = "";
 
@@ -545,6 +578,109 @@ impl LibraryIndex {
             .collect();
         record.set_members(kept)?;
         Ok(record)
+    }
+
+    /// Read-only preview of deleting the aggregate `aggregate_id`: counts all files and
+    /// aggregates beneath it and lists every virtual collection that lists an affected file,
+    /// capped at [`MAX_DELETION_PREVIEW_AGGREGATES`] with the total count. Returns `None`
+    /// when `aggregate_id` does not exist or is not an aggregate. Pure.
+    pub fn deletion_preview(&self, aggregate_id: &str) -> Option<DeletionPreview> {
+        let target = self.entries.get(aggregate_id)?;
+        if matches!(target.kind, EntryKind::File) {
+            return None;
+        }
+        let descendants = self.descendants_of(aggregate_id);
+        let mut affected_files = BTreeSet::new();
+        let mut aggregate_count = 0usize;
+        for id in descendants {
+            if let Some(entry) = self.entries.get(&id) {
+                match entry.kind {
+                    EntryKind::File => {
+                        affected_files.insert(id);
+                    }
+                    EntryKind::Aggregate(_) => aggregate_count += 1,
+                }
+            }
+        }
+        let mut others = self.other_aggregates_for(&affected_files, aggregate_id);
+        let other_aggregates_total = others.len();
+        others.truncate(MAX_DELETION_PREVIEW_AGGREGATES);
+        Some(DeletionPreview {
+            aggregate_id: aggregate_id.to_string(),
+            file_count: affected_files.len(),
+            aggregate_count,
+            other_aggregates: others,
+            other_aggregates_total,
+        })
+    }
+
+    /// Whether any live (unexpired, non-permanently-deleted) object in the index names
+    /// `aggregate_id` as its parent. Pure.
+    pub fn has_live_children(&self, aggregate_id: &str) -> bool {
+        !self.children(Some(aggregate_id)).is_empty()
+    }
+
+    /// Nearest ancestor `collection` of `item_id` that is not effectively deleted, walking at
+    /// most [`MAX_PARENT_DEPTH`] parent links; `None` when none is live. Pure.
+    pub fn nearest_live_collection(&self, item_id: &str) -> Option<String> {
+        let mut cursor = self.entries.get(item_id)?.parent_id.as_deref();
+        for _ in 0..MAX_PARENT_DEPTH {
+            let id = cursor?;
+            let entry = self.entries.get(id)?;
+            if entry.kind.is_type(TYPE_COLLECTION) && self.effective_deleted(id).is_none() {
+                return Some(id.to_string());
+            }
+            cursor = entry.parent_id.as_deref();
+        }
+        None
+    }
+
+    /// All descendant IDs beneath `root`, visiting each entry at most once. Pure.
+    fn descendants_of(&self, root: &str) -> BTreeSet<String> {
+        let mut visited = BTreeSet::new();
+        let mut stack: Vec<String> = self
+            .children(Some(root))
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        while let Some(id) = stack.pop() {
+            if visited.insert(id.clone()) {
+                for child in self.children(Some(&id)) {
+                    if !visited.contains(child) {
+                        stack.push(child.to_string());
+                    }
+                }
+            }
+        }
+        visited
+    }
+
+    /// Every virtual collection (other than `excluding`) that lists at least one file in
+    /// `affected_files`, sorted by aggregate ID. Pure.
+    fn other_aggregates_for(
+        &self,
+        affected_files: &BTreeSet<String>,
+        excluding: &str,
+    ) -> Vec<OtherAggregateRef> {
+        if affected_files.is_empty() {
+            return Vec::new();
+        }
+        self.entries
+            .values()
+            .filter(|entry| {
+                entry.id != excluding
+                    && entry.kind.is_type(TYPE_VIRTUAL_COLLECTION)
+                    && entry
+                        .members
+                        .iter()
+                        .any(|member| affected_files.contains(member))
+            })
+            .map(|entry| OtherAggregateRef {
+                aggregate_id: entry.id.clone(),
+                title: entry.name.clone(),
+                kind: TYPE_VIRTUAL_COLLECTION.to_string(),
+            })
+            .collect()
     }
 }
 

@@ -45,6 +45,8 @@ mod ids;
 mod memory;
 mod plan;
 mod policy;
+mod profile_apply;
+mod profile_catalog;
 mod query;
 pub mod route;
 mod schedule;
@@ -74,6 +76,7 @@ pub use policy::{
     MAX_EXPIRY_INTERVAL_MINUTES, MAX_RETENTION_DAYS, MIN_EXPIRY_INTERVAL_MINUTES,
     MIN_RETENTION_DAYS, RECOVERABLE_DAYS,
 };
+pub use profile_catalog::ProfileCatalog;
 pub use query::{Cursor, LibraryQuery, Page, QueryAnswer, QueryRequest};
 pub use schedule::ExpirySchedule;
 pub use service::LibraryService;

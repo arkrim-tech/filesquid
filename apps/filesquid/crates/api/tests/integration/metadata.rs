@@ -250,14 +250,30 @@ fn pairs(view: &Value) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Register `prefix` at `iri` as `kind` with `terms` in the rig's library.
-async fn register(rig: &FilesRig, prefix: &str, kind: &str, terms: Value) -> Answer {
+/// Register `prefix` at `iri` as `kind` with `terms` in the rig's library, expecting
+/// `expected_revision` on the library aggregate object.
+async fn register_at(
+    rig: &FilesRig,
+    prefix: &str,
+    kind: &str,
+    terms: Value,
+    op_id: &str,
+    expected_revision: &str,
+) -> Answer {
     let body = serde_json::json!({
-        "library_id": LIBRARY,
-        "prefix": prefix,
-        "iri": format!("https://example.org/{prefix}#"),
-        "kind": kind,
-        "terms": terms,
+        "envelope": {
+            "schema_version": 1,
+            "operation_id": op_id,
+            "expected_revision": expected_revision,
+            "scope": format!("library:{LIBRARY}"),
+        },
+        "input": {
+            "library_id": LIBRARY,
+            "prefix": prefix,
+            "iri": format!("https://example.org/{prefix}#"),
+            "kind": kind,
+            "terms": terms,
+        },
     });
     rig.post("/api/v1/files/metadata/registrations", body).await
 }
@@ -341,12 +357,25 @@ async fn unknown_dcterms_names_and_unregistered_prefixes_are_refused_without_a_v
 }
 
 #[tokio::test]
-async fn a_registered_namespace_accepts_its_terms_and_is_kept_in_the_snapshot_object() {
+async fn a_registered_namespace_accepts_its_terms_and_is_kept_in_the_library_aggregate() {
     let rig = FilesRig::new().await;
+    rig.seed_library_aggregate().await;
     let upload = upload(&rig, "a.txt", b"a", "").await;
-    let answer = register(&rig, "rico", "extension", serde_json::json!(["title"])).await;
+    let answer = register_at(
+        &rig,
+        "rico",
+        "extension",
+        serde_json::json!(["title"]),
+        "op-reg-rico",
+        "v1",
+    )
+    .await;
     assert_eq!(answer.status, StatusCode::OK, "{:?}", answer.json());
-    assert_eq!(answer.json()["object_id"], format!("urn:uuid:{LIBRARY}"));
+    assert_eq!(answer.json()["kind"], "committed");
+    assert_eq!(
+        answer.json()["result"]["object_id"],
+        format!("urn:uuid:{LIBRARY}")
+    );
     assert_eq!(
         set(&rig, &upload, "rico:title", "Fonds").await.status,
         StatusCode::OK
@@ -356,9 +385,17 @@ async fn a_registered_namespace_accepts_its_terms_and_is_kept_in_the_snapshot_ob
         400,
         "invalid_request",
     );
-    let again = register(&rig, "rico", "extension", serde_json::json!(["title"])).await;
+    let again = register_at(
+        &rig,
+        "rico",
+        "extension",
+        serde_json::json!(["title"]),
+        "op-reg-rico-2",
+        "v2",
+    )
+    .await;
     assert_error(&again, 409, "conflict");
-    let reserved = register(&rig, "dcterms", "custom", Value::Null).await;
+    let reserved = register_at(&rig, "dcterms", "custom", Value::Null, "op-reg-dc", "v2").await;
     assert_error(&reserved, 400, "invalid_request");
     let listed = rig
         .get(&format!(
@@ -367,18 +404,31 @@ async fn a_registered_namespace_accepts_its_terms_and_is_kept_in_the_snapshot_ob
         .await
         .json();
     assert_eq!(listed["namespaces"][0]["prefix"], "rico");
-    let snapshot = Object::open(rig.root.as_ref(), "snapshot")
+    let agg_root = format!("aggregates/{LIBRARY}");
+    let aggregate = Object::open(rig.root.as_ref(), &agg_root)
         .await
-        .expect("snapshot");
-    let state = snapshot.state(snapshot.head()).expect("state");
-    assert!(state.get("namespaces.md").is_some());
+        .expect("library aggregate");
+    let state = aggregate.state(aggregate.head()).expect("state");
+    assert!(state.get("metadata/namespaces.md").is_some());
+    assert!(Object::open(rig.root.as_ref(), "snapshot").await.is_err());
 }
 
 #[tokio::test]
 async fn a_term_name_is_offered_dcterms_first_then_schema_then_registered_namespaces() {
     let rig = FilesRig::new().await;
-    register(&rig, "rico", "extension", serde_json::json!(["title"])).await;
-    register(&rig, "mine", "custom", Value::Null).await;
+    rig.seed_library_aggregate().await;
+    let r1 = register_at(
+        &rig,
+        "rico",
+        "extension",
+        serde_json::json!(["title"]),
+        "op-term-rico",
+        "v1",
+    )
+    .await;
+    assert_eq!(r1.status, StatusCode::OK, "{:?}", r1.json());
+    let r2 = register_at(&rig, "mine", "custom", Value::Null, "op-term-mine", "v2").await;
+    assert_eq!(r2.status, StatusCode::OK, "{:?}", r2.json());
     let lookup =
         |name: &str| format!("/api/v1/files/metadata/terms?library_id={LIBRARY}&name={name}");
     let title = rig.get(&lookup("title")).await.json();

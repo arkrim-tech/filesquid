@@ -35,6 +35,8 @@ use super::service::{
 };
 use super::snapshot::CopyReport;
 use crate::auth::Principal;
+use crate::canonical::objects::discover_library_id;
+use crate::canonical::refusal::{ProfileError, LAYOUT_MESSAGE};
 use crate::canonical::{snapshot_library_id, CanonicalError};
 use crate::envelope::NEW_REVISION;
 use crate::library::mint_uuid_v4;
@@ -98,6 +100,10 @@ pub struct LibraryCommands<L: LibraryLocations> {
     /// destination while the copy runs, and no rename lands between an open's revision check
     /// and its revision advance.
     binding: tokio::sync::Mutex<()>,
+    /// Temporary compatibility bridge for hosts whose SQLite catalog still writes `snapshot/`
+    /// before Wave 4 Task `DE-1.10` moves `SqliteCatalog` to the aggregate layout. Always
+    /// `false` by default so `snapshot/` is refused as `library_layout_unsupported`.
+    allow_legacy_snapshot: bool,
 }
 
 impl<L: LibraryLocations> std::fmt::Debug for LibraryCommands<L> {
@@ -115,7 +121,16 @@ impl<L: LibraryLocations> LibraryCommands<L> {
             open: Mutex::new(HashMap::new()),
             registry: None,
             binding: tokio::sync::Mutex::new(()),
+            allow_legacy_snapshot: false,
         }
+    }
+
+    /// Temporary bridge until Wave 4 Task `DE-1.10` migrates `SqliteCatalog` to the aggregate
+    /// layout: when `allow` is `true`, opening a folder that holds a legacy `snapshot/` object
+    /// falls back to reading its library ID instead of refusing `library_layout_unsupported`.
+    pub fn with_legacy_snapshot_open(mut self, allow: bool) -> Self {
+        self.allow_legacy_snapshot = allow;
+        self
     }
 
     /// These commands, remembering each library they bind in `registry` and answering the
@@ -520,18 +535,11 @@ impl<L: LibraryLocations> LibraryCommands<L> {
         Ok(())
     }
 
-    /// `request` naming the library the folder's collection snapshot belongs to, so opening a
+    /// `request` naming the library the folder's `library` aggregate belongs to, so opening a
     /// moved or copied folder answers its own library rather than a new ID, and a second
-    /// folder of an open library is refused by [`Self::plan_binding`] (ADR 041 Decision 6). A
-    /// folder without a snapshot is left as the request names it. Reads the location's
-    /// snapshot head.
-    ///
-    /// # Errors
-    ///
-    /// `library_mismatch` when the request names another library than the snapshot's;
-    /// `snapshot_unreadable` when the folder holds a snapshot that cannot be read, so a
-    /// damaged or partly copied folder never opens under another ID; `unavailable` when the
-    /// storage cannot be reached now.
+    /// folder of an open library is refused by [`Self::plan_binding`] (ADR 041 Decision 6,
+    /// ADR 042 Decision 9). A storage root holding an OCFL object at `snapshot/` is refused
+    /// as `library_layout_unsupported` without reading or changing it (ADR 042 Decision 13).
     async fn named_by_snapshot(
         &self,
         request: LocationRequest,
@@ -540,9 +548,15 @@ impl<L: LibraryLocations> LibraryCommands<L> {
         let Ok(root) = self.location(&request.location_id) else {
             return Ok(request);
         };
-        let named = snapshot_library_id(root.backend.as_ref())
-            .await
-            .map_err(|err| snapshot_refusal(&err))?;
+        let named = match discover_library_id(root.backend.as_ref()).await {
+            Ok(id) => id,
+            Err(ProfileError::LayoutUnsupported) if self.allow_legacy_snapshot => {
+                snapshot_library_id(root.backend.as_ref())
+                    .await
+                    .map_err(|err| snapshot_refusal(&err))?
+            }
+            Err(err) => return Err(layout_refusal(&err)),
+        };
         let Some(named) = named.and_then(|id| LibraryId::new(id).ok()) else {
             return Ok(request);
         };
@@ -834,6 +848,22 @@ async fn read_free_spaces(
             tracing::warn!(target: super::LOG_TARGET, error = %err, "free space read failed");
             vec![FreeSpace::VolumeUnreadable; count]
         }
+    }
+}
+
+/// The refusal of an open whose folder's layout or library aggregate could not be read:
+/// `library_layout_unsupported` for a storage root holding `snapshot/`, `unavailable` when
+/// the storage is unreachable now (a retry may succeed), else `snapshot_unreadable`. Pure.
+fn layout_refusal(err: &ProfileError) -> LocalLibraryError {
+    match err {
+        ProfileError::LayoutUnsupported => {
+            LocalLibraryError::refused("library_layout_unsupported", LAYOUT_MESSAGE)
+        }
+        ProfileError::Canonical(canonical) => snapshot_refusal(canonical),
+        _ => LocalLibraryError::refused(
+            "snapshot_unreadable",
+            "That folder's library aggregate cannot be read.",
+        ),
     }
 }
 
