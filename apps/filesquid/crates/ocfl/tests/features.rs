@@ -27,6 +27,8 @@ mod content;
 mod copy_warning_steps;
 #[path = "support/counting_backend.rs"]
 mod counting;
+#[path = "support/discovery_steps.rs"]
+mod discovery_steps;
 #[path = "support/enumerate.rs"]
 mod enumerate;
 #[path = "support/enumerate_steps.rs"]
@@ -120,6 +122,7 @@ struct OcflWorld {
     copy_warning: copy_warning_steps::CopyWarningState,
     bound_order: bound_order_steps::BoundOrderState,
     stage_file: stage_file_steps::StageFileState,
+    discovery: discovery_steps::DiscoveryState,
     cli: cli_steps::CliState,
 }
 

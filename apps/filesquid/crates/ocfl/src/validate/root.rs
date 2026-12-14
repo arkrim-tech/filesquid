@@ -25,7 +25,7 @@ const LOGS_DIR: &str = "logs";
 /// extensions registry (https://ocfl.github.io/extensions/), plus
 /// `initial`, which the registry reserves for an optional initial
 /// extension. A name outside this list is a warning, never an error.
-const REGISTERED_EXTENSIONS: [&str; 13] = [
+pub(crate) const REGISTERED_EXTENSIONS: [&str; 13] = [
     "0001-digest-algorithms",
     "0002-flat-direct-storage-layout",
     "0003-hash-and-id-n-tuple-storage-layout",

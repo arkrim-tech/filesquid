@@ -178,6 +178,11 @@ path = "tests/integration/cli_commands.rs"
 required-features = ["fs"]
 
 [[test]]
+name = "integration_bounded_discovery"
+path = "tests/integration/bounded_discovery.rs"
+required-features = ["fs"]
+
+[[test]]
 name = "features"
 path = "tests/features.rs"
 harness = false

@@ -27,6 +27,12 @@ pub const MAX_WALK_DEPTH: usize = 64;
 /// Most directory entries one filesystem listing visits.
 pub const MAX_WALK_ENTRIES: usize = 1_000_000;
 
+/// Most entries (files and sub-directories combined) read from a single
+/// directory level during one-level listings and bounded object-root
+/// discovery (OCFL-S-004). Sized above 1,000,000 so a flat directory holding
+/// 1,000,000 objects plus library objects is accepted (API-S-026).
+pub const MAX_DIR_ENTRIES: usize = 1_050_000;
+
 /// Largest multipart part: 64 MiB. Within S3's 5 MiB to 5 GiB part range and
 /// small enough to hold in a `wasm32` worker. Reads stay at
 /// [`MAX_CHUNK_BYTES`].
@@ -142,6 +148,17 @@ pub struct ListPage {
     pub next: Option<StorageKey>,
 }
 
+/// Immediate entries of one directory level, in lexical byte order, without
+/// descending into sub-directories (OCFL-S-004).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DirEntries {
+    /// Immediate file names (single path segments, no `/`), in lexical order.
+    pub files: Vec<String>,
+    /// Immediate sub-directory names (single path segments, no `/`), in
+    /// lexical order.
+    pub dirs: Vec<String>,
+}
+
 /// Identifier of an open multipart upload.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UploadId(String);
@@ -246,6 +263,30 @@ pub(crate) fn check_list_request(prefix: &str, limit: usize) -> Result<(), Stora
         });
     }
     Ok(())
+}
+
+/// Validate a one-level directory listing or hierarchy-level request and
+/// return the normalized directory prefix (`""` for the root, otherwise
+/// ending with `'/'`).
+pub(crate) fn check_dir_request(prefix: &str, max_entries: usize) -> Result<String, StorageError> {
+    validate_prefix(prefix)?;
+    if max_entries == 0 {
+        return Err(StorageError::InvalidArgument {
+            reason: "directory entry bound must be at least 1".to_string(),
+        });
+    }
+    if max_entries > MAX_DIR_ENTRIES {
+        return Err(StorageError::LimitExceeded {
+            what: "entries in one directory level",
+            limit: MAX_DIR_ENTRIES as u64,
+        });
+    }
+    let dir = prefix.strip_suffix('/').unwrap_or(prefix);
+    if dir.is_empty() {
+        Ok(String::new())
+    } else {
+        Ok(format!("{dir}/"))
+    }
 }
 
 /// Cut one page from keys already sorted in lexical byte order: keys under

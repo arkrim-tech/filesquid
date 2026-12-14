@@ -60,15 +60,15 @@ use super::backend::StorageBackend;
 use super::error::StorageError;
 use super::key::{validate_prefix, StorageKey};
 use super::types::{
-    check_list_request, check_precondition, check_put_size, paginate, ByteRange, CompletedPart,
-    ETag, ListPage, ObjectMeta, Precondition, UploadId,
+    check_dir_request, check_list_request, check_precondition, check_put_size, paginate, ByteRange,
+    CompletedPart, DirEntries, ETag, ListPage, ObjectMeta, Precondition, UploadId,
 };
-use audit::audit_tree;
+use audit::{audit_dir_level, audit_tree};
 use files::{hash_file, read_range, write_atomic, Parent, Publish};
 use lock::{lock_path, RootLock};
 use paths::{confined_path, key_path, resolve_path};
 use uploads::uploads_path;
-use walk::walk_keys;
+use walk::{read_dir_level, walk_keys};
 
 /// A [`StorageBackend`] over a directory on the local filesystem.
 #[derive(Debug)]
@@ -333,6 +333,33 @@ impl FsBackend {
         audit_tree(start, key_prefix)
     }
 
+    /// Blocking body of [`StorageBackend::check_hierarchy_level`]: under the
+    /// root lock, audit only the immediate entries of `prefix`.
+    fn check_hierarchy_level_blocking(
+        &self,
+        prefix: &str,
+        max_entries: usize,
+    ) -> Result<(), StorageError> {
+        check_dir_request(prefix, max_entries)?;
+        let dir = prefix.strip_suffix('/').unwrap_or(prefix);
+        let _lock = self.lock()?;
+        let start = confined_path(&self.root, dir)?;
+        audit_dir_level(start, dir, max_entries)
+    }
+
+    /// Blocking body of [`StorageBackend::list_dir`]: read only the immediate
+    /// entries of `prefix` without descending into sub-directories.
+    fn list_dir_blocking(
+        &self,
+        prefix: &str,
+        max_entries: usize,
+    ) -> Result<DirEntries, StorageError> {
+        check_dir_request(prefix, max_entries)?;
+        let dir = prefix.strip_suffix('/').unwrap_or(prefix);
+        let start = confined_path(&self.root, dir)?;
+        read_dir_level(start, max_entries)
+    }
+
     /// Blocking body of [`StorageBackend::delete`]: remove the file, then
     /// prune directories it leaves empty, stopping at the root.
     fn delete_blocking(&self, key: &StorageKey) -> Result<(), StorageError> {
@@ -381,6 +408,18 @@ impl StorageBackend for FsBackend {
 
     async fn check_hierarchy(&self, prefix: &str) -> Result<(), StorageError> {
         self.check_hierarchy_blocking(prefix)
+    }
+
+    async fn check_hierarchy_level(
+        &self,
+        prefix: &str,
+        max_entries: usize,
+    ) -> Result<(), StorageError> {
+        self.check_hierarchy_level_blocking(prefix, max_entries)
+    }
+
+    async fn list_dir(&self, prefix: &str, max_entries: usize) -> Result<DirEntries, StorageError> {
+        self.list_dir_blocking(prefix, max_entries)
     }
 
     async fn put(&self, key: &StorageKey, bytes: &[u8]) -> Result<ObjectMeta, StorageError> {

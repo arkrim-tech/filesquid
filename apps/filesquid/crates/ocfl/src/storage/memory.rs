@@ -2,14 +2,16 @@
 //! every target, `wasm32` included. It is not a canonical store.
 
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Bound;
 use std::sync::{Mutex, MutexGuard};
 
 use super::backend::StorageBackend;
 use super::error::StorageError;
 use super::key::StorageKey;
 use super::types::{
-    check_list_request, check_part, check_part_order, check_precondition, check_put_size, paginate,
-    ByteRange, CompletedPart, ETag, ListPage, ObjectMeta, Precondition, UploadId, MAX_OBJECT_BYTES,
+    check_dir_request, check_list_request, check_part, check_part_order, check_precondition,
+    check_put_size, paginate, ByteRange, CompletedPart, DirEntries, ETag, ListPage, ObjectMeta,
+    Precondition, UploadId, MAX_OBJECT_BYTES,
 };
 
 /// A [`StorageBackend`] that keeps every object in process memory.
@@ -166,12 +168,22 @@ impl StorageBackend for MemoryBackend {
     ) -> Result<ListPage, StorageError> {
         check_list_request(prefix, limit)?;
         let state = self.lock()?;
-        paginate(
-            state.objects.keys().map(String::as_str),
-            prefix,
-            start_after,
-            limit,
-        )
+        let start = match start_after {
+            Some(after) if after.as_str() >= prefix => Bound::Excluded(after.as_str()),
+            _ => Bound::Included(prefix),
+        };
+        let iter = state
+            .objects
+            .range::<str, _>((start, Bound::Unbounded))
+            .map(|(k, _)| k.as_str())
+            .take_while(|k| k.starts_with(prefix));
+        paginate(iter, prefix, start_after, limit)
+    }
+
+    async fn list_dir(&self, prefix: &str, max_entries: usize) -> Result<DirEntries, StorageError> {
+        let dir_prefix = check_dir_request(prefix, max_entries)?;
+        let state = self.lock()?;
+        list_dir_from_map(&state.objects, &dir_prefix, max_entries)
     }
 
     async fn delete(&self, key: &StorageKey) -> Result<(), StorageError> {
@@ -238,4 +250,51 @@ impl StorageBackend for MemoryBackend {
         let removed = self.lock()?.uploads.remove(upload.as_str());
         removed.map(|_| ()).ok_or_else(|| unknown(upload))
     }
+}
+
+/// Collect the immediate files and sub-directories of `dir_prefix` from a
+/// sorted map in `O(k log N)` time, jumping directly past every
+/// sub-directory's keys without reading inside it.
+fn list_dir_from_map(
+    objects: &BTreeMap<String, Vec<u8>>,
+    dir_prefix: &str,
+    max_entries: usize,
+) -> Result<DirEntries, StorageError> {
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    let mut cursor = dir_prefix.to_string();
+    for _ in 0..=max_entries {
+        let Some(key) = objects
+            .range::<str, _>((Bound::Included(cursor.as_str()), Bound::Unbounded))
+            .next()
+            .map(|(k, _)| k.as_str())
+        else {
+            return Ok(DirEntries { files, dirs });
+        };
+        let Some(rest) = key.strip_prefix(dir_prefix) else {
+            return Ok(DirEntries { files, dirs });
+        };
+        if files.len().saturating_add(dirs.len()) >= max_entries {
+            return Err(StorageError::LimitExceeded {
+                what: "entries in one directory level",
+                limit: max_entries as u64,
+            });
+        }
+        match rest.split_once('/') {
+            Some((dir, _)) => {
+                dirs.push(dir.to_string());
+                // '/' is 0x2F and '0' is 0x30: every key under `dir/` is
+                // strictly less than `{dir_prefix}{dir}0`, with no byte in between.
+                cursor = format!("{dir_prefix}{dir}0");
+            }
+            None => {
+                files.push(rest.to_string());
+                cursor = format!("{key}\0");
+            }
+        }
+    }
+    Err(StorageError::LimitExceeded {
+        what: "entries in one directory level",
+        limit: max_entries as u64,
+    })
 }

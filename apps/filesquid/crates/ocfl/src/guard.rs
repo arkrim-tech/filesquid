@@ -96,13 +96,8 @@ pub async fn check_storage_root<B: StorageBackend>(backend: &B) -> Result<(), Oc
     checked_layout(backend).await.map(|_| ())
 }
 
-/// Run [`check_storage_root`] and return what its one listing learned, so
-/// object discovery (IO-0.4) needs no second walk of the storage root.
-///
-/// # Errors
-///
-/// As [`check_storage_root`].
-pub(crate) async fn checked_layout<B: StorageBackend>(backend: &B) -> Result<Layout, OcflError> {
+/// Run [`check_storage_root`] and return what its one listing learned.
+async fn checked_layout<B: StorageBackend>(backend: &B) -> Result<Layout, OcflError> {
     backend.check_hierarchy("").await?;
     let layout = scan_layout(backend).await?;
     match layout.forbidden_git_parent() {
@@ -210,7 +205,7 @@ fn listing_fault(reason: String) -> OcflError {
 
 /// What the storage-root scan learned about the hierarchy: pure data, no I/O.
 #[derive(Debug, Default)]
-pub(crate) struct Layout {
+struct Layout {
     /// Directories (keys without a trailing `/`) that hold an object
     /// declaration.
     object_roots: BTreeSet<String>,
@@ -266,13 +261,15 @@ impl Layout {
 
     /// The names of the `0=` files directly in the storage root (at most
     /// [`MAX_DECLARATION_ENTRIES`] of them).
-    pub(crate) fn root_declaration_names(&self) -> impl Iterator<Item = &str> {
+    #[cfg(test)]
+    fn root_declaration_names(&self) -> impl Iterator<Item = &str> {
         self.root_declarations.iter().map(String::as_str)
     }
 
     /// How many `0=` files are directly in the storage root, when that is
     /// more than [`MAX_DECLARATION_ENTRIES`]; `None` otherwise.
-    pub(crate) fn root_declaration_overflow(&self) -> Option<usize> {
+    #[cfg(test)]
+    fn root_declaration_overflow(&self) -> Option<usize> {
         (self.root_declaration_count > MAX_DECLARATION_ENTRIES)
             .then_some(self.root_declaration_count)
     }
@@ -280,7 +277,8 @@ impl Layout {
     /// The outermost object roots, in lexical order: directories holding an
     /// object declaration that are not inside another object. An object
     /// declared at the storage root itself is reported as `""`, alone.
-    pub(crate) fn outermost_object_roots(&self) -> Vec<String> {
+    #[cfg(test)]
+    fn outermost_object_roots(&self) -> Vec<String> {
         self.object_roots
             .iter()
             .filter(|dir| !self.inside_an_object(dir))

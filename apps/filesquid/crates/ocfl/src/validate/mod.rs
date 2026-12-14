@@ -42,6 +42,7 @@ mod content;
 mod listing;
 mod report;
 mod root;
+mod storage_root;
 mod versions;
 mod warnings;
 
@@ -51,6 +52,7 @@ use root::{check_declaration, check_root_entries, read_root_inventory, ReadInven
 use versions::check_versions;
 
 pub use report::{Finding, ValidationReport};
+pub use storage_root::validate_storage_root;
 
 use crate::read::small::root_dir;
 use crate::read::ReadError;
