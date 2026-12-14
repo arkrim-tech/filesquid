@@ -2,13 +2,22 @@
 
 Branch `feat/de-f3.1-macos-dmg-overlay`. Module row [DE-F3.1](../plan.md) of global [Task FS-3.1](../../../../../../resources/implementation-plan.md#task-fs-3.1).
 
-**The row is open.** Owner decision 2026-11-11, verbatim: "yes run DE-F3.1, I'll do my own manual mac and windows testing". Extended 2026-12-10 (owner decision, verbatim: "Bundle in the MVP DMG"): the app bundle carries its own libvips, so the libvips bundling, the inventory of the bundled app and the Bash 3.2 compatibility of the inventory script are part of this row too. This work was done on Linux. Everything below up to the heading "Owner's macOS test steps" was run on Linux. Nothing under that heading has been run. The DE-F3.1 box and the Task FS-3.1 box stay unticked until the owner's macOS run passes.
+**Status: Done (macOS verification complete, 2026-12-13).** The earlier Linux work (overlay configuration, icons, `bundle-libvips.sh`, `linked-inventory.sh`, `filesquid-native` bundle-only `libvips` lookup and `VIPSHOME` isolation, and Linux WebKitGTK branding spec) has now been executed and verified on macOS `26.7.3` (`arm64`, stock `/bin/bash` `3.2.57`), including the real unsigned `.dmg` build, ad-hoc signature verification, Mach-O load-path audit, bundled `libvips` worker execution, real macOS ADR 011 linked inventory, WKWebView packaged-window branding and Shadow DOM CSS test, and the macOS install guide ([`docs/install-macos.md`](../../../../../../docs/install-macos.md)).
+
+### Owner bug fix included in this close-out: Shadow DOM CSS under CSP
+
+During manual macOS DMG testing, the owner reported that the packaged app rendered unstyled HTML because `tauri.conf.json` omitted `style-src` from `app.security.csp` and `app.security.devCsp`. All `@filesquid/ui` custom elements dynamically create `<style>` elements inside their Shadow DOM (`style.textContent = ...`), which WKWebView blocked when `style-src` fell back to `default-src 'self'`.
+
+- **Failing test first (TDD):** added `the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts` in [`tests/integration/distribution_overlay.rs`](../../tests/integration/distribution_overlay.rs), asserting that both `csp` and `devCsp` declare `style-src` with `'self'` and `'unsafe-inline'` (plus the two Vite dev origins in `devCsp`) while neither allows `'unsafe-inline'` in `default-src` or `script-src`. Before the fix, it failed with `csp must declare style-src for Shadow DOM styles`.
+- **Implementation:** added `style-src 'self' 'unsafe-inline';` to `csp` and `style-src 'self' 'unsafe-inline' http://127.0.0.1:5173 http://127.0.0.1:5174;` to `devCsp` in [`tauri.conf.json`](../../tauri.conf.json).
+- **Packaged-window CSS proof:** updated [`tests/e2e/specs/branding.e2e.mjs`](../../tests/e2e/specs/branding.e2e.mjs) to assert `getComputedStyle(first(".brand")).display === "flex"` on a framed route (`#/settings`), proving Shadow DOM `<style>` elements apply in WKWebView (and confirming that on `#/` with no library open, `:host([frameless]) nav { display: none; }` hides the sidebar as designed).
 
 ## What changed
 
 - [`tauri.filesquid.json`](../../tauri.filesquid.json) (new): the `filesquid` overlay. It sets `productName` "FileSquid", `identifier` `tech.filesquid.desktop`, the window title, `build.frontendDist` `../../ui/dist` with its build and dev commands, and `bundle.icon`.
 - [`tauri.bundle.macos-dmg.json`](../../tauri.bundle.macos-dmg.json) (new): the bundling overlay of the macOS disk image. `bundle.active` true, `bundle.targets` `["dmg"]`, `bundle.macOS.signingIdentity` `-` (ad hoc), `bundle.macOS.hardenedRuntime` false. It carries no brand, so another distribution passes its own overlay first and this one second.
-- [`tauri.conf.json`](../../tauri.conf.json) is unchanged: `bundle.active` stays false, so no build makes an installer unless the bundling overlay is named. Neither overlay is a `tauri.<platform>.conf.json`, so the CLI merges nothing on its own.
+- [`tauri.conf.json`](../../tauri.conf.json): `bundle.active` stays false, so no build makes an installer unless the bundling overlay is named. Neither overlay is a `tauri.<platform>.conf.json`, so the CLI merges nothing on its own. Added `style-src 'self' 'unsafe-inline';` to `app.security.csp` and `style-src 'self' 'unsafe-inline' http://127.0.0.1:5173 http://127.0.0.1:5174;` to `app.security.devCsp` so Shadow DOM `<style>` elements render in WKWebView without widening `default-src` or `script-src`.
+- [`docs/install-macos.md`](../../../../../../docs/install-macos.md) (new) and [`docs/README.md`](../../../../../../docs/README.md): macOS early-access install guide (download, mount DMG, drag to Applications, Gatekeeper `System Settings -> Privacy & Security -> Open Anyway`, create first library, and optional Terminal verification commands executed on macOS).
 - [`icons/`](../../icons/): `app-icon.svg` (new) is the FileSquid mark of the UI package on a white rounded square. `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png` and `icon.icns` were generated from it with `npx tauri icon`. They replace three placeholder squares.
 - [`scripts/linked-inventory.sh`](../../scripts/linked-inventory.sh) (new): the linked inventory for the ADR 011 review. It reads ELF files with `readelf -d` and Mach-O files with `otool`, which parse them without running them, and never runs a program of the subject or of the inspected libvips installation.
 - [`scripts/bundle-libvips.sh`](../../scripts/bundle-libvips.sh) (new, macOS only): copies libvips and every library it links (not macOS's own) into a staging `Frameworks` folder, rewrites each copy's install name and references to `@executable_path/../Frameworks/<file>`, signs each copy ad hoc, refuses ImageMagick, stages no libvips loader module, and writes `tauri.bundle.libvips.json`, the overlay whose `bundle.macOS.files` puts the copies in the app's `Contents/Frameworks`.
@@ -32,16 +41,17 @@ No file under the desktop crate's `src/` changed; in `filesquid-native` only the
 
 ## ADR 035 Decision 3: Unsigned early-access DMG
 
-| Constraint | Proof on Linux | Left for macOS |
+| Constraint | Proof on Linux | Proof on macOS (2026-12-13) |
 |---|---|---|
-| A `.dmg` built by the Tauri bundler | `the_dmg_overlay_builds_a_dmg_and_no_other_installer`; the CLI accepts the overlay | Building it (step 1) |
-| Not signed with a Developer ID, not notarized | `the_dmg_overlay_signs_ad_hoc_and_never_with_a_developer_id` (no `providerShortName`) | `codesign` and `spctl` output (step 2) |
-| An ad-hoc signature so it launches on Apple silicon | `signingIdentity` is `-` in the overlay; the CLI accepts it and refuses a non-string | `Signature=adhoc` (step 2), a launch on Apple silicon (step 3) |
-| No updater (Task 8.5) | `the_dmg_overlay_configures_no_updater` | |
-| The app shows no early-access label | Packaged-window spec, test 4 | Same spec on macOS (step 4), and by eye in the installed app (step 3) |
-| About states "This macOS build is not signed or notarised by Apple yet." | Packaged-window spec, test 3 | Same |
-| The app carries its own libvips and loads only that copy | `integration_bundle_libvips` (13 tests, stand-in `otool`, `install_name_tool` and `codesign`); `unit_media` (5 tests: bundle candidates, `VIPSHOME`); the CLI accepts the generated overlay and rejects a wrong value type | Staging with the real tools (step 1), `otool -L` of the app's copies (step 3), a thumbnail with Homebrew's libvips moved away (step 5) |
-| No ImageMagick in the bundle (ADR 006) | `it_refuses_a_libvips_that_links_imagemagick`; no loader module is staged | The inventory of the app (step 7) |
+| A `.dmg` built by the Tauri bundler | `the_dmg_overlay_builds_a_dmg_and_no_other_installer`; the CLI accepts the overlay | Built `FileSquid_0.1.0_aarch64.dmg` (22.39 MiB) with `filesquid`, `macos-dmg`, and `libvips` overlays |
+| Not signed with a Developer ID, not notarized | `the_dmg_overlay_signs_ad_hoc_and_never_with_a_developer_id` (no `providerShortName`) | `codesign -dv` reports `Signature=adhoc`, `TeamIdentifier=not set`; `spctl --assess` reports `rejected` (exit 3) |
+| An ad-hoc signature so it launches on Apple silicon | `signingIdentity` is `-` in the overlay; the CLI accepts it and refuses a non-string | `codesign --verify --deep --strict --verbose=2 FileSquid.app` validated all 67 Frameworks and exited 0 (`valid on disk`, `satisfies its Designated Requirement`) |
+| No updater (Task 8.5) | `the_dmg_overlay_configures_no_updater` | Confirmed in release DMG bundle |
+| The app shows no early-access label | Packaged-window spec, test 4 | `branding.e2e.mjs` passed 5/5 on macOS `webkit 605.1.15` (WKWebView) |
+| About states "This macOS build is not signed or notarised by Apple yet." | Packaged-window spec, test 3 | `branding.e2e.mjs` passed 5/5 on macOS `webkit 605.1.15` (WKWebView) |
+| Shadow DOM CSS renders in WKWebView | `the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts` | `branding.e2e.mjs` asserts `getComputedStyle(first(".brand")).display === "flex"` in macOS WKWebView |
+| The app carries its own libvips and loads only that copy | `integration_bundle_libvips` (13 tests, stand-in tools); `unit_media` (5 tests) | `bundle-libvips.sh` staged 67 libraries under `/bin/bash` 3.2.57; `otool -L` across executable and all 67 dylibs found 0 `/opt/homebrew` or `/usr/local` refs; `--filesquid-media-worker` with `DYLD_PRINT_LIBRARIES=1` loaded all 67 Frameworks from `FileSquid.app/Contents/Frameworks/` and 0 external libraries, resizing a PNG to 32x32 |
+| No ImageMagick in the bundle (ADR 006) | `it_refuses_a_libvips_that_links_imagemagick`; no loader module is staged | `linked-inventory.sh` on mounted `FileSquid.app` exited 0 with `finding none -`; worker `probe` returned `{"libvips":"8.19.0","magick_blocked":true,"ok":true}` |
 
 `signingIdentity: "-"` is the ad-hoc pseudo-identity of the Tauri macOS signing guide (`https://v2.tauri.app/distribute/sign/macos/`). The Linux build of the CLI does not contain the macOS signing code, so only its configuration check could be run here.
 
@@ -378,7 +388,159 @@ Exit status 2 is the script working as intended: Ubuntu's libvips package carrie
 5. **The About statement names macOS on every OS.** `settingsBuildNote` is shown unconditionally, so a Linux or Windows build (DE-F3.3) will also say "This macOS build…". That is work for the UI lane.
 6. **Bash 3.2 was not run here** (above): step 6 runs both scripts' tests under macOS's `/bin/bash`.
 
-## Owner's macOS test steps (not executed here)
+## Evidence (run on macOS 26.7.3, arm64, `/bin/bash` 3.2.57)
+
+### 1. Stage `libvips` for the macOS app bundle
+
+Command: `/bin/bash apps/filesquid/crates/desktop/scripts/bundle-libvips.sh --out <out>` (against Homebrew `vips` `8.19.0`, which compiles ImageMagick as a loadable module rather than linking it into `libvips.42.dylib`):
+
+```text
+bundle-libvips: staged 67 libraries in <out>/Frameworks
+bundle-libvips: overlay <out>/tauri.bundle.libvips.json
+EXIT=0
+```
+
+### 2. Build the unsigned early-access `.dmg`
+
+Command: `cd apps/filesquid/ui && env -u APPLE_SIGNING_IDENTITY -u APPLE_CERTIFICATE npm run desktop:build -- --config tauri.filesquid.json --config tauri.bundle.macos-dmg.json --config <out>/tauri.bundle.libvips.json`
+
+```text
+    Finished `release` profile [optimized] target(s) in 42.44s
+       Built application at: <target>/release/filesquid-desktop
+    Bundling FileSquid.app (<target>/release/bundle/macos/FileSquid.app)
+     Signing with identity "-"
+Signing with identity "-"
+Signing <target>/release/bundle/macos/FileSquid.app/Contents/MacOS/filesquid-desktop
+<target>/release/bundle/macos/FileSquid.app/Contents/MacOS/filesquid-desktop: replacing existing signature
+Signing with identity "-"
+Signing <target>/release/bundle/macos/FileSquid.app
+<target>/release/bundle/macos/FileSquid.app: replacing existing signature
+        Warn skipping app notarization, no APPLE_ID & APPLE_PASSWORD & APPLE_TEAM_ID or APPLE_API_KEY & APPLE_API_ISSUER & APPLE_API_KEY_PATH environment variables found
+    Bundling FileSquid_0.1.0_aarch64.dmg (<target>/release/bundle/dmg/FileSquid_0.1.0_aarch64.dmg)
+     Running bundle_dmg.sh
+    Cleaning <target>/release/bundle/macos/FileSquid.app
+    Finished 1 bundle at:
+        <target>/release/bundle/dmg/FileSquid_0.1.0_aarch64.dmg (22.39 MiB)
+```
+
+Note: when `bundle.targets` is `["dmg"]` alone, Tauri cleans `bundle/macos/FileSquid.app` after packing the disk image, so verification mounts the `.dmg` with `hdiutil attach -nobrowse -readonly -mountpoint <mount> <target>/release/bundle/dmg/FileSquid_0.1.0_aarch64.dmg` and detaches with `hdiutil detach <mount>` afterwards.
+
+### 3. Verify ad-hoc signature, Gatekeeper status, and Mach-O load paths
+
+```text
+=== codesign -dv ===
+Executable=<mount>/FileSquid.app/Contents/MacOS/filesquid-desktop
+Identifier=tech.filesquid.desktop
+Format=app bundle with Mach-O thin (arm64)
+CodeDirectory v=20400 size=57615 flags=0x2(adhoc) hashes=1794+3 location=embedded
+Signature=adhoc
+Info.plist entries=14
+TeamIdentifier=not set
+Sealed Resources version=2 rules=13 files=68
+=== codesign --verify --deep --strict --verbose=2 ===
+(all 67 Contents/Frameworks/*.dylib prepared and validated)
+<mount>/FileSquid.app: valid on disk
+<mount>/FileSquid.app: satisfies its Designated Requirement
+verify_exit=0
+=== spctl --assess --type execute -vv ===
+<mount>/FileSquid.app: rejected
+spctl_exit=3
+=== external non-Apple dylibs check (filesquid-desktop + all 67 Frameworks) ===
+(0 external /opt/homebrew or /usr/local references)
+=== otool -L FileSquid.app/Contents/Frameworks/libvips.42.dylib (first 15 lines) ===
+<mount>/FileSquid.app/Contents/Frameworks/libvips.42.dylib:
+	@executable_path/../Frameworks/libvips.42.dylib (compatibility version 64.0.0, current version 64.0.0)
+	@executable_path/../Frameworks/libglib-2.0.0.dylib (compatibility version 9001.0.0, current version 9001.2.0)
+	@executable_path/../Frameworks/libintl.8.dylib (compatibility version 13.0.0, current version 13.6.0)
+	@executable_path/../Frameworks/libgio-2.0.0.dylib (compatibility version 9001.0.0, current version 9001.2.0)
+	@executable_path/../Frameworks/libgobject-2.0.0.dylib (compatibility version 9001.0.0, current version 9001.2.0)
+	@executable_path/../Frameworks/libgmodule-2.0.0.dylib (compatibility version 9001.0.0, current version 9001.2.0)
+	/usr/lib/libexpat.1.dylib (compatibility version 7.0.0, current version 8.0.0)
+	/usr/lib/libz.1.dylib (compatibility version 1.0.0, current version 1.2.12)
+	@executable_path/../Frameworks/libarchive.13.dylib (compatibility version 22.0.0, current version 22.11.0)
+	@executable_path/../Frameworks/libfftw3.3.dylib (compatibility version 11.0.0, current version 11.11.0)
+	@executable_path/../Frameworks/libcfitsio.4.7.0.dylib (compatibility version 10.0.0, current version 4.7.0)
+	@executable_path/../Frameworks/libimagequant.0.4.1.dylib (compatibility version 0.4.0, current version 0.4.1)
+	@executable_path/../Frameworks/libcgif.0.dylib (compatibility version 0.0.0, current version 0.0.0)
+	@executable_path/../Frameworks/libexif.12.dylib (compatibility version 16.0.0, current version 16.4.0)
+```
+
+### 4. Prove the bundled `libvips` media worker loads only bundled libraries
+
+Running `<mount>/FileSquid.app/Contents/MacOS/filesquid-desktop --filesquid-media-worker` with `VIPSHOME=<mount>/FileSquid.app/Contents/Resources/vips` and `DYLD_PRINT_LIBRARIES=1`:
+
+```text
+=== probe ===
+{"libvips":"8.19.0","magick_blocked":true,"ok":true}
+=== thumbnail with DYLD_PRINT_LIBRARIES ===
+{"height":32,"ok":true,"width":32}
+=== thumbnail file ===
+<out>/thumb-32.png: PNG image data, 32 x 32, 8-bit/color RGBA, non-interlaced
+=== loaded libvips line from dyld ===
+dyld[67687]: <04116649-A611-3DA8-BE91-E9AF4EE6CC07> <mount>/FileSquid.app/Contents/Frameworks/libvips.42.dylib
+=== any /opt/homebrew or /usr/local loaded? ===
+NONE (0 external libraries loaded)
+=== total bundled Frameworks loaded ===
+67
+```
+
+### 5. Real macOS linked inventory (ADR 011 licence and patent review input)
+
+Command (under stock macOS `/bin/bash` `3.2.57`): `cd apps/filesquid && /bin/bash crates/desktop/scripts/linked-inventory.sh --runtime-lib <mount>/FileSquid.app/Contents/Frameworks/libvips.42.dylib <mount>/FileSquid.app`
+
+```text
+inventory_exit=0
+# FileSquid linked inventory (ADR 011 review input)
+# subject: FileSquid.app
+# platform: Darwin arm64
+# main executable: Contents/MacOS/filesquid-desktop
+# crate features: default
+## Files scanned
+(68 rows: Contents/MacOS/filesquid-desktop + 67 Contents/Frameworks/*.dylib)
+## Run-time loaded libvips
+vips	library	<mount>/FileSquid.app/Contents/Frameworks/libvips.42.dylib
+vips	version	64.0.0 (current version)
+## Dynamic libraries
+(25 macOS system framework/dylib rows; 0 homebrew rows; all 67 bundled dylibs scanned in Files scanned and walked)
+## Rust crates linked into the binary
+(278 crate rows; 0 GPL; 0 UNDECLARED)
+## Findings
+finding	none	-
+```
+
+Crate licence summary across the 278 default-feature crates: `120 MIT OR Apache-2.0`, `67 MIT`, `26 Apache-2.0 OR MIT`, `18 Unicode-3.0`, `9 MIT/Apache-2.0`, `6 Zlib OR Apache-2.0 OR MIT`, `5 MPL-2.0`, `3 Unlicense OR MIT`, `2 Unlicense/MIT`, `2 MIT OR Zlib OR Apache-2.0`, `2 BSD-3-Clause`, `2 BSD-2-Clause`, `2 Apache-2.0`, plus 1 each of `Zlib`, `MIT OR Apache-2.0 OR Zlib`, `MIT AND BSD-3-Clause`, `ISC`, `CC0-1.0 OR MIT-0 OR Apache-2.0`, `BSD-3-Clause/MIT`, `BSD-3-Clause AND MIT`, `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`, `Apache-2.0 OR BSL-1.0`, `Apache-2.0 AND MIT`, `Apache-2.0 / MIT`, `0BSD OR MIT OR Apache-2.0`, `(MIT OR Apache-2.0) AND Unicode-3.0`, `(Apache-2.0 OR MIT) AND BSD-3-Clause`.
+
+Bundled native libraries in `Contents/Frameworks/` (67 files): `libvips.42.dylib` and its direct/transitive non-system dependencies (`glib`, `gio`, `gobject`, `gmodule`, `gettext/libintl`, `pcre2`, `libpng16`, `mozjpeg`/`libjpeg`, `libtiff`, `libwebp`/`libwebpmux`/`libwebpdemux`/`libsharpyuv`, `libexif`, `lcms2`, `libraw_r`, `librsvg`, `cairo`/`cairo-gobject`, `pango`/`pangocairo`/`pangoft2`, `fontconfig`, `freetype`, `harfbuzz`, `fribidi`, `graphite2`, `pixman`, `gdk_pixbuf`, `libopenjp2`, `libopenjph`, `OpenEXR`/`Iex`/`IlmThread`/`Imath`, `libuhdr`, `libimagequant`, `cgif`, `libarchive`, `fftw3`, `cfitsio`, `libmatio`, `hdf5`, `libsz`, `libaec`, `libhwy`, `libomp`, `libdeflate`, `liblz4`, `liblzma`, `libzstd`, `libb2`, `libbrotlidec`/`libbrotlicommon`, `libthai`/`libdatrie`, `libX11`/`libXext`/`libXrender`/`libxcb*`/`libXau`/`libXdmcp`). Zero ImageMagick libraries or loader modules.
+
+### 6. macOS test suite runs (stock `/bin/bash` 3.2.57 and WKWebView)
+
+- CSP Shadow DOM fix — TDD failing run first (`the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts`):
+  `FAILED. 0 passed; 1 failed` (`csp must declare style-src for Shadow DOM styles`).
+- After adding `style-src` to `tauri.conf.json`:
+  - `cargo test -p filesquid-desktop --locked --test integration_bundle_libvips`: `test result: ok. 13 passed; 0 failed; 0 ignored`
+  - `cargo test -p filesquid-desktop --locked --test integration_distribution_overlay`: `test result: ok. 16 passed; 0 failed; 0 ignored`
+  - `cargo test -p filesquid-desktop --locked --test integration_linked_inventory`: `test result: ok. 26 passed; 0 failed; 0 ignored` (8 ELF-only tests skipped on Darwin)
+  - `cargo test -p filesquid-desktop --locked --features test-webdriver --test features`: `9 features, 79 scenarios (79 passed), 364 steps (364 passed)`
+  - `cargo test -p filesquid-native --features desktop --locked --test unit_media`: `test result: ok. 16 passed; 0 failed; 0 ignored`
+- Packaged-window branding and Shadow DOM CSS spec on macOS WKWebView (`cd apps/filesquid/crates/desktop/tests/e2e && npx wdio run ./wdio.conf.mjs --spec specs/branding.e2e.mjs`):
+
+```text
+[webkit 605.1.15 macos #0-0] Running: webkit (v605.1.15) on macos
+[webkit 605.1.15 macos #0-0] Session ID: cc05881a-08c9-4ebc-92bb-0b6f4b1073a8
+[webkit 605.1.15 macos #0-0]
+[webkit 605.1.15 macos #0-0] » specs/branding.e2e.mjs
+[webkit 605.1.15 macos #0-0] the distribution's brand in a packaged window
+[webkit 605.1.15 macos #0-0]    ✓ runs the production UI, not the build script's stub page
+[webkit 605.1.15 macos #0-0]    ✓ shows the product name and the logo mark at the top of the sidebar
+[webkit 605.1.15 macos #0-0]    ✓ states in Settings, About that the macOS build is not signed or notarised
+[webkit 605.1.15 macos #0-0]    ✓ detects an early-access label split across elements in a shadow tree
+[webkit 605.1.15 macos #0-0]    ✓ shows no early-access label on the Settings page or the file browser
+[webkit 605.1.15 macos #0-0]
+[webkit 605.1.15 macos #0-0] 5 passing (58ms)
+Spec Files:	 1 passed, 1 total (100% completed) in 00:00:00
+```
+
+## Owner's macOS test steps (reference — executed above on macOS 26.7.3 arm64)
 
 None of these steps has been run: this machine is Linux. They are written from the Linux runs above, the pinned CLI's help and its validation of the overlays, and the Tauri macOS signing guide. Please report anything that differs. **Every command block starts in the repository root.**
 

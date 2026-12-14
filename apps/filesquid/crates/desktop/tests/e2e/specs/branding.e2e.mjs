@@ -99,6 +99,7 @@ function readBrand() {
     title: document.title,
     sidebarName: first(".brand h1")?.textContent ?? null,
     sidebarNameShown: shown(first(".brand h1")),
+    sidebarBrandDisplay: first(".brand") ? getComputedStyle(first(".brand")).display : null,
     sidebarLogo: image(first(".brand img")),
     aboutVersion: first(".about .version")?.textContent ?? null,
     aboutNotes: elements
@@ -131,13 +132,25 @@ describe("the distribution's brand in a packaged window", () => {
   });
 
   it("shows the product name and the logo mark at the top of the sidebar", async () => {
-    await browser.waitUntil(async () => (await browser.execute(readBrand)).sidebarLogo?.drawn, {
-      timeout: 30000,
-      timeoutMsg: "the sidebar logo did not load",
+    // With no library open, `#/` shows the frameless welcome screen (sidebar hidden by CSS).
+    // Navigate to a framed route (`#/settings`) so the sidebar and its Shadow DOM styles render.
+    await browser.execute(() => {
+      window.location.hash = "#/settings";
     });
+    await browser.waitUntil(
+      async () => {
+        const brand = await browser.execute(readBrand);
+        return Boolean(brand.sidebarLogo?.drawn && brand.sidebarLogo?.shown);
+      },
+      {
+        timeout: 30000,
+        timeoutMsg: "the sidebar logo did not load",
+      },
+    );
     const brand = await browser.execute(readBrand);
     expect(brand.sidebarName).toBe(PRODUCT);
     expect(brand.sidebarNameShown).toBe(true);
+    expect(brand.sidebarBrandDisplay).toBe("flex");
     expect(brand.sidebarLogo.src).toContain(LOGO);
     expect(brand.sidebarLogo.shown).toBe(true);
     expect(brand.sidebarLogo.alt).not.toBe("");

@@ -179,3 +179,56 @@ fn later_overlays_win_in_the_order_the_cli_merges_them() {
     let conf = read_effective(&[other_distribution(), filesquid()]);
     assert_eq!(text_at(&conf, "/productName"), Some("FileSquid"));
 }
+
+/// Parse a CSP header string into `(directive_name, tokens)` pairs. Pure.
+fn parse_csp_directives(csp: &str) -> Vec<(&str, Vec<&str>)> {
+    csp.split(';')
+        .filter_map(|part| {
+            let mut words = part.split_whitespace();
+            let name = words.next()?;
+            Some((name, words.collect()))
+        })
+        .collect()
+}
+
+/// Find the token list of directive `name` in parsed CSP directives. Pure.
+fn csp_directive<'a>(directives: &'a [(&str, Vec<&'a str>)], name: &str) -> Option<&'a [&'a str]> {
+    directives
+        .iter()
+        .find(|(directive, _)| *directive == name)
+        .map(|(_, tokens)| tokens.as_slice())
+}
+
+#[test]
+fn the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts() {
+    let conf = read_effective(&[filesquid(), macos_dmg()]);
+    let security = &conf["app"]["security"];
+    for field in ["csp", "devCsp"] {
+        let csp = security[field]
+            .as_str()
+            .unwrap_or_else(|| panic!("{field} must be a string"));
+        let directives = parse_csp_directives(csp);
+        let style_src = csp_directive(&directives, "style-src")
+            .unwrap_or_else(|| panic!("{field} must declare style-src for Shadow DOM styles"));
+        assert!(
+            style_src.contains(&"'self'") && style_src.contains(&"'unsafe-inline'"),
+            "{field} style-src must include 'self' and 'unsafe-inline': {style_src:?}"
+        );
+        if field == "devCsp" {
+            for origin in ["http://127.0.0.1:5173", "http://127.0.0.1:5174"] {
+                assert!(
+                    style_src.contains(&origin),
+                    "devCsp style-src must include {origin}: {style_src:?}"
+                );
+            }
+        }
+        for restricted in ["default-src", "script-src"] {
+            if let Some(tokens) = csp_directive(&directives, restricted) {
+                assert!(
+                    !tokens.contains(&"'unsafe-inline'"),
+                    "{field} {restricted} must not allow 'unsafe-inline': {tokens:?}"
+                );
+            }
+        }
+    }
+}
