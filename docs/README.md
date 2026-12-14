@@ -12,4 +12,8 @@ When user manuals are written, they MUST include an **AI Connections** page cove
 | Product vision, PRD, SRS, architecture narrative, ADRs, templates, references, reports | [`resources/`](../resources/) |
 | Agent task Plan / ToDos / Walkthrough | `apps/<module>/resources/tasks/` (product documentation: `resources/tasks/`) |
 
+## Published guides
+
+- [Install FileSquid on macOS (Early Access)](./install-macos.md)
+
 Agents MUST follow [`.agents/rules/docs-resources-split.md`](../.agents/rules/docs-resources-split.md).
