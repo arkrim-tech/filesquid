@@ -29,7 +29,7 @@ Branch `feat/de-f3.1-macos-dmg-overlay`. Global [Task FS-3.1](../../../../../../
 
 ## Hook
 
-Head-commit `FULL=1 bash scripts/pre-commit.sh` gate summary (raw gate pass lines; full Rust/UI test logs exceed 1.4 MB and are summarized by gate):
+`FULL=1 bash scripts/pre-commit.sh` gate summary from commit `dbe5a797` (raw gate pass lines; full Rust/UI test logs exceed 1.4 MB and are summarized by gate; the final head-commit `FULL=1` summary line is recorded in the pull request):
 
 ```text
 changed_scope: full (FULL=1 is set)

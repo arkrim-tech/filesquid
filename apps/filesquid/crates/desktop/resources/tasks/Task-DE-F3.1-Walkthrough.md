@@ -514,7 +514,7 @@ Bundled native libraries in `Contents/Frameworks/` (67 files): `libvips.42.dylib
 
 ### 6. macOS test suite runs (stock `/bin/bash` 3.2.57 and WKWebView)
 
-- CSP Shadow DOM fix — TDD failing run first (`the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts`):
+- CSP Shadow DOM fix — initial TDD failing run (`the_shipped_csp_allows_shadow_dom_inline_styles_without_widening_scripts`, written first against `style-src` before review round 1 tightened both `tauri.conf.json` and the assertion to `style-src-elem` + `style-src-attr 'none'`, which then passed in `integration_distribution_overlay` and macOS WKWebView `branding.e2e.mjs` — 5 passing in 114 ms):
 
 ```text
 running 1 test
