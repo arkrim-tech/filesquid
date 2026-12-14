@@ -522,15 +522,9 @@ where
             .map_err(|_| FileError::not_found())?;
         let library = self.library(&request.library_id)?;
         let _writing = library.writes.lock().await;
-        let decl_key =
-            filesquid_ocfl::storage::StorageKey::new(&format!("{agg_root}/0=ocfl_object_1.1"))
-                .map_err(|_| FileError::not_found())?;
-        if !library
-            .files
-            .backend
-            .exists(&decl_key)
+        if !crate::canonical::store::has_object(library.files.backend.as_ref(), &agg_root)
             .await
-            .map_err(|_| FileError::unavailable("library storage is unreachable"))?
+            .map_err(|err| FileError::unavailable(format!("{err:?}")))?
         {
             return Err(FileError::not_found());
         }

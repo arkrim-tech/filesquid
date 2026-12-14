@@ -514,43 +514,47 @@ where
         else {
             return Ok(Vec::new());
         };
-        let candidates: Vec<(i64, String)> = match &listing.scope {
-            FileScope::VirtualCollection {
-                virtual_collection_id,
-            } => idx
-                .get(virtual_collection_id.as_str())
-                .map(|vc| {
-                    vc.members
-                        .iter()
-                        .enumerate()
-                        .map(|(i, id)| (i as i64, id.clone()))
-                        .collect()
-                })
-                .unwrap_or_default(),
-            _ => idx
-                .entries()
-                .filter(|e| matches!(e.kind, EntryKind::File))
-                .map(|e| (0, e.id.clone()))
-                .collect(),
-        };
         let mut out = Vec::new();
-        for (order, id) in candidates {
-            if !matches_scope(idx, &listing.scope, &id) {
-                continue;
+        let mut push_if_match = |order: i64, id: &str| -> bool {
+            if !matches_scope(idx, &listing.scope, id) {
+                return false;
             }
-            let Some(fe) = file_entry_of(idx, &listing.library_id, &id) else {
-                continue;
+            if after.is_some_and(|a| (order, id) <= (a.order, a.id.as_str())) {
+                return false;
+            }
+            let Some(fe) = file_entry_of(idx, &listing.library_id, id) else {
+                return false;
             };
             if !listing.visibility.admits(&fe.state) {
-                continue;
+                return false;
             }
-            let key = PageKey { order, id };
-            if after.is_some_and(|a| &key <= a) {
-                continue;
+            out.push(Keyed {
+                key: PageKey {
+                    order,
+                    id: id.to_string(),
+                },
+                item: fe,
+            });
+            out.len() == limit
+        };
+        match &listing.scope {
+            FileScope::VirtualCollection {
+                virtual_collection_id,
+            } => {
+                if let Some(vc) = idx.get(virtual_collection_id.as_str()) {
+                    for (i, id) in vc.members.iter().enumerate() {
+                        if push_if_match(i as i64, id) {
+                            break;
+                        }
+                    }
+                }
             }
-            out.push(Keyed { key, item: fe });
-            if out.len() == limit {
-                break;
+            _ => {
+                for entry in idx.entries().filter(|e| matches!(e.kind, EntryKind::File)) {
+                    if push_if_match(0, &entry.id) {
+                        break;
+                    }
+                }
             }
         }
         Ok(out)

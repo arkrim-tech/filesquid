@@ -363,18 +363,14 @@ pub async fn discover_library_aggregate<B: StorageBackend>(
     if has_object(backend, SNAPSHOT_ROOT).await? {
         return Err(ProfileError::LayoutUnsupported);
     }
-    let first_page = backend
-        .list("", None, 1)
-        .await
-        .map_err(|e| CanonicalError::Unavailable(e.to_string()))?;
-    if first_page.keys.is_empty() {
-        return Ok(None);
-    }
     let mut discovery = match StorageRoot::discover(backend).await {
         Ok(d) => d,
         Err(filesquid_ocfl::ReadError::Storage(
             filesquid_ocfl::storage::StorageError::NotFound { .. },
         )) => return Ok(None),
+        Err(filesquid_ocfl::ReadError::Format(ref err)) if err.code() == Some("E069") => {
+            return Ok(None);
+        }
         Err(err) => return Err(CanonicalError::from(err).into()),
     };
     let mut found: Option<(AggregateRecord, VersionNum)> = None;

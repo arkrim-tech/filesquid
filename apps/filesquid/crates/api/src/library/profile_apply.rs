@@ -80,7 +80,7 @@ where
     }
     let now = (catalog.clock)();
     let op_id = commit.operation_id.as_str().to_string();
-    recheck_expected_revision(&state, &commit)?;
+    recheck_expected_revision(&state, &commit, now)?;
     if commit.changes.is_empty() {
         return Ok(noop_receipt(&state, commit));
     }
@@ -151,10 +151,12 @@ fn lib_head_version(
 }
 
 /// Recheck `commit.expected_revision` under `state` lock before applying any change, so
-/// concurrent planners cannot both pass the planner check and commit a stale edit.
+/// concurrent planners cannot both pass the planner check and commit a stale edit, and
+/// revalidate that expired files are still effectively deleted and due.
 fn recheck_expected_revision(
     state: &CatalogState,
     commit: &CatalogCommit,
+    now_ms: i64,
 ) -> Result<(), CatalogError> {
     let expected = commit.expected_revision.as_str();
     let is_create_lib = commit
@@ -175,8 +177,16 @@ fn recheck_expected_revision(
         .changes
         .iter()
         .any(|c| matches!(c, CatalogChange::RehomeFile { .. }));
+    let now_rfc = format_rfc3339_ms(now_ms);
     for change in &commit.changes {
-        if !change_matches_expected(idx, &commit.library_id, change, expected, has_rehome) {
+        if !change_matches_expected(
+            idx,
+            &commit.library_id,
+            change,
+            expected,
+            has_rehome,
+            &now_rfc,
+        ) {
             return Err(CatalogError::Conflict);
         }
     }
@@ -190,6 +200,7 @@ fn change_matches_expected(
     change: &CatalogChange,
     expected: &str,
     has_rehome: bool,
+    now_rfc: &str,
 ) -> bool {
     let head = |id: &str| idx.get(id).map(|e| e.version.as_str());
     match change {
@@ -216,8 +227,10 @@ fn change_matches_expected(
         | CatalogChange::RehomeFile { file_id, .. }
         | CatalogChange::PurgeFile(file_id) => head(file_id.as_str()) == Some(expected),
         CatalogChange::ReorderItem { item_id, .. } => head(item_id) == Some(expected),
-        CatalogChange::ExpireFile { .. }
-        | CatalogChange::CreateLibrary(_)
+        CatalogChange::ExpireFile { file_id, .. } => idx
+            .effective_deleted(file_id.as_str())
+            .is_some_and(|d| d.purge_after.as_str() <= now_rfc),
+        CatalogChange::CreateLibrary(_)
         | CatalogChange::RemoveCollection(_)
         | CatalogChange::DeleteCollectionFiles { .. } => true,
     }
@@ -822,9 +835,27 @@ where
     );
     drive(stage_tombstone(&model, &record, &former))?
         .map_err(|e| CatalogError::Unavailable(e.code().to_string()))?;
-    let meta =
-        filesquid_ocfl::change::VersionMeta::new(&facts.time).with_message(&purge.operation_id);
-    drive(model.commit(meta))?.map_err(|e| CatalogError::Unavailable(e.to_string()))?;
+    let mut meta = filesquid_ocfl::change::VersionMeta::new(&facts.time).with_message(
+        operation_message(&OperationRecord {
+            operation_id: purge.operation_id.clone(),
+            kind: Some(OperationKind::Tombstone.as_str().to_string()),
+            revision: String::new(),
+            created_id: None,
+            deletion: None,
+        }),
+    );
+    let bound = catalog.provenance.as_ref().and_then(|prov| {
+        let oid = crate::operation::OperationId::new(&purge.operation_id).ok()?;
+        let mut op = CommitOperation::new(oid, OperationKind::Tombstone, facts.time.clone());
+        op.actor = actor.to_string();
+        meta = meta.clone().with_user(version_user(&prov.installation));
+        Some(CommitRecorder::new(prov.clone(), op, 0))
+    });
+    match bound.as_ref() {
+        Some(recorder) => drive(model.commit_with(meta, Some(recorder)))?
+            .map_err(|e| CatalogError::Unavailable(e.to_string()))?,
+        None => drive(model.commit(meta))?.map_err(|e| CatalogError::Unavailable(e.to_string()))?,
+    };
     Ok(())
 }
 

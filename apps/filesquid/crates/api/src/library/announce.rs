@@ -10,8 +10,9 @@ use filesquid_core::LibraryId;
 pub(crate) enum NavigationParents {
     /// These nodes' children changed.
     Nodes(Vec<NodeRef>),
-    /// A file left or entered the ordinary view, which may add or remove folders anywhere
-    /// below the library, so a client rereads its whole visible tree.
+    /// A file left or entered the ordinary view (which may add or remove folders anywhere
+    /// below the library), or an item was reordered without naming its parent, so a client
+    /// rereads its whole visible tree.
     Everything,
 }
 

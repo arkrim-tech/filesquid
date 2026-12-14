@@ -169,7 +169,7 @@ impl LocalLibraryService {
     ///
     /// # Errors
     ///
-    /// The open errors of the storage root, `journal_too_large`, or `unavailable`.
+    /// The open errors of the storage root, `journal_too_large`, `unavailable`, or `internal`.
     pub async fn rebuild<B: StorageBackend>(
         &self,
         actor: &str,
@@ -192,7 +192,7 @@ impl LocalLibraryService {
     ///
     /// # Errors
     ///
-    /// The open errors of the storage root, `journal_too_large`, or `unavailable`.
+    /// The open errors of the storage root, `journal_too_large`, `unavailable`, or `internal`.
     pub async fn rebuild_from<B: StorageBackend>(
         &self,
         actor: &str,
@@ -223,11 +223,11 @@ impl LocalLibraryService {
         let Some(total) = rebuild_from(root, after, progress).await? else {
             return Ok(RebuildEnd::Stopped);
         };
-        self.rebuild_derived_snapshot(actor, root).await?;
         let journal = match &self.journal_restore {
             Some(restore) => Some(rebuild_journal(root, restore).await?),
             None => None,
         };
+        self.rebuild_derived_snapshot(actor, root).await?;
         Ok(RebuildEnd::Finished { total, journal })
     }
 
@@ -240,6 +240,8 @@ impl LocalLibraryService {
     ) -> Result<(), LocalLibraryError> {
         let id = match crate::canonical::objects::discover_library_id(root).await {
             Ok(Some(id)) => id,
+            // Skip when no library aggregate exists yet, or on a legacy `snapshot/` root
+            // opened through the temporary Wave-4 DE-1.10 desktop bridge.
             Ok(None) | Err(crate::canonical::refusal::ProfileError::LayoutUnsupported) => {
                 return Ok(());
             }

@@ -458,6 +458,63 @@ async fn deletion_preview_confirmed_delete_restore_untitled_and_aggregate_purge(
         )
         .unwrap();
 
+    // Read-only deletion preview for the library aggregate itself is refused as 404 not_found
+    let (status, lib_preview) = rig
+        .send(
+            Method::GET,
+            &format!("/api/v1/recently-deleted/deletion-preview?library_id={lib_id}&aggregate_id={lib_id}"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{lib_preview}");
+
+    // delete_aggregate targeting a virtual collection is refused as invalid_aggregate
+    let (status, vc_del) = rig
+        .send(
+            Method::POST,
+            "/api/v1/recently-deleted/commands",
+            Some(json!({
+                "envelope": {
+                    "schema_version": 1,
+                    "operation_id": "op-del-vc-wrong-cmd",
+                    "expected_revision": "v2",
+                    "scope": format!("library:{lib_id}")
+                },
+                "input": {
+                    "command": "delete_aggregate",
+                    "library_id": lib_id,
+                    "aggregate_id": vc_id,
+                    "confirmed": true
+                }
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{vc_del}");
+
+    // ReorderItem with an invalid order_key is refused as invalid_order_key
+    let bad_reorder = rig.service.execute(
+        "owner",
+        CommandRequest {
+            envelope: CommandEnvelope::new(
+                OperationId::new("op-bad-reorder").unwrap(),
+                ExpectedRevision::new("v1").unwrap(),
+                OperationScope::new(format!("library:{lib_id}")).unwrap(),
+            ),
+            command: LibraryCommand::ReorderItem {
+                library_id: lib.clone(),
+                item_id: col_id.clone(),
+                order_key: Some("bad\nkey".into()),
+            },
+        },
+    );
+    assert!(matches!(
+        bad_reorder,
+        Err(filesquid_api::library::LibraryError::Invalid {
+            code: "invalid_order_key",
+            ..
+        })
+    ));
+
     // Read-only deletion preview counts files & aggregates and lists the virtual collection
     let (status, preview) = rig
         .send(

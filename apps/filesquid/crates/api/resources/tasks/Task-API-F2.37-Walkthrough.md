@@ -35,7 +35,7 @@ Implemented `API-F2.37` ("Library commands and routes on the aggregate layout") 
 | SRS / PRD / ADR ID | Full Human-Readable Title | Verification |
 |---|---|---|
 | `API-S-039` | Aggregate objects, parent links and the derived snapshot | `tests/integration/aggregate_routes.rs` (7 tests), `tests/features/aggregate_library_commands_and_routes_API-S-039.feature` (8 scenarios) |
-| `API-S-019` | Library domain commands and queries | `tests/integration/aggregate_routes.rs`, `tests/integration/library_routes.rs` (31 tests), `tests/features/aggregate_library_commands_and_routes_API-S-039.feature` |
+| `API-S-019` | Library domain commands and queries | `tests/integration/aggregate_routes.rs`, `tests/integration/library_routes.rs` (32 tests), `tests/features/aggregate_library_commands_and_routes_API-S-039.feature` |
 | `API-S-035` | Metadata property routes and namespace registry | `tests/integration/metadata.rs` (13 tests), `tests/integration/aggregate_routes.rs::namespace_registration_lives_in_library_aggregate_and_checks_expected_revision` |
 | `API-S-028` | Journal and commit linkage and PROV-O history | `tests/integration/commit_linkage.rs` (12 tests), `tests/integration/aggregate_routes.rs::noop_collection_rename_writes_no_version_and_no_provo_record` |
 | `API-S-025` | Local library operations, rebuild and repair routes | `apps/filesquid/crates/api/src/local_library/commands.rs`, `service.rs`, `apps/filesquid/crates/desktop/tests/integration/library_routes.rs` (16 tests) |
@@ -102,3 +102,7 @@ Test Files  131 passed (131)
   - `reusable_provenance_engine_F-054.feature`
   - `zip_download_and_history_object_API-S-028.feature`
 - Playwright E2E (`FILESQUID_E2E=1`) and packaged desktop E2E (`FILESQUID_DESKTOP_E2E=1`) were not run (skipped by default in `verify_tests.sh`).
+
+### Code Coverage
+
+- Line-coverage tooling (`cargo-llvm-cov`) is not installed in this environment and is not part of `scripts/pre-commit.sh`, so a percentage coverage report was not generated. All new code paths are directly exercised by the 93 `filesquid-api` unit tests, 7 `integration_aggregate_routes` tests, 32 `integration_library_routes` tests, 13 `integration_metadata` tests, 12 `integration_commit_linkage` tests, 28 `unit_contract` tests, 8 new BDD scenarios (`aggregate_library_commands_and_routes_API-S-039.feature`), 38 `filesquid-native` `unit_catalog` tests, 16 `filesquid-desktop` `integration_library_routes` tests, and 2,982 `@filesquid/ui` Vitest tests.

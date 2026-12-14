@@ -1128,4 +1128,23 @@ mod remove_object_keys_tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn remove_object_keys_spanning_multiple_pages_deletes_all_keys() {
+        let storage = MemoryBackend::new();
+        for i in 0..5 {
+            let key = StorageKey::new(&format!("aggregates/multi/k{i}")).unwrap();
+            storage.put(&key, b"x").await.unwrap();
+        }
+        remove_object_keys_bounded(&storage, "aggregates/multi", 4, 2)
+            .await
+            .unwrap();
+        for i in 0..5 {
+            let key = StorageKey::new(&format!("aggregates/multi/k{i}")).unwrap();
+            assert!(
+                !storage.exists(&key).await.unwrap(),
+                "multi-page delete must remove key k{i}"
+            );
+        }
+    }
 }

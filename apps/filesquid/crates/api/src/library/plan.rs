@@ -437,7 +437,11 @@ impl Planner<'_> {
         policy: DeletionPolicy,
     ) -> Result<Planned, LibraryError> {
         if let Ok(vc_id) = VirtualCollectionId::new(aggregate_id) {
-            if self.catalog.virtual_collection(&vc_id)?.is_some() {
+            if self
+                .catalog
+                .virtual_collection(&vc_id)?
+                .is_some_and(|vc| vc.library_id() == lib)
+            {
                 return Err(LibraryError::invalid(
                     "invalid_aggregate",
                     "Use delete_virtual_collection to remove a virtual collection.",
