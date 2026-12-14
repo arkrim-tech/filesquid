@@ -75,6 +75,70 @@ pub(super) fn audit_tree(start: PathBuf, key_prefix: String) -> Result<(), Stora
     walk(start, key_prefix, &mut Audit)
 }
 
+/// Audit only the immediate entries of `start` (without descending into
+/// sub-directories), enforcing `max_entries`, symlink, hard-link, regular-file,
+/// and (when `dir_key` is non-empty) empty-directory guards.
+pub(super) fn audit_dir_level(
+    start: PathBuf,
+    dir_key: &str,
+    max_entries: usize,
+) -> Result<(), StorageError> {
+    if !start_is_directory(&start)? {
+        return Ok(());
+    }
+    let what = start.display().to_string();
+    let entries = fs::read_dir(&start).map_err(|e| io_error(&what, e))?;
+    let mut seen = 0usize;
+    for entry in entries {
+        seen = seen.saturating_add(1);
+        if seen > max_entries {
+            return Err(StorageError::LimitExceeded {
+                what: "entries in one directory level",
+                limit: max_entries as u64,
+            });
+        }
+        let entry = entry.map_err(|e| io_error(&what, e))?;
+        audit_one_entry(&entry, dir_key)?;
+    }
+    if seen == 0 && !dir_key.is_empty() {
+        return Err(StorageError::EmptyDirectoryForbidden {
+            key: dir_key.to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// Audit one immediate entry of `dir_key` without following links.
+fn audit_one_entry(entry: &DirEntry, dir_key: &str) -> Result<(), StorageError> {
+    let name = entry
+        .file_name()
+        .into_string()
+        .map_err(|raw| StorageError::InvalidKey {
+            key: raw.to_string_lossy().into_owned(),
+            reason: "a key must be valid UTF-8",
+        })?;
+    let key = if dir_key.is_empty() {
+        name
+    } else {
+        format!("{dir_key}/{name}")
+    };
+    let file_type = entry.file_type().map_err(|e| io_error(&key, e))?;
+    if file_type.is_symlink() {
+        return Err(StorageError::SymlinkForbidden { key });
+    }
+    if file_type.is_dir() {
+        return Ok(());
+    }
+    if !file_type.is_file() {
+        return Err(not_regular_entry(&key));
+    }
+    let meta = entry.metadata().map_err(|e| io_error(&key, e))?;
+    match link_count(&meta) {
+        Some(links) if links > 1 => Err(StorageError::HardLinkForbidden { key }),
+        _ => Ok(()),
+    }
+}
+
 /// Whether the audit's start exists as a directory, read without following
 /// links. `Ok(false)` only when it is missing (`NotFound`).
 ///

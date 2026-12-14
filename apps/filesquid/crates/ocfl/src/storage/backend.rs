@@ -1,11 +1,15 @@
 //! The async, runtime-agnostic storage backend trait (OCFL-S-007, ADR 025
 //! Decision 2). The engine reaches bytes only through this trait.
 
+use std::collections::BTreeSet;
 use std::future::Future;
 
 use super::error::StorageError;
 use super::key::{validate_prefix, StorageKey};
-use super::types::{ByteRange, CompletedPart, ListPage, ObjectMeta, Precondition, UploadId};
+use super::types::{
+    check_dir_request, ByteRange, CompletedPart, DirEntries, ListPage, ObjectMeta, Precondition,
+    UploadId, MAX_DIR_ENTRIES, MAX_LIST_PAGE,
+};
 
 /// `Send` on native targets and nothing on `wasm32`, so backend futures can
 /// cross threads in native hosts without forcing `Send` on browser futures.
@@ -80,6 +84,53 @@ pub trait StorageBackend: MaybeSend + MaybeSync {
     ) -> impl Future<Output = Result<(), StorageError>> + MaybeSend {
         let checked = validate_prefix(prefix);
         async move { checked }
+    }
+
+    /// Check the immediate entries of one directory level `prefix` (empty for
+    /// the storage root, or a key with or without a trailing `/`) without
+    /// descending into sub-directories: no soft link, no hard link, no
+    /// non-regular entry, and (when `prefix` is non-empty) no empty
+    /// directory, bounded by `max_entries` (at most
+    /// [`MAX_DIR_ENTRIES`](super::MAX_DIR_ENTRIES)).
+    ///
+    /// Object stores have no links and no directories, so the default only
+    /// validates `prefix` and `max_entries`. Filesystem backends override it.
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::InvalidKey`], [`StorageError::InvalidArgument`],
+    /// [`StorageError::LimitExceeded`], [`StorageError::SymlinkForbidden`],
+    /// [`StorageError::HardLinkForbidden`],
+    /// [`StorageError::EmptyDirectoryForbidden`], or a backend error.
+    fn check_hierarchy_level(
+        &self,
+        prefix: &str,
+        max_entries: usize,
+    ) -> impl Future<Output = Result<(), StorageError>> + MaybeSend {
+        let checked = check_dir_request(prefix, max_entries).map(|_| ());
+        async move { checked }
+    }
+
+    /// List the immediate files and sub-directories of one directory level
+    /// `prefix` (empty for the storage root, or a key with or without a
+    /// trailing `/`), in lexical byte order, without descending into
+    /// sub-directories, bounded by `max_entries` (at most
+    /// [`MAX_DIR_ENTRIES`](super::MAX_DIR_ENTRIES)).
+    ///
+    /// The default implementation pages through [`list`](Self::list) and
+    /// collects immediate child names. Shipped backends override it so
+    /// sub-directories are never read.
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::InvalidKey`], [`StorageError::InvalidArgument`],
+    /// [`StorageError::LimitExceeded`], or a backend error.
+    fn list_dir(
+        &self,
+        prefix: &str,
+        max_entries: usize,
+    ) -> impl Future<Output = Result<DirEntries, StorageError>> + MaybeSend {
+        default_list_dir(self, prefix, max_entries)
     }
 
     /// Store `bytes` at `key`, replacing any object there. Readers see either
@@ -213,4 +264,99 @@ pub trait StorageBackend: MaybeSend + MaybeSync {
         &self,
         upload: &UploadId,
     ) -> impl Future<Output = Result<(), StorageError>> + MaybeSend;
+}
+
+/// Hard cap on raw keys scanned by [`default_list_dir`] when a backend does
+/// not override [`StorageBackend::list_dir`]: sized above [`MAX_DIR_ENTRIES`]
+/// so the default never rejects a directory solely for exceeding
+/// `MAX_WALK_ENTRIES`, while still bounding recursive fallback scans.
+const MAX_DEFAULT_LIST_DIR_KEYS: usize = MAX_DIR_ENTRIES.saturating_mul(2);
+
+/// Default implementation of [`StorageBackend::list_dir`] over
+/// [`StorageBackend::list`], bounded by `max_entries` and
+/// [`MAX_DEFAULT_LIST_DIR_KEYS`].
+async fn default_list_dir<B: StorageBackend + ?Sized>(
+    backend: &B,
+    prefix: &str,
+    max_entries: usize,
+) -> Result<DirEntries, StorageError> {
+    let dir_prefix = check_dir_request(prefix, max_entries)?;
+    let mut files = BTreeSet::new();
+    let mut dirs = BTreeSet::new();
+    let mut after: Option<StorageKey> = None;
+    let mut keys_seen = 0usize;
+    for _ in 0..=MAX_DEFAULT_LIST_DIR_KEYS {
+        let page = backend
+            .list(&dir_prefix, after.as_ref(), MAX_LIST_PAGE)
+            .await?;
+        keys_seen = keys_seen.saturating_add(page.keys.len());
+        if keys_seen > MAX_DEFAULT_LIST_DIR_KEYS {
+            return Err(StorageError::LimitExceeded {
+                what: "listing directory entries",
+                limit: MAX_DEFAULT_LIST_DIR_KEYS as u64,
+            });
+        }
+        collect_level_entries(&dir_prefix, &page.keys, max_entries, &mut files, &mut dirs)?;
+        match next_dir_cursor(&page, after.as_ref())? {
+            None => {
+                return Ok(DirEntries {
+                    files: files.into_iter().collect(),
+                    dirs: dirs.into_iter().collect(),
+                })
+            }
+            Some(next) => after = Some(next),
+        }
+    }
+    Err(StorageError::LimitExceeded {
+        what: "listing directory entries",
+        limit: MAX_DEFAULT_LIST_DIR_KEYS as u64,
+    })
+}
+
+/// Record the immediate child names from `keys` under `dir_prefix`, failing
+/// as soon as `files.len() + dirs.len()` exceeds `max_entries`.
+fn collect_level_entries(
+    dir_prefix: &str,
+    keys: &[StorageKey],
+    max_entries: usize,
+    files: &mut BTreeSet<String>,
+    dirs: &mut BTreeSet<String>,
+) -> Result<(), StorageError> {
+    for key in keys {
+        let Some(rest) = key.as_str().strip_prefix(dir_prefix) else {
+            continue;
+        };
+        match rest.split_once('/') {
+            Some((dir, _)) => dirs.insert(dir.to_string()),
+            None => files.insert(rest.to_string()),
+        };
+        if files.len().saturating_add(dirs.len()) > max_entries {
+            return Err(StorageError::LimitExceeded {
+                what: "entries in one directory level",
+                limit: max_entries as u64,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Validate the continuation of a `list` page inside `default_list_dir`.
+fn next_dir_cursor(
+    page: &ListPage,
+    previous: Option<&StorageKey>,
+) -> Result<Option<StorageKey>, StorageError> {
+    let Some(next) = page.next.clone() else {
+        return Ok(None);
+    };
+    let Some(last) = page.keys.last() else {
+        return Err(StorageError::Backend {
+            reason: format!("an empty listing page carries the continuation {next}"),
+        });
+    };
+    if *last != next || previous.is_some_and(|before| next <= *before) {
+        return Err(StorageError::Backend {
+            reason: format!("listing continuation {next} is invalid or made no progress"),
+        });
+    }
+    Ok(Some(next))
 }

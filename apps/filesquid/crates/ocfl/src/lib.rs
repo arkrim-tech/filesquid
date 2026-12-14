@@ -128,9 +128,10 @@ pub use logical_file::{read_logical_file, reject_git_in_ocfl_root, write_logical
 pub use namaste::{Declaration, SpecVersion};
 pub use read::{
     CommittedEvent, CommittedFile, CommittedObject, CommittedState, CommittedVersion,
-    EnumerateError, LogicalFile, LogicalState, Object, ReadError, StorageRoot, Versions,
+    DiscoveryBounds, EnumerateError, LogicalFile, LogicalState, Object, ObjectRootDiscovery,
+    ObjectRootsPage, ReadError, StorageRoot, Versions,
 };
-pub use validate::{validate_object, Finding, ValidationReport};
+pub use validate::{validate_object, validate_storage_root, Finding, ValidationReport};
 pub use write::{
     CommitError, CommitReceipt, LeaseStore, ObjectWriter, RepairError, RepairReceipt, VersionDraft,
     VersionReservations,

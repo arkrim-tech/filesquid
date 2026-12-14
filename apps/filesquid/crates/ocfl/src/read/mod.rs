@@ -37,6 +37,7 @@
 pub(crate) mod committed;
 pub(crate) mod copy_guard;
 pub(crate) mod declaration;
+mod discover;
 mod enumerate;
 mod error;
 mod history;
@@ -47,6 +48,10 @@ mod state;
 mod stream;
 
 pub use declaration::MAX_DECLARATION_BYTES;
+pub use discover::{
+    DiscoveryBounds, ObjectRootDiscovery, ObjectRootsPage, MAX_DIR_ENTRIES, MAX_DISCOVERY_DEPTH,
+    MAX_OBJECT_ROOTS_PAGE, MAX_STORAGE_ROOT_OBJECTS,
+};
 pub use enumerate::{
     CommittedEvent, CommittedFile, CommittedObject, CommittedState, CommittedVersion,
     EnumerateError, Versions,

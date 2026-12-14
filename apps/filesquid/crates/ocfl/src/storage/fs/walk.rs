@@ -13,7 +13,7 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use super::super::error::StorageError;
-use super::super::types::{MAX_WALK_DEPTH, MAX_WALK_ENTRIES};
+use super::super::types::{DirEntries, MAX_WALK_DEPTH, MAX_WALK_ENTRIES};
 use super::io_error;
 use super::paths::RESERVED_PREFIX;
 
@@ -126,6 +126,55 @@ pub(super) fn walk_keys(
     };
     walk(start, key_prefix, &mut collector)?;
     Ok(collector.keys)
+}
+
+/// Read the immediate files and sub-directories of `start` (one directory
+/// level only, no recursion), skipping reserved internal names and non-regular
+/// entries, bounded by `max_entries`, sorted in lexical byte order.
+pub(super) fn read_dir_level(
+    start: PathBuf,
+    max_entries: usize,
+) -> Result<DirEntries, StorageError> {
+    let what = start.display().to_string();
+    let entries = match fs::read_dir(&start) {
+        Ok(entries) => entries,
+        Err(err) if matches!(err.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return Ok(DirEntries::default())
+        }
+        Err(err) => return Err(io_error(&what, err)),
+    };
+    let mut files = Vec::new();
+    let mut dirs = Vec::new();
+    let mut count = 0usize;
+    for entry in entries {
+        count = count.saturating_add(1);
+        if count > max_entries {
+            return Err(StorageError::LimitExceeded {
+                what: "entries in one directory level",
+                limit: max_entries as u64,
+            });
+        }
+        let entry = entry.map_err(|e| io_error(&what, e))?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|raw| StorageError::InvalidKey {
+                key: raw.to_string_lossy().into_owned(),
+                reason: "a key must be valid UTF-8",
+            })?;
+        if name.starts_with(RESERVED_PREFIX) {
+            continue;
+        }
+        let file_type = entry.file_type().map_err(|e| io_error(&name, e))?;
+        if file_type.is_dir() {
+            dirs.push(name);
+        } else if file_type.is_file() {
+            files.push(name);
+        }
+    }
+    files.sort_unstable();
+    dirs.sort_unstable();
+    Ok(DirEntries { files, dirs })
 }
 
 /// Visit the entries under `start` (whose key prefix is `key_prefix`) with

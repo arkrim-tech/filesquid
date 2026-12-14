@@ -9,8 +9,8 @@
 use std::sync::Mutex;
 
 use filesquid_ocfl::storage::{
-    write_whole, ByteRange, CompletedPart, ListPage, ObjectMeta, Precondition, StorageBackend,
-    StorageError, StorageKey, UploadId,
+    write_whole, ByteRange, CompletedPart, DirEntries, ListPage, ObjectMeta, Precondition,
+    StorageBackend, StorageError, StorageKey, UploadId,
 };
 
 /// A planned change: once `after` reads have been served, `key` holds
@@ -98,6 +98,18 @@ impl<B: StorageBackend> StorageBackend for CountingBackend<B> {
 
     async fn check_hierarchy(&self, prefix: &str) -> Result<(), StorageError> {
         self.inner.check_hierarchy(prefix).await
+    }
+
+    async fn check_hierarchy_level(
+        &self,
+        prefix: &str,
+        max_entries: usize,
+    ) -> Result<(), StorageError> {
+        self.inner.check_hierarchy_level(prefix, max_entries).await
+    }
+
+    async fn list_dir(&self, prefix: &str, max_entries: usize) -> Result<DirEntries, StorageError> {
+        self.inner.list_dir(prefix, max_entries).await
     }
 
     async fn put(&self, key: &StorageKey, bytes: &[u8]) -> Result<ObjectMeta, StorageError> {
