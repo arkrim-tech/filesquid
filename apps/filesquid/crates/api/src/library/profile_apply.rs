@@ -819,12 +819,14 @@ where
         purge_activity: activity_id(&purge.operation_id, &object_id, "v1"),
     };
     let record = tombstone_record(&object_id, &former, &facts);
-    let prov_jid = match (
-        catalog.provenance.as_ref(),
-        crate::operation::OperationId::new(&purge.operation_id),
-    ) {
-        (Some(_), Ok(_)) => Some(catalog.allocate_prov_journal_id()?),
-        _ => None,
+    let prov_ids = match catalog.provenance.as_ref() {
+        Some(_) => {
+            let oid = crate::operation::OperationId::new(&purge.operation_id)
+                .map_err(|_| CatalogError::Failed("invalid tombstone operation_id".into()))?;
+            let jid = catalog.allocate_prov_journal_id()?;
+            Some((oid, jid))
+        }
+        None => None,
     };
     drive(delete_object(catalog.storage.as_ref(), &root))?
         .map_err(|e| CatalogError::Unavailable(e.code().to_string()))?;
@@ -843,7 +845,7 @@ where
     );
     drive(stage_tombstone(&model, &record, &former))?
         .map_err(|e| CatalogError::Unavailable(e.code().to_string()))?;
-    commit_tombstone_version(catalog, &model, purge, actor, &facts.time, prov_jid)
+    commit_tombstone_version(catalog, &model, purge, actor, &facts.time, prov_ids)
 }
 
 /// Commit a staged tombstone version with optional PROV-O provenance and pre-allocated journal ID.
@@ -853,7 +855,7 @@ fn commit_tombstone_version<B, R, S>(
     purge: &PendingPurge,
     actor: &str,
     time: &str,
-    prov_jid: Option<i64>,
+    prov_ids: Option<(crate::operation::OperationId, i64)>,
 ) -> Result<(), CatalogError>
 where
     B: StorageBackend + 'static,
@@ -872,13 +874,12 @@ where
     let bound = catalog
         .provenance
         .as_ref()
-        .zip(prov_jid)
-        .and_then(|(prov, jid)| {
-            let oid = crate::operation::OperationId::new(&purge.operation_id).ok()?;
+        .zip(prov_ids)
+        .map(|(prov, (oid, jid))| {
             let mut op = CommitOperation::new(oid, OperationKind::Tombstone, time.to_string());
             op.actor = actor.to_string();
             meta = meta.clone().with_user(version_user(&prov.installation));
-            Some(CommitRecorder::new(prov.clone(), op, jid))
+            CommitRecorder::new(prov.clone(), op, jid)
         });
     match bound.as_ref() {
         Some(recorder) => drive(model.commit_with(meta, Some(recorder)))?
