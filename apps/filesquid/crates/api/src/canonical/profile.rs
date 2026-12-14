@@ -1,6 +1,6 @@
 //! Writing a library in the aggregate layout and keeping its snapshot derived (API-S-039;
 //! [ADR 042](../../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)
-//! Decisions 7, 8, 11, 12 and 13).
+//! Decisions 7, 8, 11 as amended 2026-12-12, 12 and 13).
 //!
 //! A [`Profile`] is one library's storage as the host wires it. It is generic over the
 //! host's storage backend, so the API does no storage I/O of its own; every method here
@@ -8,66 +8,63 @@
 //!
 //! - **One version per changed object.** [`Profile::commit_item`] writes one version of one
 //!   file's or aggregate's record, through the `metadata` module's `ocfl` store and codec,
-//!   after the hierarchy rules passed. A move, a rename, a hide, a delete, a restore, a
-//!   placement and a change of a virtual collection's members are all such a write, and none
-//!   writes a version of a parent or a descendant.
-//! - **Objects first, the snapshot last.** [`Profile::sync_snapshot`] then brings the
-//!   snapshot up to date under the same operation ID. A snapshot version binds no PROV-O
-//!   record: each change already has its record on the object it changed.
-//! - **Resumable.** A host that stopped between the two leaves object versions the snapshot
-//!   does not show yet. [`Profile::pending`] finds them by comparing each object's head
-//!   version with the one its snapshot entity names, and [`Profile::resume`] writes the
-//!   missing snapshot version under the operation ID the object versions carry.
-//! - **Rebuildable.** [`Profile::rebuild_snapshot`] derives the snapshot from the file and
-//!   aggregate objects alone. Where the stored snapshot differs, the objects win.
-//! - **No migration.** [`Profile::check_layout`] refuses a storage root in the snapshot-only
-//!   layout of a development build without reading it.
+//!   after the hierarchy rules and entity limit passed. A move, a rename, a hide, a delete,
+//!   a restore, a placement and a change of a virtual collection's members are all such a
+//!   write, and none writes a version of a parent or a descendant.
+//! - **Objects first, current-state snapshot last.** [`Profile::sync_snapshot`] then brings
+//!   the derived snapshot under `extensions/filesquid-snapshot/` up to date using conditional
+//!   stored-file writes, rewriting only changed shards. It is not an OCFL object and has no
+//!   versions, receipts or PROV-O records.
+//! - **Resumable.** A host that stopped between the object versions and the shard writes (or
+//!   part-way through a multi-shard update) leaves pending work. [`Profile::pending`] finds
+//!   it and [`Profile::resume`] finishes writing the remaining shards and marks the manifest
+//!   `complete`.
+//! - **Rebuildable.** [`Profile::rebuild_snapshot`] discovers object roots in bounded pages
+//!   (OCFL-S-004) and rebuilds the snapshot from the file and aggregate objects alone. Where
+//!   the stored snapshot differs, the objects win.
+//! - **No migration.** [`Profile::check_layout`] refuses any storage root holding an OCFL
+//!   object at `snapshot/` without reading or changing it.
 //!
 //! Records are stored as owner-readable content, as a streamed original and its record are
 //! ([`super::commit_staged_original`]): the encrypted profile's transform waits for its
 //! cipher (API-S-026).
 
 use super::aggregate::{
-    aggregate_object_id, aggregate_object_root, aggregate_record_path, derived_snapshot_id,
-    library_aggregate_id, object_uuid, AGGREGATES_ROOT,
+    aggregate_object_id, aggregate_object_root, aggregate_record_path, library_aggregate_id,
+    object_uuid,
 };
-use super::derived::{difference, is_entity_path};
+use super::derived::{
+    parse_shard_prefix, shard_key_for_prefix, shard_prefix, DerivedEntity, SnapshotBounds,
+    SnapshotManifest, SnapshotState,
+};
 use super::hierarchy::{Entry, EntryKind, LibraryIndex};
 use super::layout::{file_object_id, file_object_root, SNAPSHOT_ROOT};
-use super::objects::{read_aggregate, read_objects, HeadFacts, ObjectsRead};
+use super::objects::{read_aggregate, read_objects_with_limit, HeadFacts, ObjectsRead};
 use super::original::{companion_path, original_path_of};
-use super::refusal::{Guard, ProfileError, SnapshotStamp};
-use super::store::{
-    commit_snapshot, commit_staged_snapshot, has_object, read_small, SnapshotDelta,
-    MAX_ENTITY_BYTES, MAX_SNAPSHOT_ENTITIES,
+use super::refusal::{Guard, ProfileError};
+use super::snapshot_store::{
+    cas_update_shard, cas_write_manifest, cas_write_rebuilt_shard, delete_if_present,
+    ensure_description_file, list_shard_keys, mark_manifest_stale, parse_key,
+    read_complete_snapshot, read_raw_manifest, read_readable_shards, snapshot_matches,
+    ShardWriteOutcome,
 };
-use super::{CanonicalError, OwnerReadable};
-use crate::journal::format_rfc3339_ms;
+use super::store::has_object;
+use super::CanonicalError;
 use filesquid_core::{FileId, LibraryId};
 use filesquid_metadata::aggregate::{AggregateRecord, Creation, TYPE_LIBRARY};
 use filesquid_metadata::file_record::FileRecord;
 use filesquid_metadata::file_ref::FileRef;
-use filesquid_metadata::store::ocfl::{CommitOptions, OcflStore, MAX_RECORD_BYTES};
+use filesquid_metadata::store::ocfl::{CommitOptions, OcflStore};
 use filesquid_metadata::store::StoreError;
-use filesquid_ocfl::change::{ChangeError, ChangeModel, StagingArea, VersionMeta};
-use filesquid_ocfl::inventory::User;
-use filesquid_ocfl::read::{LogicalFile, Object, ReadError};
-use filesquid_ocfl::storage::{StorageBackend, StorageKey, MAX_LIST_PAGE};
+use filesquid_ocfl::change::ChangeError;
+use filesquid_ocfl::storage::StorageBackend;
 use filesquid_ocfl::write::{Clock, CommitReceipt, VersionReservations};
 use filesquid_ocfl::VersionNum;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Most operations one [`Profile::resume`] writes a snapshot version for (AGENTS.md §22).
-/// When more are pending, they are brought in together in one version that names none.
+/// Most operations one [`Profile::resume`] brings in individually (`AGENTS.md` §22).
+/// When more are pending, they are brought in together as one update that names none.
 pub const MAX_RESUMED_OPERATIONS: usize = 64;
-
-/// Most entity files one snapshot version stages one by one (AGENTS.md §22). The engine's
-/// change model reads the head inventory and rewrites its staging index for every file
-/// staged that way, so a larger change is staged as the whole derived state at once.
-pub const MAX_STAGED_ENTITIES: usize = 256;
-
-/// The message of a snapshot version that belongs to no single operation.
-pub const SNAPSHOT_MESSAGE: &str = "Derive the collection snapshot";
 
 /// The record of one file or aggregate, to be written as one version of its object.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,13 +114,23 @@ impl ItemRecord {
     }
 }
 
-/// The entity files at the head of a stored snapshot.
+/// The complete derived snapshot read from `extensions/filesquid-snapshot/`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DerivedSnapshot {
-    /// The snapshot version read.
-    pub version: VersionNum,
-    /// Each entity file: logical path to verified bytes.
-    pub files: BTreeMap<String, Vec<u8>>,
+    /// The snapshot manifest (`snapshot.json`).
+    pub manifest: SnapshotManifest,
+    /// Every decoded entity in the snapshot, keyed by its UUID.
+    pub entities: BTreeMap<String, DerivedEntity>,
+}
+
+/// Outcome of bringing the derived snapshot up to date for one command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SnapshotSync {
+    /// Number of shard files written (0 when every changed shard already matched or the
+    /// snapshot is stale).
+    pub shards_written: usize,
+    /// Whether a shard exceeded its size bound and the manifest was marked `stale`.
+    pub stale: bool,
 }
 
 /// Object versions the snapshot does not show yet, all written by one operation.
@@ -136,25 +143,17 @@ pub struct PendingOperation {
     pub objects: Vec<String>,
 }
 
-/// What an entity file of the stored snapshot larger than its read bound reads as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TooLarge {
-    /// The read is refused, with a fixed reason.
-    Refused,
-    /// The file is not read and stands for no bytes, which no derived entity equals: a
-    /// rebuild replaces or removes it.
-    Unread,
-}
-
 /// What a rebuild of the snapshot found and did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rebuild {
     /// The library as its objects record it.
     pub index: LibraryIndex,
-    /// The snapshot version the rebuild wrote; `None` when the snapshot already agreed.
-    pub receipt: Option<CommitReceipt>,
+    /// Number of shard files written by the rebuild.
+    pub shards_written: usize,
     /// Whether the stored snapshot and the objects disagreed.
     pub disagreed: bool,
+    /// Whether a shard exceeded its bound and the manifest was marked `stale`.
+    pub stale: bool,
 }
 
 /// One library's storage in the aggregate layout, as the host wires it. The reservations
@@ -175,6 +174,8 @@ pub struct Profile<'a, B, R, S, C> {
     pub clock: C,
     /// The library this storage root holds.
     pub library_id: LibraryId,
+    /// Named bounds enforced on derived snapshot reads and writes (default: SRS constants).
+    pub bounds: SnapshotBounds,
 }
 
 /// The `metadata` store of one kind of object of a library.
@@ -242,27 +243,18 @@ where
         }
     }
 
-    /// Whether the storage root is in a layout this profile reads: a root without a snapshot
-    /// object, or one with at least one aggregate object. The snapshot is not opened.
+    /// Whether the storage root is in a layout this profile reads: any storage root holding
+    /// an OCFL object at `snapshot/` (with or without a library aggregate) is refused.
     async fn layout(&self) -> Result<(), ProfileError> {
-        if !has_object(self.storage, SNAPSHOT_ROOT).await? {
-            return Ok(());
+        if has_object(self.storage, SNAPSHOT_ROOT).await? {
+            return Err(ProfileError::LayoutUnsupported);
         }
-        let prefix = format!("{AGGREGATES_ROOT}/");
-        let page = self
-            .storage
-            .list(&prefix, None, 1)
-            .await
-            .map_err(|e| CanonicalError::from(ReadError::Storage(e)))?;
-        match page.keys.is_empty() {
-            true => Err(ProfileError::LayoutUnsupported),
-            false => Ok(()),
-        }
+        Ok(())
     }
 
-    /// Refuse a storage root in the snapshot-only layout: a snapshot object and no library
-    /// aggregate (API-S-039 **No migration**). The root is left as it is and is not read,
-    /// converted or repaired; the refusal is journaled once through `guard`.
+    /// Refuse any storage root holding an OCFL object at `snapshot/` (API-S-039
+    /// **No migration**). The root is left as it is and is not read, converted or repaired;
+    /// the refusal is journaled once through `guard`.
     ///
     /// # Errors
     /// [`ProfileError::LayoutUnsupported`], answered as `conflict` with the code
@@ -277,10 +269,11 @@ where
     }
 
     /// Create the library: its one `library` aggregate, titled `title` with the creation
-    /// record `creation`, then the snapshot derived from it. Answers the new library's index.
+    /// record `creation`, then the current-state snapshot derived from it. Answers the new
+    /// library's index.
     ///
     /// # Errors
-    /// [`ProfileError::LayoutUnsupported`] for a snapshot-only root and
+    /// [`ProfileError::LayoutUnsupported`] for a root with an OCFL object at `snapshot/` and
     /// [`ProfileError::LibraryExists`] when the root already holds its library aggregate,
     /// both journaled once and with nothing staged; [`ProfileError::Record`] for a title or
     /// creation record the codec refuses; a commit failure otherwise.
@@ -305,15 +298,14 @@ where
         let mut index = LibraryIndex::new(library);
         let version = receipt.version.to_string();
         let changed = index.apply(Entry::of_aggregate(&record, &version));
-        let stamp = guard.stamp(options.user.clone());
-        self.sync_snapshot(&index, &changed, &stamp).await?;
+        self.sync_snapshot(&index, &changed, guard).await?;
         Ok(index)
     }
 
-    /// Check `item` against the hierarchy rules, before anything is staged. A refusal is
-    /// journaled once through `guard`. An item whose parent is the one the index already
-    /// records is not checked against the parent rules again, so a change of state alone is
-    /// never refused for its place.
+    /// Check `item` against the entity limit and hierarchy rules, before anything is staged.
+    /// A refusal is journaled once through `guard`. An item whose parent is the one the index
+    /// already records is not checked against the parent rules again, so a change of state
+    /// alone is never refused for its place.
     fn check_item(
         &self,
         index: &LibraryIndex,
@@ -326,6 +318,9 @@ where
         let other_kind = existing.is_some_and(|entry| entry.kind != kind);
         if new_library || other_kind {
             return Err(guard.refuse(ProfileError::TypeReserved, &[id]));
+        }
+        if existing.is_none() && index.len() >= self.bounds.effective().max_entities {
+            return Err(guard.refuse(ProfileError::EntityLimit, &[id]));
         }
         if matches!(item, ItemRecord::File { .. }) && existing.is_none() {
             return Err(guard.refuse(ProfileError::Record("object_not_found"), &[id]));
@@ -422,8 +417,7 @@ where
             return Ok(None);
         };
         let changed = index.apply(item.entry(&receipt.version.to_string()));
-        let stamp = guard.stamp(options.user.clone());
-        self.sync_snapshot(index, &changed, &stamp).await?;
+        self.sync_snapshot(index, &changed, guard).await?;
         Ok(Some(receipt))
     }
 
@@ -439,294 +433,389 @@ where
         read_aggregate(self.storage, aggregate_id).await
     }
 
-    /// Every file and aggregate of the library, read from its objects alone.
+    /// Every file and aggregate of the library, read from its objects alone in bounded pages.
     ///
     /// # Errors
-    /// As [`read_objects`].
+    /// As [`read_objects_with_limit`].
     pub async fn read_objects(&self) -> Result<ObjectsRead, ProfileError> {
-        read_objects(self.storage, self.library()).await
-    }
-
-    /// The change model of the snapshot object, staging under this profile's prefix.
-    fn snapshot_model(&self) -> Result<ChangeModel<'a, B, R, S>, ProfileError> {
-        let prefix = format!("{}/snapshot", self.staging_prefix.trim_end_matches('/'));
-        let area = StagingArea::new(self.staging, &prefix).map_err(CanonicalError::from)?;
-        Ok(ChangeModel::new(
+        read_objects_with_limit(
             self.storage,
-            self.reservations,
-            &self.holder,
-            SNAPSHOT_ROOT,
-            derived_snapshot_id(&self.library_id),
-            area,
-        ))
+            self.library(),
+            self.bounds.effective().max_entities,
+        )
+        .await
     }
 
-    /// The version metadata of a snapshot version published for `stamp`, created now.
-    fn snapshot_meta(&self, stamp: &SnapshotStamp<'_>) -> Result<VersionMeta, ProfileError> {
-        let now = self
-            .clock
-            .now_millis()
-            .and_then(|ms| i64::try_from(ms).ok());
-        let created = now
-            .map(format_rfc3339_ms)
-            .ok_or_else(|| CanonicalError::Unavailable("clock".into()))?;
-        let message = match stamp.operation_id {
-            Some(id) => super::message::snapshot_message(id),
-            None => SNAPSHOT_MESSAGE.to_string(),
-        };
-        let meta = VersionMeta::new(created).with_message(message);
-        Ok(match &stamp.user {
-            Some(user) => meta.with_user(user.clone()),
-            None => meta,
-        })
-    }
-
-    /// Commit `delta` as one snapshot version for `stamp`, with no bound PROV-O record;
-    /// `None` when it changes nothing.
-    async fn commit_delta(
-        &self,
-        delta: &SnapshotDelta,
-        stamp: &SnapshotStamp<'_>,
-    ) -> Result<Option<CommitReceipt>, ProfileError> {
-        let model = self.snapshot_model()?;
-        let meta = self.snapshot_meta(stamp)?;
-        Ok(commit_snapshot(&model, &OwnerReadable, delta, meta).await?)
-    }
-
-    /// Bring the snapshot up to date with the objects `changed` names, as `index` now records
-    /// them, in one snapshot version for `stamp`: the last step of a command, after its
-    /// object versions and under their operation ID. `None` when the snapshot already shows
-    /// them. A change of more than [`MAX_STAGED_ENTITIES`] objects is committed as the whole
-    /// state `index` derives, so `index` MUST hold every object of the library.
+    /// Bring the derived snapshot under `extensions/filesquid-snapshot/` up to date with
+    /// the objects `changed` names, as `index` now records them: the last step of a command,
+    /// after its object versions and under their operation ID.
+    ///
+    /// Rewrites only the shards whose content changed, using conditional writes with up to
+    /// `bounds.max_cas_attempts` rebase retries. An update of more than one shard sets the
+    /// manifest to `updating` with the operation ID first and to `complete` after every shard
+    /// is written; a single-shard update needs no `updating` mark. A shard that would exceed
+    /// its bound is not written and refuses nothing: the manifest is marked `stale`,
+    /// journaled once.
     ///
     /// # Errors
-    /// [`ProfileError::Canonical`] when an entity cannot be encoded or the commit fails;
-    /// nothing is published.
+    /// [`ProfileError::Canonical`] on conflict after the last CAS attempt, invalid ID, or
+    /// storage failure.
     pub async fn sync_snapshot(
         &self,
         index: &LibraryIndex,
         changed: &BTreeSet<String>,
-        stamp: &SnapshotStamp<'_>,
-    ) -> Result<Option<CommitReceipt>, ProfileError> {
-        if changed.len() > MAX_STAGED_ENTITIES {
-            return self.commit_state(&index.snapshot_files()?, stamp).await;
+        guard: &Guard<'_>,
+    ) -> Result<SnapshotSync, ProfileError> {
+        if changed.is_empty() {
+            return Ok(SnapshotSync {
+                shards_written: 0,
+                stale: false,
+            });
         }
-        let delta = index.delta_for(changed)?;
-        self.commit_delta(&delta, stamp).await
+        ensure_description_file(self.storage, self.bounds).await?;
+        let raw = read_raw_manifest(self.storage, self.library(), self.bounds).await?;
+        if matches!(raw, Some((ref m, _)) if m.state == SnapshotState::Stale) {
+            return Ok(SnapshotSync {
+                shards_written: 0,
+                stale: true,
+            });
+        }
+        let grouped = group_by_shard(changed)?;
+        let multi = grouped.len() > 1;
+        let was_updating = matches!(raw, Some((ref m, _)) if m.state == SnapshotState::Updating);
+        if multi {
+            self.mark_updating(guard.attempt.operation_id).await?;
+        }
+        let batch = self.write_shard_batch(index, &grouped, guard).await?;
+        if batch.stale {
+            return Ok(SnapshotSync {
+                shards_written: batch.written,
+                stale: true,
+            });
+        }
+        if batch.corrupt {
+            let rebuilt = self.rebuild_snapshot(guard).await?;
+            return Ok(SnapshotSync {
+                shards_written: rebuilt.shards_written,
+                stale: rebuilt.stale,
+            });
+        }
+        if batch.written > 0 || multi || raw.is_none() || was_updating {
+            self.mark_complete(index, batch.entity_delta, batch.shard_delta, was_updating)
+                .await?;
+        }
+        Ok(SnapshotSync {
+            shards_written: batch.written,
+            stale: false,
+        })
     }
 
-    /// The staging prefix of the whole snapshot state a large change is staged from.
-    fn tree_prefix(&self) -> String {
-        format!(
-            "{}/snapshot-tree",
-            self.staging_prefix.trim_end_matches('/')
-        )
+    /// Conditionally mark the manifest `updating` with `operation_id`.
+    async fn mark_updating(&self, operation_id: &str) -> Result<(), ProfileError> {
+        let lib = self.library();
+        let op = operation_id.to_string();
+        let _ = cas_write_manifest(self.storage, lib, self.bounds, |cur| {
+            let (entities, shards) = cur.map_or((0, 0), |m| (m.entities, m.shards));
+            SnapshotManifest::new(
+                lib,
+                entities,
+                shards,
+                SnapshotState::Updating,
+                Some(op.clone()),
+            )
+        })
+        .await?;
+        Ok(())
     }
 
-    /// Delete every key the staging backend holds under the snapshot tree prefix: what an
-    /// earlier, interrupted commit left, or what this one staged. Bounded by
-    /// [`MAX_SNAPSHOT_ENTITIES`] keys.
-    async fn clear_tree(&self) -> Result<(), ProfileError> {
-        let storage = |e| CanonicalError::from(ReadError::Storage(e));
-        let prefix = format!("{}/", self.tree_prefix());
-        for _ in 0..=MAX_SNAPSHOT_ENTITIES / MAX_LIST_PAGE {
-            let page = self.staging.list(&prefix, None, MAX_LIST_PAGE).await;
-            let page = page.map_err(storage)?;
-            if page.keys.is_empty() {
-                return Ok(());
-            }
-            for key in &page.keys {
-                self.staging.delete(key).await.map_err(storage)?;
-            }
-        }
-        Err(CanonicalError::Failed("snapshot tree holds too many keys".into()).into())
-    }
-
-    /// The files at the head of the snapshot object that are no entity file, each verified:
-    /// what a commit of the whole derived state carries over unchanged.
-    async fn kept_files(&self) -> Result<BTreeMap<String, Vec<u8>>, ProfileError> {
-        let mut kept = BTreeMap::new();
-        if !has_object(self.storage, SNAPSHOT_ROOT).await? {
-            return Ok(kept);
-        }
-        let object = Object::open(self.storage, SNAPSHOT_ROOT)
-            .await
-            .map_err(CanonicalError::from)?;
-        let state = object.state(object.head()).map_err(CanonicalError::from)?;
-        for file in state.files().filter(|file| !is_entity_path(&file.path)) {
-            let bytes = read_small(&object, self.storage, file, MAX_RECORD_BYTES).await?;
-            kept.insert(file.path.clone(), bytes);
-        }
-        Ok(kept)
-    }
-
-    /// Commit `wanted`, every entity file the objects derive, as the whole derived state of
-    /// the snapshot in one version for `stamp`, with no bound PROV-O record; `None` when the
-    /// snapshot already holds it. The files are written to the staging backend and staged
-    /// together, so the cost grows with the number of files and not with its square, as
-    /// staging them one by one does. A file of the snapshot object that is no entity file is
-    /// carried over unchanged.
-    async fn commit_state(
+    /// Conditionally write the `complete` manifest after shard updates finish.
+    async fn mark_complete(
         &self,
-        wanted: &BTreeMap<String, Vec<u8>>,
-        stamp: &SnapshotStamp<'_>,
-    ) -> Result<Option<CommitReceipt>, ProfileError> {
-        let storage = |e| CanonicalError::from(ReadError::Storage(e));
-        let kept = self.kept_files().await?;
-        let model = self.snapshot_model()?;
-        model.reset().await.map_err(CanonicalError::from)?;
-        self.clear_tree().await?;
-        let tree = self.tree_prefix();
-        for (path, bytes) in wanted.iter().chain(&kept) {
-            let key = StorageKey::new(&format!("{tree}/{path}")).map_err(storage)?;
-            self.staging.put(&key, bytes).await.map_err(storage)?;
-        }
-        let staged = model.stage_tree(self.staging, &tree).await;
-        staged.map_err(CanonicalError::from)?;
-        let meta = self.snapshot_meta(stamp)?;
-        let receipt = commit_staged_snapshot(&model, meta).await?;
-        self.clear_tree().await?;
-        Ok(receipt)
+        index: &LibraryIndex,
+        entity_delta: isize,
+        shard_delta: isize,
+        exact_counts: bool,
+    ) -> Result<(), ProfileError> {
+        let lib = self.library();
+        let exact_entities = index.len();
+        let exact_shards = distinct_shard_count(index)?;
+        let _ = cas_write_manifest(self.storage, lib, self.bounds, |cur| {
+            let (entities, shards) = match (cur, exact_counts) {
+                (Some(m), false) => (
+                    m.entities.saturating_add_signed(entity_delta),
+                    m.shards.saturating_add_signed(shard_delta),
+                ),
+                _ => (exact_entities, exact_shards),
+            };
+            SnapshotManifest::new(lib, entities, shards, SnapshotState::Complete, None)
+        })
+        .await?;
+        Ok(())
     }
 
-    /// The entity files at the head of the stored snapshot, each verified against its
-    /// digest, or `None` when the root holds no snapshot object. The files are not decoded.
+    /// Conditionally update every shard in `grouped`, stopping early on overflow or corruption.
+    async fn write_shard_batch(
+        &self,
+        index: &LibraryIndex,
+        grouped: &BTreeMap<String, Vec<String>>,
+        guard: &Guard<'_>,
+    ) -> Result<ShardBatch, ProfileError> {
+        let mut batch = ShardBatch::default();
+        for (prefix, ids) in grouped {
+            match cas_update_shard(
+                self.storage,
+                self.library(),
+                prefix,
+                ids,
+                index,
+                self.bounds,
+            )
+            .await?
+            {
+                ShardWriteOutcome::Applied {
+                    written,
+                    entity_delta,
+                    shard_delta,
+                } => {
+                    batch.written += usize::from(written);
+                    batch.entity_delta += entity_delta;
+                    batch.shard_delta += shard_delta;
+                }
+                ShardWriteOutcome::Overflow => {
+                    mark_manifest_stale(self.storage, self.library(), self.bounds).await?;
+                    guard.record_stale(self.library());
+                    batch.stale = true;
+                    return Ok(batch);
+                }
+                ShardWriteOutcome::Corrupt => {
+                    batch.corrupt = true;
+                    return Ok(batch);
+                }
+            }
+        }
+        Ok(batch)
+    }
+
+    /// Read the complete derived snapshot, or `Ok(None)` when absent, not `complete` (an
+    /// `updating` snapshot that is not being resumed included), unreadable, oversized, of
+    /// another library, or of another schema.
     ///
     /// # Errors
-    /// [`ProfileError::Canonical`] for more than [`MAX_SNAPSHOT_ENTITIES`] entity files, one
-    /// larger than [`MAX_ENTITY_BYTES`] or that does not match its digest, or a storage
-    /// failure.
+    /// [`ProfileError::Canonical`] on storage failure.
     pub async fn read_derived(&self) -> Result<Option<DerivedSnapshot>, ProfileError> {
-        self.stored_entities(TooLarge::Refused).await
-    }
-
-    /// [`read_derived`](Self::read_derived), with `too_large` saying what an entity file over
-    /// [`MAX_ENTITY_BYTES`] reads as.
-    async fn stored_entities(
-        &self,
-        too_large: TooLarge,
-    ) -> Result<Option<DerivedSnapshot>, ProfileError> {
-        if !has_object(self.storage, SNAPSHOT_ROOT).await? {
+        let Some((manifest, entities)) =
+            read_complete_snapshot(self.storage, self.library(), self.bounds).await?
+        else {
             return Ok(None);
-        }
-        let object = Object::open(self.storage, SNAPSHOT_ROOT)
-            .await
-            .map_err(CanonicalError::from)?;
-        let version = object.head().clone();
-        let state = object.state(&version).map_err(CanonicalError::from)?;
-        let entities = || state.files().filter(|file| is_entity_path(&file.path));
-        if entities().count() > MAX_SNAPSHOT_ENTITIES {
-            let reason = "snapshot holds too many entities";
-            return Err(CanonicalError::Failed(reason.into()).into());
-        }
-        let mut files = BTreeMap::new();
-        for file in entities() {
-            let unread = too_large == TooLarge::Unread && self.over_bound(&object, file).await?;
-            let bytes = match unread {
-                true => Vec::new(),
-                false => read_small(&object, self.storage, file, MAX_ENTITY_BYTES).await?,
-            };
-            files.insert(file.path.clone(), bytes);
-        }
-        Ok(Some(DerivedSnapshot { version, files }))
-    }
-
-    /// Whether the stored content of `file` of `object` is larger than [`MAX_ENTITY_BYTES`].
-    /// Reads the content's size, never its bytes.
-    async fn over_bound(
-        &self,
-        object: &Object<'_, B>,
-        file: &LogicalFile,
-    ) -> Result<bool, ProfileError> {
-        let key = object.content_key(file).map_err(CanonicalError::from)?;
-        let meta = self.storage.head(&key).await;
-        let meta = meta.map_err(|e| CanonicalError::from(ReadError::Storage(e)))?;
-        Ok(meta.size > MAX_ENTITY_BYTES)
+        };
+        Ok(Some(DerivedSnapshot { manifest, entities }))
     }
 
     /// The operations whose object versions the snapshot does not show yet, oldest first:
-    /// what a host that stopped between an object version and the snapshot left behind.
-    /// Reads every object's head.
+    /// what a host that stopped between an object version and the snapshot (or part-way
+    /// through a multi-shard update) left behind. Reads every object's head.
     ///
     /// # Errors
-    /// [`ProfileError::LayoutUnsupported`] for a snapshot-only root; as
-    /// [`read_objects`](Self::read_objects) and [`read_derived`](Self::read_derived); a
-    /// stored snapshot that cannot be decoded, which a rebuild replaces.
+    /// [`ProfileError::LayoutUnsupported`] for a root with an OCFL object at `snapshot/`;
+    /// as [`read_objects`](Self::read_objects) otherwise.
     pub async fn pending(&self) -> Result<Vec<PendingOperation>, ProfileError> {
         self.layout().await?;
         let objects = self.read_objects().await?;
-        let shown = self.shown().await?;
-        Ok(pending_operations(&objects, &shown))
+        let raw = read_raw_manifest(self.storage, self.library(), self.bounds).await?;
+        let shown = read_readable_shards(self.storage, self.library(), self.bounds).await?;
+        let mut ops = pending_operations(&objects, &shown);
+        if ops.is_empty() {
+            if let Some((m, _)) = raw.filter(|(m, _)| m.state == SnapshotState::Updating) {
+                ops.push(PendingOperation {
+                    operation_id: m.operation_id,
+                    objects: Vec::new(),
+                });
+            }
+        }
+        Ok(ops)
     }
 
-    /// The index the stored snapshot stands for; empty when there is no snapshot.
-    async fn shown(&self) -> Result<LibraryIndex, ProfileError> {
-        let stored = self.read_derived().await?;
-        let files = stored.map(|snapshot| snapshot.files).unwrap_or_default();
-        Ok(LibraryIndex::from_snapshot(self.library(), &files)?)
-    }
-
-    /// Finish every pending operation: one snapshot version each, under the operation ID its
-    /// object versions carry, published by `user`. Answers the versions written; none when
-    /// the snapshot is current, so a second resume does nothing. More than
-    /// [`MAX_RESUMED_OPERATIONS`] pending operations are brought in together in one version.
+    /// Finish every pending operation under the operation ID its object versions carry.
+    /// Answers the operations resumed; empty when the snapshot is current, so a second
+    /// resume changes nothing. More than [`MAX_RESUMED_OPERATIONS`] pending operations are
+    /// brought in together as one update.
     ///
     /// # Errors
     /// As [`pending`](Self::pending) and [`sync_snapshot`](Self::sync_snapshot).
-    pub async fn resume(&self, user: Option<User>) -> Result<Vec<CommitReceipt>, ProfileError> {
+    pub async fn resume(&self, guard: &Guard<'_>) -> Result<Vec<PendingOperation>, ProfileError> {
         self.layout().await?;
         let objects = self.read_objects().await?;
-        let mut shown = self.shown().await?;
-        let pending = bounded(pending_operations(&objects, &shown));
-        let mut receipts = Vec::new();
-        for operation in &pending {
-            let changed = catch_up(&mut shown, &objects.index, &operation.objects);
-            let stamp = SnapshotStamp {
-                operation_id: operation.operation_id.as_deref(),
-                user: user.clone(),
-            };
-            receipts.extend(self.sync_snapshot(&shown, &changed, &stamp).await?);
+        let raw = read_raw_manifest(self.storage, self.library(), self.bounds).await?;
+        let mut shown = read_readable_shards(self.storage, self.library(), self.bounds).await?;
+        let mut ops = bounded(pending_operations(&objects, &shown));
+        if ops.is_empty() {
+            if let Some((m, _)) = raw.filter(|(m, _)| m.state == SnapshotState::Updating) {
+                ops.push(PendingOperation {
+                    operation_id: m.operation_id,
+                    objects: Vec::new(),
+                });
+            }
         }
-        Ok(receipts)
+        for operation in &ops {
+            let changed = catch_up(&mut shown, &objects.index, &operation.objects);
+            let op_guard = guard_with_op(guard, operation.operation_id.as_deref());
+            if changed.is_empty() {
+                self.mark_complete(&shown, 0, 0, true).await?;
+            } else {
+                self.sync_snapshot(&shown, &changed, &op_guard).await?;
+                self.mark_complete(&shown, 0, 0, true).await?;
+            }
+        }
+        Ok(ops)
     }
 
-    /// Rebuild the snapshot from the file and aggregate objects alone. Where the stored
-    /// snapshot differs from what the objects derive (an entity that is missing, altered,
-    /// larger than its read bound or of no object, or no snapshot at all), the objects win:
-    /// one snapshot version brings it back, and the rebuild is journaled once through
-    /// `guard`. A snapshot that already agrees is left as it is and nothing is journaled. An
-    /// entity over the read bound is replaced without being read.
+    /// Rebuild the derived snapshot from the file and aggregate objects alone using bounded
+    /// paged discovery (OCFL-S-004). Where the stored snapshot differs (missing, not
+    /// `complete`, altered, oversized, wrong library/schema, or extra shards), the objects
+    /// win: sets the manifest to `rebuilding`, writes every changed shard, removes empty
+    /// shards, sets the manifest to `complete` last, and journals the rebuild once through
+    /// `guard`. Nothing inside any OCFL object is deleted or rewritten.
     ///
     /// # Errors
-    /// [`ProfileError::LayoutUnsupported`] for a snapshot-only root, journaled once; as
-    /// [`read_objects`](Self::read_objects), [`read_derived`](Self::read_derived) and the
-    /// snapshot commit otherwise.
+    /// [`ProfileError::LayoutUnsupported`] for a root with an OCFL object at `snapshot/`,
+    /// journaled once; as [`read_objects`](Self::read_objects) or storage failures otherwise.
     pub async fn rebuild_snapshot(&self, guard: &Guard<'_>) -> Result<Rebuild, ProfileError> {
         self.check_layout(guard).await?;
         let index = self.read_objects().await?.index;
-        let wanted = index.snapshot_files()?;
-        let stored = self.stored_entities(TooLarge::Unread).await?;
-        let stored = stored.map(|snapshot| snapshot.files).unwrap_or_default();
-        let delta = difference(&wanted, &stored);
-        if delta.is_empty() {
+        let wanted = match index.snapshot_shards(self.bounds)? {
+            Ok(shards) => shards,
+            Err(_) => {
+                ensure_description_file(self.storage, self.bounds).await?;
+                mark_manifest_stale(self.storage, self.library(), self.bounds).await?;
+                guard.record_stale(self.library());
+                return Ok(Rebuild {
+                    index,
+                    shards_written: 0,
+                    disagreed: true,
+                    stale: true,
+                });
+            }
+        };
+        if snapshot_matches(
+            self.storage,
+            self.library(),
+            index.len(),
+            &wanted,
+            self.bounds,
+        )
+        .await?
+        {
             return Ok(Rebuild {
                 index,
-                receipt: None,
+                shards_written: 0,
                 disagreed: false,
+                stale: false,
             });
         }
-        let stamp = guard.stamp(None);
-        let receipt = match delta.puts.len() + delta.removes.len() > MAX_STAGED_ENTITIES {
-            true => self.commit_state(&wanted, &stamp).await?,
-            false => self.commit_delta(&delta, &stamp).await?,
-        };
+        let shards_written = self.write_rebuilt_snapshot(&index, &wanted).await?;
         guard.record_rebuild(self.library());
         Ok(Rebuild {
             index,
-            receipt,
+            shards_written,
             disagreed: true,
+            stale: false,
         })
     }
+
+    /// Write `rebuilding`, all changed shards in `wanted`, remove obsolete shards, and write
+    /// `complete` last.
+    async fn write_rebuilt_snapshot(
+        &self,
+        index: &LibraryIndex,
+        wanted: &BTreeMap<String, Vec<u8>>,
+    ) -> Result<usize, ProfileError> {
+        let lib = self.library();
+        ensure_description_file(self.storage, self.bounds).await?;
+        let _ = cas_write_manifest(self.storage, lib, self.bounds, |cur| {
+            let (e, s) = cur.map_or((0, 0), |m| (m.entities, m.shards));
+            SnapshotManifest::new(lib, e, s, SnapshotState::Rebuilding, None)
+        })
+        .await?;
+        let existing_keys = list_shard_keys(self.storage).await?.unwrap_or_default();
+        let mut existing_prefixes = BTreeSet::new();
+        for key in &existing_keys {
+            match parse_shard_prefix(key.as_str()) {
+                Some(prefix) => {
+                    existing_prefixes.insert(prefix.to_string());
+                }
+                None => delete_if_present(self.storage, key).await?,
+            }
+        }
+        let mut shards_written = 0usize;
+        for (prefix, bytes) in wanted {
+            let known_absent = !existing_prefixes.contains(prefix);
+            if cas_write_rebuilt_shard(self.storage, prefix, bytes, known_absent, self.bounds)
+                .await?
+            {
+                shards_written += 1;
+            }
+        }
+        for old in existing_prefixes
+            .iter()
+            .filter(|p| !wanted.contains_key(*p))
+        {
+            let key = parse_key(&shard_key_for_prefix(old))?;
+            delete_if_present(self.storage, &key).await?;
+        }
+        let _ = cas_write_manifest(self.storage, lib, self.bounds, |_| {
+            SnapshotManifest::new(
+                lib,
+                index.len(),
+                wanted.len(),
+                SnapshotState::Complete,
+                None,
+            )
+        })
+        .await?;
+        Ok(shards_written)
+    }
+}
+
+/// Accumulated result of updating a batch of shards.
+#[derive(Default)]
+struct ShardBatch {
+    written: usize,
+    entity_delta: isize,
+    shard_delta: isize,
+    stale: bool,
+    corrupt: bool,
+}
+
+/// Group changed entity IDs by their 3-hex-digit shard prefix. Pure.
+fn group_by_shard(
+    changed: &BTreeSet<String>,
+) -> Result<BTreeMap<String, Vec<String>>, ProfileError> {
+    let mut grouped: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for id in changed {
+        grouped
+            .entry(shard_prefix(id)?)
+            .or_default()
+            .push(id.clone());
+    }
+    Ok(grouped)
+}
+
+/// Number of distinct shards occupied by `index`. Pure.
+fn distinct_shard_count(index: &LibraryIndex) -> Result<usize, ProfileError> {
+    let mut prefixes = BTreeSet::new();
+    for entry in index.entries() {
+        prefixes.insert(shard_prefix(&entry.id)?);
+    }
+    Ok(prefixes.len())
+}
+
+/// Derive a [`Guard`] using `operation_id` when present, else `guard`'s own operation ID. Pure.
+fn guard_with_op<'a>(guard: &Guard<'a>, operation_id: Option<&'a str>) -> Guard<'a> {
+    let mut next = *guard;
+    if let Some(op_id) = operation_id {
+        next.attempt.operation_id = op_id;
+    }
+    next
 }
 
 /// The operations whose objects `shown` (the stored snapshot) is behind on: an object whose

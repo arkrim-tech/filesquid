@@ -7,13 +7,18 @@
 use super::hierarchy::{EntryKind, LibraryIndex};
 use super::CanonicalError;
 use crate::journal::{JournalEntry, Level, Outcome};
-use filesquid_ocfl::inventory::User;
 
 /// Journal operation of a snapshot rebuild that found the snapshot and the objects apart.
 pub const REBUILD_OPERATION: &str = "library.snapshot.rebuild";
 
 /// Error code of the journal entry of such a rebuild.
 pub const SNAPSHOT_DISAGREED: &str = "snapshot_disagreed";
+
+/// Journal operation when a shard exceeds its size bound and the manifest becomes `stale`.
+pub const STALE_OPERATION: &str = "library.snapshot.stale";
+
+/// Error code of the journal entry when a shard exceeds its size bound.
+pub const SNAPSHOT_STALE: &str = "snapshot_shard_bound_exceeded";
 
 /// What the owner is told about a library in the earlier layout.
 pub const LAYOUT_MESSAGE: &str =
@@ -53,10 +58,12 @@ pub enum ProfileError {
     /// A request tried to write an aggregate of the reserved type `library`, or to change
     /// an aggregate's type; nothing was staged.
     TypeReserved,
+    /// The library already holds its maximum number of entities; nothing was staged.
+    EntityLimit,
     /// The storage root already holds its library aggregate; nothing was staged.
     LibraryExists,
-    /// The storage root is in the snapshot-only layout of a development build. It is left
-    /// unchanged and never read, converted or repaired.
+    /// The storage root holds an OCFL object at `snapshot/`, written by a development build.
+    /// It is left unchanged and never read, converted or repaired.
     LayoutUnsupported,
     /// The record is not one the `metadata` codec accepts, or another writer changed the
     /// same record first; the detail is a fixed code, never a stored value.
@@ -71,7 +78,7 @@ impl ProfileError {
     /// The API error kind this failure is answered as.
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Parent(_) | Self::TypeReserved => "invalid_request",
+            Self::Parent(_) | Self::TypeReserved | Self::EntityLimit => "invalid_request",
             Self::LibraryExists | Self::LayoutUnsupported => "conflict",
             Self::Record("conflict") | Self::Canonical(CanonicalError::Conflict) => "conflict",
             Self::Canonical(CanonicalError::Unavailable(_)) => "unavailable",
@@ -85,6 +92,7 @@ impl ProfileError {
         match self {
             Self::Parent(refusal) => refusal.code(),
             Self::TypeReserved => "aggregate_type_reserved",
+            Self::EntityLimit => "library_entity_limit",
             Self::LibraryExists => "library_exists",
             Self::LayoutUnsupported => "library_layout_unsupported",
             Self::Record(code) | Self::LibraryAggregate(code) => code,
@@ -100,6 +108,7 @@ impl ProfileError {
             Self::Parent(ParentRefusal::Cycle) => "An item cannot be moved into itself.",
             Self::Parent(ParentRefusal::TooDeep) => "That destination is nested too deeply.",
             Self::TypeReserved => "A library is made only when it is created.",
+            Self::EntityLimit => "This library has reached the limit of items it can hold.",
             Self::LibraryExists => "This folder already holds a library.",
             Self::LayoutUnsupported => LAYOUT_MESSAGE,
             Self::Record("conflict") | Self::Canonical(CanonicalError::Conflict) => {
@@ -152,24 +161,7 @@ pub struct Guard<'a> {
     pub elsewhere: &'a dyn Fn(&str) -> bool,
 }
 
-/// Who and what a snapshot version is published for.
-#[derive(Clone, Debug)]
-pub struct SnapshotStamp<'a> {
-    /// The operation ID the snapshot version shares with the object versions before it.
-    pub operation_id: Option<&'a str>,
-    /// The OCFL version `user`.
-    pub user: Option<User>,
-}
-
 impl<'a> Guard<'a> {
-    /// The stamp of the snapshot version this command publishes last, by `user`.
-    pub fn stamp(&self, user: Option<User>) -> SnapshotStamp<'a> {
-        SnapshotStamp {
-            operation_id: Some(self.attempt.operation_id),
-            user,
-        }
-    }
-
     /// Check that the object `child_id` of `kind` may name `parent`, before anything is
     /// staged. A refusal is journaled once, then answered. Calls the journal.
     ///
@@ -203,6 +195,18 @@ impl<'a> Guard<'a> {
             .actor(self.attempt.actor)
             .operation_id(self.attempt.operation_id)
             .error_code(SNAPSHOT_DISAGREED)
+            .target(library_id);
+        self.journal.record(entry.redacted());
+    }
+
+    /// Journal once that a shard would exceed its bound and the snapshot manifest was marked
+    /// `stale` without refusing the command. Calls the journal.
+    pub fn record_stale(&self, library_id: &str) {
+        let entry = JournalEntry::new(STALE_OPERATION, Outcome::Succeeded)
+            .level(Level::Warn)
+            .actor(self.attempt.actor)
+            .operation_id(self.attempt.operation_id)
+            .error_code(SNAPSHOT_STALE)
             .target(library_id);
         self.journal.record(entry.redacted());
     }

@@ -3,19 +3,18 @@
 //! backend; every function here performs storage I/O through it and none takes a filesystem
 //! path.
 //!
-//! Each object is read at its head: its record, decoded only through the `metadata` module's
-//! codec, the head version and the operation that version's message names. A tombstone of an
-//! expired file is purged history, not a file, and is skipped. The reads keep the bounds of
-//! API-S-026: at most [`MAX_SNAPSHOT_ENTITIES`] objects, a record refused before reading when
-//! it is larger than [`MAX_RECORD_BYTES`], every digest verified, and decode failures that
-//! carry a fixed reason and never a stored value.
+//! Object roots are discovered in bounded pages through `filesquid-ocfl`'s
+//! [`StorageRoot::discover`] (Task IO-1.9, OCFL-S-004), which never lists inside an object
+//! and ignores `extensions/` and root description files. Each object is read at its head:
+//! its record, decoded only through the `metadata` module's codec, the head version and the
+//! operation that version's message names. A tombstone of an expired file is purged history,
+//! not a file, and is skipped.
 
 use super::aggregate::{
     aggregate_object_root, aggregate_record_path, object_uuid, AGGREGATES_ROOT,
 };
-use super::hierarchy::{Entry, LibraryIndex};
-use super::layout::file_object_root;
-use super::layout::SNAPSHOT_ROOT;
+use super::hierarchy::{Entry, EntryKind, LibraryIndex};
+use super::layout::{file_object_root, SNAPSHOT_ROOT};
 use super::message::message_operation_id;
 use super::original::{companion_path, decode_record};
 use super::refusal::{ParentRefusal, ProfileError};
@@ -26,7 +25,7 @@ use super::CanonicalError;
 use filesquid_core::FileId;
 use filesquid_metadata::aggregate::{AggregateRecord, TYPE_LIBRARY};
 use filesquid_metadata::store::ocfl::MAX_RECORD_BYTES;
-use filesquid_ocfl::read::{Object, StorageRoot};
+use filesquid_ocfl::read::{Object, StorageRoot, MAX_OBJECT_ROOTS_PAGE, MAX_STORAGE_ROOT_OBJECTS};
 use filesquid_ocfl::storage::StorageBackend;
 use filesquid_ocfl::VersionNum;
 use std::collections::BTreeMap;
@@ -52,7 +51,7 @@ pub struct ObjectsRead {
     /// host journals and repairs it.
     pub invalid_links: Vec<(String, ParentRefusal)>,
     /// The object roots of the storage root that are outside the layout: not a file, an
-    /// aggregate, the snapshot, the history object or the journal object. They are not read.
+    /// aggregate, the history object or the journal object. They are not read.
     pub other_roots: Vec<String>,
 }
 
@@ -65,6 +64,9 @@ const HISTORY_ROOT: &str = "history";
 /// The object root of a library's journal object (API-S-032).
 const JOURNAL_ROOT: &str = "journal";
 
+/// Upper bound on discovery pages for one storage root (`AGENTS.md` §22).
+const MAX_DISCOVERY_PAGES: usize = (MAX_STORAGE_ROOT_OBJECTS / MAX_OBJECT_ROOTS_PAGE) + 2;
+
 /// A decode failure of the object at `object_root` with a fixed `reason`.
 fn refuse(object_root: &str, reason: &str) -> ProfileError {
     ProfileError::Canonical(CanonicalError::Decode {
@@ -74,8 +76,7 @@ fn refuse(object_root: &str, reason: &str) -> ProfileError {
 }
 
 /// Every file object and aggregate object of the library `library_id` in the storage root
-/// `backend`, each read at its head. The storage root is listed once, within the engine's
-/// listing bound. A root that holds no file and no aggregate answers an empty index.
+/// `backend`, discovered in bounded pages (OCFL-S-004) and each read at its head.
 ///
 /// # Errors
 /// [`ProfileError::LibraryAggregate`] when the root holds objects and not exactly one
@@ -86,43 +87,108 @@ pub async fn read_objects<B: StorageBackend>(
     backend: &B,
     library_id: &str,
 ) -> Result<ObjectsRead, ProfileError> {
-    let root = StorageRoot::open(backend)
+    read_objects_with_limit(backend, library_id, MAX_SNAPSHOT_ENTITIES).await
+}
+
+/// Like [`read_objects`], enforcing at most `max_entities` file and aggregate objects.
+///
+/// # Errors
+/// As [`read_objects`].
+pub async fn read_objects_with_limit<B: StorageBackend>(
+    backend: &B,
+    library_id: &str,
+    max_entities: usize,
+) -> Result<ObjectsRead, ProfileError> {
+    let limit = max_entities.clamp(1, MAX_SNAPSHOT_ENTITIES);
+    let mut discovery = StorageRoot::discover(backend)
         .await
         .map_err(CanonicalError::from)?;
-    let is_item = |object: &&String| under(object, AGGREGATES_ROOT) || under(object, FILES_ROOT);
-    let roots: Vec<&String> = root.objects().iter().filter(is_item).collect();
-    if roots.len() > MAX_SNAPSHOT_ENTITIES {
-        let reason = "library holds too many objects";
-        return Err(CanonicalError::Failed(reason.into()).into());
-    }
-    let known = |object: &&String| is_item(object) || KNOWN_ROOTS.contains(&object.as_str());
     let mut read = ObjectsRead {
         index: LibraryIndex::new(library_id),
         heads: BTreeMap::new(),
         invalid_links: Vec::new(),
-        other_roots: root
-            .objects()
-            .iter()
-            .filter(|o| !known(o))
-            .cloned()
-            .collect(),
+        other_roots: Vec::new(),
     };
-    for object_root in roots {
-        let object = root
-            .open_object(object_root)
+    let mut item_count = 0usize;
+    let mut after: Option<String> = None;
+    for _ in 0..MAX_DISCOVERY_PAGES {
+        let page = discovery
+            .next_page(after.as_deref())
             .await
             .map_err(CanonicalError::from)?;
-        let Some((entry, facts)) = read_item(backend, &object, object_root).await? else {
-            continue;
-        };
-        if read.heads.insert(entry.id.clone(), facts).is_some() {
-            return Err(refuse(object_root, "identifier names two objects"));
+        for object_root in &page.roots {
+            if is_item_root(object_root) {
+                item_count += 1;
+                if item_count > limit {
+                    return Err(
+                        CanonicalError::Failed("library holds too many objects".into()).into(),
+                    );
+                }
+                let object = discovery
+                    .open_object(object_root)
+                    .await
+                    .map_err(CanonicalError::from)?;
+                if let Some((entry, facts)) = read_item(backend, &object, object_root).await? {
+                    if read.heads.insert(entry.id.clone(), facts).is_some() {
+                        return Err(refuse(object_root, "identifier names two objects"));
+                    }
+                    read.index.apply(entry);
+                }
+            } else if !KNOWN_ROOTS.contains(&object_root.as_str()) {
+                read.other_roots.push(object_root.clone());
+            }
         }
-        read.index.apply(entry);
+        match page.next {
+            Some(next) => after = Some(next),
+            None => break,
+        }
     }
     check_library_aggregate(&read.index)?;
     read.invalid_links = read.index.invalid_links(&|_| false);
     Ok(read)
+}
+
+/// Read the current head [`Entry`] of one object `id` (trying its known kind or both
+/// `aggregates/<id>` and `files/<id>`), or `None` when no object (or only a tombstone) exists.
+/// Used during CAS rebase to re-derive a changed entity directly from its object head.
+///
+/// # Errors
+/// [`ProfileError::Canonical`] on decode or storage failure.
+pub async fn read_head_entry<B: StorageBackend>(
+    backend: &B,
+    id: &str,
+    hint: Option<&EntryKind>,
+) -> Result<Option<Entry>, ProfileError> {
+    let try_aggregate = !matches!(hint, Some(EntryKind::File));
+    if try_aggregate {
+        let agg_root = aggregate_object_root(id)?;
+        if has_object(backend, &agg_root).await? {
+            let object = Object::open(backend, &agg_root)
+                .await
+                .map_err(CanonicalError::from)?;
+            return read_aggregate_entry(backend, &object, &agg_root)
+                .await
+                .map(Some);
+        }
+    }
+    let try_file = !matches!(hint, Some(EntryKind::Aggregate(_)));
+    if try_file {
+        if let Ok(file_id) = FileId::new(id) {
+            let f_root = file_object_root(&file_id)?;
+            if has_object(backend, &f_root).await? {
+                let object = Object::open(backend, &f_root)
+                    .await
+                    .map_err(CanonicalError::from)?;
+                return read_file_entry(backend, &object, &f_root).await;
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Whether `object_root` is an aggregate or file object root.
+fn is_item_root(object_root: &str) -> bool {
+    under(object_root, AGGREGATES_ROOT) || under(object_root, FILES_ROOT)
 }
 
 /// Whether the object root `object` lies directly in the folder `dir`.

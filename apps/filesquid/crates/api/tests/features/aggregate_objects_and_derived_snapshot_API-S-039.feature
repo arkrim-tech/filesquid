@@ -4,9 +4,9 @@
 # version of the changed object only; the snapshot is derived from those objects and can be rebuilt
 # from them; a storage root in the snapshot-only layout of a development build is refused.
 # ADR 042 (owner decision 2026-12-11, verbatim: "Yes. I accept and want this built into the MVP roadmap").
-# Step definitions: tests/support/aggregate_steps.rs (Task API-F2.36), over the profile of the
-# `canonical` module on the in-memory storage backend. The commands and routes move onto this
-# profile in Task API-F2.37.
+# Step definitions: tests/support/aggregate_steps.rs (Tasks API-F2.36 and API-F2.39), over
+# the profile of the `canonical` module on the in-memory storage backend. The commands and
+# routes move onto this profile in Task API-F2.37.
 Feature: Aggregate objects, parent links and the derived snapshot
   As a library owner
   I want every collection and folder to be an object that says where it belongs
@@ -16,7 +16,8 @@ Feature: Aggregate objects, parent links and the derived snapshot
   Scenario: A new library has one library aggregate and a snapshot derived from it
     Given aggregate-layout library "Family archive" was just created
     Then aggregate-layout storage root should hold exactly one library aggregate named "Family archive"
-    And aggregate-layout snapshot should be identified apart from the library aggregate
+    And aggregate-layout snapshot should live outside OCFL versioning under extensions/filesquid-snapshot/
+    And aggregate-layout storage root should hold the fixed snapshot description file
     And aggregate-layout snapshot should equal a rebuild from the objects alone
 
   Scenario: Moving a folder writes one version of that folder
@@ -53,17 +54,23 @@ Feature: Aggregate objects, parent links and the derived snapshot
     Given aggregate-layout library with a collection, the folders "Letters" and "Other" and a file in "Other"
     And aggregate-layout host stopped after renaming the folder "Other" and before the snapshot
     When aggregate-layout host resumes
-    Then aggregate-layout resume should write one snapshot version under the same operation ID
+    Then aggregate-layout resume should bring the snapshot up to date under the same operation ID
     And aggregate-layout second resume should write nothing
     And aggregate-layout snapshot should equal a rebuild from the objects alone
 
   Scenario: A deleted snapshot is rebuilt from the objects alone
     Given aggregate-layout library with a collection, the folders "Letters" and "Other" and a file in "Other"
-    And aggregate-layout snapshot object was deleted
+    And aggregate-layout snapshot directory was deleted
     When aggregate-layout host rebuilds the snapshot
     Then aggregate-layout snapshot should equal the one before
     And aggregate-layout rebuild should be journaled once
-    And aggregate-layout snapshot versions should carry no PROV-O record
+    And aggregate-layout storage root should hold no snapshot OCFL object
+
+  Scenario: A shard over its bound marks the snapshot stale without refusing the command
+    Given aggregate-layout library with a collection, the folders "Letters" and "Other" and a file in "Other"
+    When aggregate-layout owner creates a folder with a shard bound smaller than one entity
+    Then aggregate-layout command should succeed and mark the snapshot stale
+    And aggregate-layout stale transition should be journaled once
 
   # Error cases
   Scenario Outline: A parent that is not allowed is refused before anything is staged
@@ -89,10 +96,25 @@ Feature: Aggregate objects, parent links and the derived snapshot
     Then aggregate-layout change should be refused as invalid_request with the code "aggregate_type_reserved"
     And aggregate-layout storage should be unchanged with nothing staged
 
+  Scenario: A library at its entity limit refuses the next create before anything is staged
+    Given aggregate-layout library with a collection, the folders "Letters" and "Other" and a file in "Other"
+    When aggregate-layout owner creates a folder at the library entity limit
+    Then aggregate-layout change should be refused as invalid_request with the code "library_entity_limit"
+    And aggregate-layout storage should be unchanged with nothing staged
+    And aggregate-layout refusal should be journaled once
+
   Scenario: A library of a development build is refused and left as it is
     Given aggregate-layout storage root in the snapshot-only layout
     When aggregate-layout host opens the storage root
     Then aggregate-layout change should be refused as conflict with the code "library_layout_unsupported"
     And aggregate-layout refusal should say the library has to be created again
+    And aggregate-layout storage should be unchanged with nothing staged
+    And aggregate-layout refusal should be journaled once
+
+  Scenario: A storage root with a snapshot object beside a library aggregate is refused
+    Given aggregate-layout library "Family archive" was just created
+    And aggregate-layout storage root also has a snapshot OCFL object
+    When aggregate-layout host opens the storage root
+    Then aggregate-layout change should be refused as conflict with the code "library_layout_unsupported"
     And aggregate-layout storage should be unchanged with nothing staged
     And aggregate-layout refusal should be journaled once

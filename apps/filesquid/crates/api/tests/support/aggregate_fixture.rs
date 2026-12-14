@@ -5,10 +5,13 @@
 //! `aggregate_objects_and_derived_snapshot_API-S-039.feature`.
 #![allow(dead_code, unused_imports)]
 pub use filesquid_api::canonical::aggregate::{
-    aggregate_object_id, aggregate_object_root, aggregate_record_path, derived_snapshot_id,
-    snapshot_library_of,
+    aggregate_object_id, aggregate_object_root, aggregate_record_path,
 };
-pub use filesquid_api::canonical::derived::{entity_path, DerivedEntity};
+pub use filesquid_api::canonical::derived::{
+    shard_key, shard_prefix, DerivedEntity, SnapshotBounds, SnapshotManifest, SnapshotState,
+    SNAPSHOT_DESCRIPTION, SNAPSHOT_DESCRIPTION_KEY, SNAPSHOT_EXTENSION_DIR, SNAPSHOT_MANIFEST_KEY,
+    SNAPSHOT_SCHEMA,
+};
 pub use filesquid_api::canonical::hierarchy::{
     DeletedState, Entry, EntryKind, LibraryIndex, MAX_PARENT_DEPTH,
 };
@@ -147,6 +150,7 @@ impl<B: StorageBackend> Rig<B> {
             holder: "desktop".into(),
             clock: TestClock,
             library_id: LibraryId::new(LIB).expect("library id"),
+            bounds: SnapshotBounds::DEFAULT,
         }
     }
 
@@ -208,11 +212,11 @@ impl<B: StorageBackend> Rig<B> {
         out
     }
 
-    /// The entity files at the head of the snapshot object: logical path to bytes.
-    pub fn snapshot_files(&self) -> BTreeMap<String, Vec<u8>> {
+    /// The decoded entities of the current-state derived snapshot, keyed by UUID.
+    pub fn snapshot_entities(&self) -> BTreeMap<String, DerivedEntity> {
         ready(self.profile().read_derived())
             .expect("read")
-            .map(|snapshot| snapshot.files)
+            .map(|snapshot| snapshot.entities)
             .unwrap_or_default()
     }
 
@@ -239,6 +243,13 @@ pub fn creation() -> Creation {
 /// A canonical UUID v4 made of `group` and `n`.
 pub fn uuid(group: u32, n: u32) -> String {
     format!("{group:08x}-0000-4000-8000-{n:012x}")
+}
+
+/// A canonical UUID v4 whose leading hex digits spread evenly across all 4,096 shards,
+/// matching real UUID v4 identifiers (ADR 021, ADR 042 Assumptions).
+pub fn spread_uuid(group: u32, n: u32) -> String {
+    let mixed = n.wrapping_mul(0x9e37_79b9) ^ (group.wrapping_mul(0x85eb_ca6b));
+    format!("{mixed:08x}-{group:04x}-4000-8000-{n:012x}")
 }
 
 pub fn provenance() -> ProvenanceContext {
@@ -393,8 +404,11 @@ pub fn upload<B: StorageBackend>(
     parent: &str,
 ) -> FileId {
     let (file, changed) = commit_upload(rig, index, (n, name), parent, "op-upload");
-    let stamp = rig.guard("op-upload").stamp(None);
-    ready(rig.profile().sync_snapshot(index, &changed, &stamp)).expect("snapshot");
+    ready(
+        rig.profile()
+            .sync_snapshot(index, &changed, &rig.guard("op-upload")),
+    )
+    .expect("snapshot");
     file
 }
 
@@ -423,13 +437,12 @@ pub fn aggregate_record<B: StorageBackend>(rig: &Rig<B>, id: &str) -> AggregateR
 }
 
 /// The derived entity of `id` in the snapshot.
-pub fn derived<B: StorageBackend>(rig: &Rig<B>, kind: &EntryKind, id: &str) -> DerivedEntity {
-    let files = rig.snapshot_files();
-    let path = entity_path(kind, id).expect("path");
-    let bytes = files
-        .get(&path)
-        .unwrap_or_else(|| panic!("no entity {path}"));
-    DerivedEntity::decode(&path, bytes).expect("entity")
+pub fn derived<B: StorageBackend>(rig: &Rig<B>, _kind: &EntryKind, id: &str) -> DerivedEntity {
+    let entities = rig.snapshot_entities();
+    entities
+        .get(id)
+        .cloned()
+        .unwrap_or_else(|| panic!("no entity {id}"))
 }
 
 pub fn deleted() -> DeletedState {
@@ -474,11 +487,4 @@ pub fn assert_refused<B: StorageBackend>(
     assert_eq!(journaled[0].outcome, Outcome::Failed);
     assert_eq!(journaled[0].error_code.as_deref(), Some(refusal.code()));
     assert_eq!(journaled[0].operation_id.as_deref(), Some("op-refused"));
-}
-
-/// The change model of the rig's snapshot object.
-pub fn snapshot_model<B: StorageBackend>(rig: &Rig<B>) -> ChangeModel<'_, B, Leases<B>, B> {
-    let area = StagingArea::new(&rig.staging, "test/snapshot").expect("staging");
-    let id = derived_snapshot_id(&LibraryId::new(LIB).unwrap());
-    ChangeModel::new(&rig.root, &rig.leases, "desktop", SNAPSHOT_ROOT, id, area)
 }
