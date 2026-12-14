@@ -331,6 +331,8 @@ async fn when_discover_pages(world: &mut OcflWorld, page_size: usize) {
         ..DiscoveryBounds::DEFAULT
     };
     let mut all = Vec::new();
+    let mut pages = 0usize;
+    let mut max_seen = 0usize;
     on_disc!(world, backend => {
         let mut discovery = StorageRoot::discover_with_bounds(backend, bounds)
             .await
@@ -338,6 +340,13 @@ async fn when_discover_pages(world: &mut OcflWorld, page_size: usize) {
         let mut after: Option<String> = None;
         loop {
             let page = discovery.next_page(after.as_deref()).await.expect("page");
+            assert!(
+                page.roots.len() <= page_size,
+                "page exceeded limit {page_size}: {}",
+                page.roots.len()
+            );
+            max_seen = max_seen.max(page.roots.len());
+            pages += 1;
             all.extend(page.roots);
             match page.next {
                 Some(next) => after = Some(next),
@@ -345,6 +354,7 @@ async fn when_discover_pages(world: &mut OcflWorld, page_size: usize) {
             }
         }
     });
+    world.discovery.succeeded_pages = pages;
     world.discovery.discovered = all;
 }
 
@@ -356,7 +366,9 @@ async fn when_open_validate_enumerate(world: &mut OcflWorld) {
         world.discovery.discovered = root.objects().to_vec();
         world.discovery.validation = Some(validate_storage_root(backend).await.expect("validate"));
         let mut cursor = root.enumerate(Versions::Head);
-        while cursor.next_event().await.is_some() {}
+        while let Some(item) = cursor.next_event().await {
+            item.expect("committed state event");
+        }
         world.discovery.keys_after = snapshot_keys(backend);
     });
 }
@@ -425,6 +437,19 @@ async fn when_open_for_discovery(world: &mut OcflWorld) {
 #[then(regex = r#"^the paged discovery should return "([^"]+)"$"#)]
 fn then_paged_discovery_returns(world: &mut OcflWorld, expected: String) {
     assert_eq!(world.discovery.discovered.join(", "), expected);
+}
+
+#[then(
+    regex = r#"^the paged discovery should return "([^"]+)" across (\d+) pages of at most (\d+) roots$"#
+)]
+fn then_paged_discovery_returns_paged(
+    world: &mut OcflWorld,
+    expected: String,
+    expected_pages: usize,
+    _max_per_page: usize,
+) {
+    assert_eq!(world.discovery.discovered.join(", "), expected);
+    assert_eq!(world.discovery.succeeded_pages, expected_pages);
 }
 
 #[then("discovery should have listed no key inside any object")]

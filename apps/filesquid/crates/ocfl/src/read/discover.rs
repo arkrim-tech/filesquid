@@ -36,8 +36,18 @@ pub const MAX_DIR_ENTRIES: usize = STORAGE_MAX_DIR_ENTRIES;
 pub const MAX_DISCOVERY_DEPTH: usize = MAX_WALK_DEPTH;
 
 /// Most object roots discovered in one storage root (OCFL-S-004). Sized for
-/// the 1,000,000 entities of API-S-026 plus library objects.
-pub const MAX_STORAGE_ROOT_OBJECTS: usize = 1_050_000;
+/// the 1,000,000 entities of API-S-026 plus library objects, while leaving
+/// headroom below [`MAX_DIR_ENTRIES`] for root declaration and extension
+/// entries in a flat storage root.
+pub const MAX_STORAGE_ROOT_OBJECTS: usize = 1_049_000;
+
+/// Hard upper bound on stack pop iterations inside [`ObjectRootDiscovery::next_object_root`]
+/// (`AGENTS.md` §22): covers `MAX_STORAGE_ROOT_OBJECTS` at maximum depth even
+/// if every intermediate directory is deferred once, so no valid hierarchy
+/// under any configured [`DiscoveryBounds`] can hit it.
+const MAX_DISCOVERY_STEPS: usize = MAX_STORAGE_ROOT_OBJECTS
+    .saturating_mul(MAX_DISCOVERY_DEPTH + 1)
+    .saturating_mul(2);
 
 /// The OCFL 1.1 object declaration file name checked on the fast path.
 const OCFL_1_1_OBJECT_DECLARATION: &str = "0=ocfl_object_1.1";
@@ -234,6 +244,7 @@ impl<'a, B: StorageBackend> ObjectRootDiscovery<'a, B> {
             self.count_discovered()?;
             roots.push(root);
         }
+        self.prune_empty_frames();
         if !self.done && self.stack.is_empty() {
             self.done = true;
         }
@@ -244,6 +255,19 @@ impl<'a, B: StorageBackend> ObjectRootDiscovery<'a, B> {
         };
         self.last_root = next.clone();
         Ok(ObjectRootsPage { roots, next })
+    }
+
+    /// Pop any exhausted directory frames from the top of `self.stack` so an
+    /// exhausted traversal reports `next: None` without an extra empty page.
+    fn prune_empty_frames(&mut self) {
+        let cap = self.bounds.max_depth.saturating_add(2);
+        for _ in 0..cap {
+            if self.stack.last().is_some_and(|f| f.pending.is_empty()) {
+                self.stack.pop();
+            } else {
+                break;
+            }
+        }
     }
 
     /// Reset the cursor and advance past every object root `<= start_after`,
@@ -299,14 +323,7 @@ impl<'a, B: StorageBackend> ObjectRootDiscovery<'a, B> {
     /// Advance the stack until the next object root is found, or `None` when
     /// every hierarchy directory has been visited.
     async fn next_object_root(&mut self) -> Result<Option<String>, ReadError> {
-        let max_steps = self
-            .bounds
-            .max_dir_entries
-            .saturating_mul(2)
-            .saturating_add(self.bounds.max_objects)
-            .saturating_add(self.bounds.max_depth)
-            .saturating_add(1);
-        for _ in 0..max_steps {
+        for _ in 0..MAX_DISCOVERY_STEPS {
             let Some(frame) = self.stack.last_mut() else {
                 return Ok(None);
             };
@@ -331,8 +348,8 @@ impl<'a, B: StorageBackend> ObjectRootDiscovery<'a, B> {
             }
         }
         Err(limit_error(
-            "entries in one directory level",
-            self.bounds.max_dir_entries,
+            "object roots in one storage root",
+            self.bounds.max_objects,
         ))
     }
 

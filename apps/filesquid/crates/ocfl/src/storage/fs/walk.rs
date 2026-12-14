@@ -147,6 +147,13 @@ pub(super) fn read_dir_level(
     let mut dirs = Vec::new();
     let mut count = 0usize;
     for entry in entries {
+        count = count.saturating_add(1);
+        if count > max_entries {
+            return Err(StorageError::LimitExceeded {
+                what: "entries in one directory level",
+                limit: max_entries as u64,
+            });
+        }
         let entry = entry.map_err(|e| io_error(&what, e))?;
         let name = entry
             .file_name()
@@ -157,13 +164,6 @@ pub(super) fn read_dir_level(
             })?;
         if name.starts_with(RESERVED_PREFIX) {
             continue;
-        }
-        count = count.saturating_add(1);
-        if count > max_entries {
-            return Err(StorageError::LimitExceeded {
-                what: "entries in one directory level",
-                limit: max_entries as u64,
-            });
         }
         let file_type = entry.file_type().map_err(|e| io_error(&name, e))?;
         if file_type.is_dir() {

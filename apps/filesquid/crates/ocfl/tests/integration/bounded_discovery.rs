@@ -117,12 +117,13 @@ impl OneVersionTemplate {
     }
 }
 
-/// Backend wrapper that records every `list`, `list_dir`, `get_range`, and
-/// `head` call, plus every key returned by `list` / `list_dir`.
+/// Backend wrapper that records every `list`, `list_dir`, `exists`,
+/// `get_range`, and `head` call, plus every key returned by `list` / `list_dir`.
 struct ListingSpy<B> {
     inner: B,
     list_prefixes: Mutex<Vec<String>>,
     list_dir_prefixes: Mutex<Vec<String>>,
+    exists_keys: Mutex<Vec<String>>,
     listed_keys: Mutex<Vec<String>>,
     read_keys: Mutex<Vec<String>>,
 }
@@ -133,6 +134,7 @@ impl<B: StorageBackend> ListingSpy<B> {
             inner,
             list_prefixes: Mutex::new(Vec::new()),
             list_dir_prefixes: Mutex::new(Vec::new()),
+            exists_keys: Mutex::new(Vec::new()),
             listed_keys: Mutex::new(Vec::new()),
             read_keys: Mutex::new(Vec::new()),
         }
@@ -141,8 +143,17 @@ impl<B: StorageBackend> ListingSpy<B> {
     fn reset(&self) {
         self.list_prefixes.lock().expect("lock").clear();
         self.list_dir_prefixes.lock().expect("lock").clear();
+        self.exists_keys.lock().expect("lock").clear();
         self.listed_keys.lock().expect("lock").clear();
         self.read_keys.lock().expect("lock").clear();
+    }
+
+    fn list_prefixes(&self) -> Vec<String> {
+        self.list_prefixes.lock().expect("lock").clone()
+    }
+
+    fn exists_keys(&self) -> Vec<String> {
+        self.exists_keys.lock().expect("lock").clone()
     }
 
     fn listed_keys(&self) -> Vec<String> {
@@ -224,6 +235,10 @@ impl<B: StorageBackend> StorageBackend for ListingSpy<B> {
     }
 
     async fn exists(&self, key: &StorageKey) -> Result<bool, StorageError> {
+        self.exists_keys
+            .lock()
+            .expect("lock")
+            .push(key.as_str().to_string());
         self.inner.exists(key).await
     }
 
@@ -328,7 +343,7 @@ fn named_constants_meet_srs_requirements() {
     const {
         assert!(MAX_DISCOVERY_DEPTH == 64);
         assert!(MAX_STORAGE_ROOT_OBJECTS >= 1_000_000);
-        assert!(MAX_DIR_ENTRIES >= 1_000_000);
+        assert!(MAX_DIR_ENTRIES > MAX_STORAGE_ROOT_OBJECTS);
         assert!(MAX_OBJECT_ROOTS_PAGE > 0);
     }
 }
@@ -434,6 +449,81 @@ fn counting_backend_shows_zero_keys_listed_inside_objects() {
             "discovery read key inside an object: {key}"
         );
     }
+    for prefix in spy.list_prefixes() {
+        assert!(
+            prefix.ends_with("/.git/"),
+            "unexpected list prefix during discovery: {prefix}"
+        );
+    }
+    for key in spy.exists_keys() {
+        assert!(
+            key.ends_with("/0=ocfl_object_1.1") || key.ends_with("/.git"),
+            "unexpected exists probe during discovery: {key}"
+        );
+    }
+}
+
+#[test]
+fn stateless_discover_objects_page_and_with_bounds_work() {
+    let backend = MemoryBackend::new();
+    put(&backend, "", "0=ocfl_1.1", b"ocfl_1.1\n");
+    for i in 0..4 {
+        build(&backend, &format!("objs/o{i:02}"), &three_versions());
+    }
+
+    let p1 = ready(StorageRoot::discover_objects_page(&backend, None, 2)).expect("page 1");
+    assert_eq!(p1.roots, ["objs/o00", "objs/o01"]);
+    assert_eq!(p1.next.as_deref(), Some("objs/o01"));
+
+    // Final full page should return next: None without an extra empty page.
+    let p2 = ready(StorageRoot::discover_objects_page(
+        &backend,
+        p1.next.as_deref(),
+        2,
+    ))
+    .expect("page 2");
+    assert_eq!(p2.roots, ["objs/o02", "objs/o03"]);
+    assert_eq!(p2.next, None);
+
+    // limit above MAX_OBJECT_ROOTS_PAGE is refused.
+    let too_big = ready(StorageRoot::discover_objects_page(
+        &backend,
+        None,
+        MAX_OBJECT_ROOTS_PAGE + 1,
+    ))
+    .expect_err("limit above MAX_OBJECT_ROOTS_PAGE");
+    assert!(
+        matches!(
+            too_big,
+            ReadError::Storage(StorageError::LimitExceeded { .. })
+        ),
+        "{too_big:?}"
+    );
+
+    // Stateless call with lowered bounds fails on the page reaching max_objects + 1.
+    let bounds = DiscoveryBounds {
+        max_page: 2,
+        max_objects: 3,
+        ..DiscoveryBounds::DEFAULT
+    };
+    let b1 = ready(StorageRoot::discover_objects_page_with_bounds(
+        &backend, None, bounds,
+    ))
+    .expect("b1");
+    assert_eq!(b1.roots, ["objs/o00", "objs/o01"]);
+    let b2 = ready(StorageRoot::discover_objects_page_with_bounds(
+        &backend,
+        b1.next.as_deref(),
+        bounds,
+    ))
+    .expect_err("b2 hits max_objects = 3");
+    assert!(
+        matches!(
+            b2,
+            ReadError::Storage(StorageError::LimitExceeded { limit: 3, .. })
+        ),
+        "{b2:?}"
+    );
 }
 
 #[test]
@@ -602,7 +692,9 @@ fn extensions_directory_is_accepted_not_searched_never_written_and_validated() {
     );
 
     let mut cursor = root.enumerate(Versions::Head);
-    while ready(cursor.next_event()).is_some() {}
+    while let Some(item) = ready(cursor.next_event()) {
+        item.expect("committed state event");
+    }
 
     let after = all_keys(&backend);
     assert_eq!(
@@ -665,6 +757,39 @@ fn guards_above_objects_fail_at_open_and_guards_inside_objects_fail_on_object_ac
     let mut cursor = root.enumerate(Versions::Head);
     let item = ready(cursor.next_event()).expect("event");
     assert!(item.is_err(), "enumeration reports the broken object");
+
+    #[cfg(unix)]
+    {
+        fs::remove_dir(fs_backend.root().join("ab/obj1/v1/content/empty")).expect("rm empty");
+        let outside = scratch.0.join("outside.txt");
+        fs::write(&outside, b"outside").expect("outside");
+        std::os::unix::fs::symlink(
+            &outside,
+            fs_backend.root().join("ab/obj1/v1/content/link.txt"),
+        )
+        .expect("symlink");
+
+        let root_with_link =
+            ready(StorageRoot::open(&fs_backend)).expect("open stops at object root");
+        assert_eq!(root_with_link.objects(), ["ab/obj1"]);
+
+        let link_err =
+            ready(root_with_link.open_object("ab/obj1")).expect_err("open refuses symlink");
+        assert!(
+            matches!(
+                link_err,
+                ReadError::Storage(StorageError::SymlinkForbidden { .. })
+            ),
+            "{link_err:?}"
+        );
+
+        let link_report = ready(validate_object(&fs_backend, "ab/obj1")).expect("validate link");
+        assert!(link_report.error_codes().contains("E090"));
+
+        let mut link_cursor = root_with_link.enumerate(Versions::Head);
+        let link_item = ready(link_cursor.next_event()).expect("event");
+        assert!(link_item.is_err(), "enumeration reports symlinked object");
+    }
 }
 
 #[test]

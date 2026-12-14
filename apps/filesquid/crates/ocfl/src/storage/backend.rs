@@ -8,7 +8,7 @@ use super::error::StorageError;
 use super::key::{validate_prefix, StorageKey};
 use super::types::{
     check_dir_request, ByteRange, CompletedPart, DirEntries, ListPage, ObjectMeta, Precondition,
-    UploadId, MAX_LIST_PAGE, MAX_WALK_ENTRIES,
+    UploadId, MAX_DIR_ENTRIES, MAX_LIST_PAGE,
 };
 
 /// `Send` on native targets and nothing on `wasm32`, so backend futures can
@@ -266,9 +266,15 @@ pub trait StorageBackend: MaybeSend + MaybeSync {
     ) -> impl Future<Output = Result<(), StorageError>> + MaybeSend;
 }
 
+/// Hard cap on raw keys scanned by [`default_list_dir`] when a backend does
+/// not override [`StorageBackend::list_dir`]: sized above [`MAX_DIR_ENTRIES`]
+/// so the default never rejects a directory solely for exceeding
+/// `MAX_WALK_ENTRIES`, while still bounding recursive fallback scans.
+const MAX_DEFAULT_LIST_DIR_KEYS: usize = MAX_DIR_ENTRIES.saturating_mul(2);
+
 /// Default implementation of [`StorageBackend::list_dir`] over
 /// [`StorageBackend::list`], bounded by `max_entries` and
-/// [`MAX_WALK_ENTRIES`].
+/// [`MAX_DEFAULT_LIST_DIR_KEYS`].
 async fn default_list_dir<B: StorageBackend + ?Sized>(
     backend: &B,
     prefix: &str,
@@ -279,15 +285,15 @@ async fn default_list_dir<B: StorageBackend + ?Sized>(
     let mut dirs = BTreeSet::new();
     let mut after: Option<StorageKey> = None;
     let mut keys_seen = 0usize;
-    for _ in 0..=MAX_WALK_ENTRIES {
+    for _ in 0..=MAX_DEFAULT_LIST_DIR_KEYS {
         let page = backend
             .list(&dir_prefix, after.as_ref(), MAX_LIST_PAGE)
             .await?;
         keys_seen = keys_seen.saturating_add(page.keys.len());
-        if keys_seen > MAX_WALK_ENTRIES {
+        if keys_seen > MAX_DEFAULT_LIST_DIR_KEYS {
             return Err(StorageError::LimitExceeded {
                 what: "listing directory entries",
-                limit: MAX_WALK_ENTRIES as u64,
+                limit: MAX_DEFAULT_LIST_DIR_KEYS as u64,
             });
         }
         collect_level_entries(&dir_prefix, &page.keys, max_entries, &mut files, &mut dirs)?;
@@ -303,7 +309,7 @@ async fn default_list_dir<B: StorageBackend + ?Sized>(
     }
     Err(StorageError::LimitExceeded {
         what: "listing directory entries",
-        limit: MAX_WALK_ENTRIES as u64,
+        limit: MAX_DEFAULT_LIST_DIR_KEYS as u64,
     })
 }
 

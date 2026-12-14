@@ -9,7 +9,7 @@ Feature: Bounded paged discovery of OCFL object roots
   Scenario Outline: Object roots are discovered in lexical order in pages without reading inside objects
     Given a <backend> OCFL storage root holding the objects "ab/obj1", "ab-2" and "cd/ef/obj2"
     When I discover the storage root's object roots in pages of 2
-    Then the paged discovery should return "ab-2, ab/obj1, cd/ef/obj2"
+    Then the paged discovery should return "ab-2, ab/obj1, cd/ef/obj2" across 2 pages of at most 2 roots
     And discovery should have listed no key inside any object
 
     Examples:
@@ -22,6 +22,7 @@ Feature: Bounded paged discovery of OCFL object roots
     Given an in-memory OCFL storage root holding the object "ab/obj1"
     And a stored file "filesquid-snapshot.md" directly in the storage root
     And a stored file "extensions/filesquid-snapshot/snapshot.json" in the storage root
+    And a stored file "extensions/filesquid-snapshot/0=ocfl_object_1.1" in the storage root
     When I open, validate and enumerate the storage root
     Then the paged discovery should return "ab/obj1"
     And the storage root validation should have no errors
