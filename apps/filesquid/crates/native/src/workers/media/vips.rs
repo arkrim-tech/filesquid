@@ -91,8 +91,14 @@ pub fn bundled_vips_home(exe: &Path) -> Option<PathBuf> {
     bundle_executable_folder(exe).map(|folder| folder.join(BUNDLED_VIPS_HOME))
 }
 
-/// The ImageMagick operations libvips may carry, blocked with all their subclasses.
-const MAGICK_OPERATIONS: [&str; 2] = ["VipsForeignLoadMagick", "VipsForeignSaveMagick"];
+/// The ImageMagick operations libvips may carry (ImageMagick 6 and ImageMagick 7), blocked with
+/// all their subclasses. Blocking an absent class in `vips_operation_block_set` is a no-op.
+const MAGICK_OPERATIONS: [&str; 4] = [
+    "VipsForeignLoadMagick",
+    "VipsForeignLoadMagick7",
+    "VipsForeignSaveMagick",
+    "VipsForeignSaveMagick7",
+];
 
 /// The output formats a thumbnail may be written in, by file extension.
 const OUTPUT_EXTENSIONS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
