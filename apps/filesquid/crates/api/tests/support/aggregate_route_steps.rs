@@ -578,8 +578,16 @@ async fn check_lib_file(w: &mut MonitorWorld, path: String, version: String) {
 #[then(expr = "the namespace {string} should survive deleting the derived snapshot and rebuilding")]
 async fn check_ns_rebuild(w: &mut MonitorWorld, prefix: String) {
     let r = rig(w);
+    let page = r
+        .storage
+        .list("extensions/filesquid-snapshot/", None, 1_000)
+        .await
+        .unwrap();
+    for key in &page.keys {
+        r.storage.delete(key).await.unwrap();
+    }
     let manifest_key = StorageKey::new(SNAPSHOT_MANIFEST_KEY).unwrap();
-    let _ = r.storage.delete(&manifest_key).await;
+    assert!(!r.storage.exists(&manifest_key).await.unwrap());
     let lib = r.lib();
     let repo_id = r.repo_id.clone();
     r.catalog
@@ -641,8 +649,11 @@ fn check_folder_exists(w: &mut MonitorWorld, folder: String) {
 }
 
 #[then(expr = "folder {string} should no longer exist in the aggregate-route library")]
-fn check_folder_gone(w: &mut MonitorWorld, folder: String) {
+async fn check_folder_gone(w: &mut MonitorWorld, folder: String) {
     let r = rig(w);
     let fid = r.ids.get(&folder).cloned().expect("folder id");
     assert!(r.catalog.object_revision(&r.lib(), &fid).unwrap().is_none());
+    let root = aggregate_object_root(&fid).unwrap();
+    let decl = StorageKey::new(&format!("{root}/0=ocfl_object_1.1")).unwrap();
+    assert!(!r.storage.exists(&decl).await.unwrap());
 }

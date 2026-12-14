@@ -463,7 +463,6 @@ impl<L: LibraryLocations> LibraryCommands<L> {
         expected: &str,
         binding: Binding,
     ) -> Result<Opened, LocalLibraryError> {
-        let _serialised = self.binding.lock().await;
         let operation = binding.operation();
         let target = request.library_id.clone();
         let named = name_or_refusal(request.name.as_deref());
@@ -473,6 +472,7 @@ impl<L: LibraryLocations> LibraryCommands<L> {
             Binding::Create => Ok(request),
         };
         let request = self.refused(actor, operation, target.as_ref(), request)?;
+        let _serialised = self.binding.lock().await;
         let planned = self.plan_binding(&request, expected, binding);
         let planned = self.refused(actor, operation, target.as_ref(), planned)?;
         let (library_id, root, bound) = match planned {

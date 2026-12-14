@@ -47,8 +47,8 @@ fn with_provenance(rig: &FilesRig) {
     assert!(rig.service.install_provenance(context, rig.journal.clone()));
 }
 
-/// The storage-root path of `object_id`: the rig's object, the library's snapshot object
-/// (`snapshot`), or a file object `files/<id>`.
+/// The storage-root path of `object_id`: the rig's object, the library's aggregate object
+/// (`aggregates/<id>`), or a file object `files/<id>`.
 fn object_root(object_id: &str) -> String {
     let id = object_id.trim_start_matches("urn:uuid:");
     match (object_id == OBJECT, id == LIBRARY) {

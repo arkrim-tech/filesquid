@@ -522,6 +522,18 @@ where
             .map_err(|_| FileError::not_found())?;
         let library = self.library(&request.library_id)?;
         let _writing = library.writes.lock().await;
+        let decl_key =
+            filesquid_ocfl::storage::StorageKey::new(&format!("{agg_root}/0=ocfl_object_1.1"))
+                .map_err(|_| FileError::not_found())?;
+        if !library
+            .files
+            .backend
+            .exists(&decl_key)
+            .await
+            .map_err(|_| FileError::unavailable("library storage is unreachable"))?
+        {
+            return Err(FileError::not_found());
+        }
         super::service::check_head(library.files.backend.as_ref(), &agg_root, expected).await?;
         let mut registry = self.registry(&request.library_id).await?;
         let added = registry

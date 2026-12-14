@@ -36,7 +36,7 @@ Implemented `API-F2.37` ("Library commands and routes on the aggregate layout") 
 |---|---|---|
 | `API-S-039` | Aggregate objects, parent links and the derived snapshot | `tests/integration/aggregate_routes.rs` (7 tests), `tests/features/aggregate_library_commands_and_routes_API-S-039.feature` (8 scenarios) |
 | `API-S-019` | Library domain commands and queries | `tests/integration/aggregate_routes.rs`, `tests/integration/library_routes.rs` (31 tests), `tests/features/aggregate_library_commands_and_routes_API-S-039.feature` |
-| `API-S-035` | Metadata property routes and namespace registry | `tests/integration/metadata_routes.rs` (13 tests), `tests/integration/aggregate_routes.rs::namespace_registration_lives_in_library_aggregate_and_checks_expected_revision` |
+| `API-S-035` | Metadata property routes and namespace registry | `tests/integration/metadata.rs` (13 tests), `tests/integration/aggregate_routes.rs::namespace_registration_lives_in_library_aggregate_and_checks_expected_revision` |
 | `API-S-028` | Journal and commit linkage and PROV-O history | `tests/integration/commit_linkage.rs` (12 tests), `tests/integration/aggregate_routes.rs::noop_collection_rename_writes_no_version_and_no_provo_record` |
 | `API-S-025` | Local library operations, rebuild and repair routes | `apps/filesquid/crates/api/src/local_library/commands.rs`, `service.rs`, `apps/filesquid/crates/desktop/tests/integration/library_routes.rs` (16 tests) |
 | `API-S-038` | Library name, facts and recent libraries | `apps/filesquid/crates/api/src/local_library/commands.rs`, `tests/features/library_facts_API-S-038.feature` |
@@ -45,7 +45,7 @@ Implemented `API-F2.37` ("Library commands and routes on the aggregate layout") 
 
 ## Verification
 
-Full local verification passed via `FULL=1 bash scripts/pre-commit.sh`:
+Full local verification passed via `FULL=1 bash scripts/pre-commit.sh`. Excerpts below show the verbatim gate, Rust integration/BDD, and UI test output with host-local absolute paths omitted per the portable-documentation rule:
 
 ```text
 ✅ Branch Validation passed.
@@ -60,6 +60,15 @@ Full local verification passed via `FULL=1 bash scripts/pre-commit.sh`:
 ✅ Documentation validation passed.
 ✅ Change scope validation passed (181 assertions).
 ℹ️  Test scope: full
+running 7 tests
+test noop_collection_rename_writes_no_version_and_no_provo_record ... ok
+test deletion_preview_caps_other_aggregates_at_one_thousand_and_reports_total ... ok
+test retention_period_in_library_aggregate_survives_loss_of_snapshot_and_catalog ... ok
+test create_collection_writes_aggregate_and_derived_snapshot_with_no_snapshot_object ... ok
+test namespace_registration_lives_in_library_aggregate_and_checks_expected_revision ... ok
+test folder_delete_restores_into_nearest_live_collection_and_expiry_skips_aggregates ... ok
+test deletion_preview_confirmed_delete_restore_untitled_and_aggregate_purge ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 [Summary]
 49 features
 600 scenarios (458 passed, 142 skipped)
@@ -71,3 +80,25 @@ Test Files  131 passed (131)
 ✅ All Pre-Commit Hooks Passed! Test scope: full
 ========================================
 ```
+
+### Skipped / Not-Run Suites
+
+- All 8 scenarios in `tests/features/aggregate_library_commands_and_routes_API-S-039.feature` ran and passed (0 skipped).
+- The 142 pre-existing skipped scenarios in `filesquid-api --test features` belong to future-task or other-crate feature suites that have no step definitions in `filesquid-api`:
+  - `activity_journal_and_live_health_monitoring_F-061.feature`
+  - `archive_crate_F-068.feature`
+  - `collections_and_virtual_collections_F-004.feature`
+  - `copy_provenance_and_streamed_copies_API-S-011.feature`
+  - `durable_journal_and_journal_tab_F-061.feature`
+  - `error_operation_ids_API-S-009.feature`
+  - `fixity_and_resources_API-S-027.feature`
+  - `history_order_API-S-029.feature`
+  - `import_reserve_and_job_titles_API-S-036.feature`
+  - `navigation_listing_API-S-021.feature`
+  - `portable_contracts_isolation_CORE-S-003.feature`
+  - `prov_o_history_F-067.feature`
+  - `reusable_metadata_engine_F-052.feature`
+  - `reusable_ocfl_engine_F-051.feature`
+  - `reusable_provenance_engine_F-054.feature`
+  - `zip_download_and_history_object_API-S-028.feature`
+- Playwright E2E (`FILESQUID_E2E=1`) and packaged desktop E2E (`FILESQUID_DESKTOP_E2E=1`) were not run (skipped by default in `verify_tests.sh`).

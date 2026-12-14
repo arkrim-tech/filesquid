@@ -1051,24 +1051,41 @@ fn bounded(pending: Vec<PendingOperation>) -> Vec<PendingOperation> {
     }]
 }
 
-/// Delete every stored key under `object_root/` in `storage`, in bounded pages. Storage I/O.
+/// Delete every stored key under `object_root/` in `storage`, in bounded pages. Preflights
+/// all pages before deleting any key so exceeding the page cap leaves the object intact.
+/// Storage I/O.
 async fn remove_object_keys<B: StorageBackend>(
     storage: &B,
     object_root: &str,
 ) -> Result<(), ProfileError> {
+    remove_object_keys_bounded(storage, object_root, 1_024, 1_000).await
+}
+
+/// Preflight-collect every key under `object_root/` up to `max_pages` of `page_size` and
+/// delete them only if the entire prefix fits within the bound. Storage I/O.
+async fn remove_object_keys_bounded<B: StorageBackend>(
+    storage: &B,
+    object_root: &str,
+    max_pages: usize,
+    page_size: usize,
+) -> Result<(), ProfileError> {
     let prefix = format!("{}/", object_root.trim_end_matches('/'));
     let mut after: Option<filesquid_ocfl::storage::StorageKey> = None;
-    for _ in 0..1_024 {
+    let mut keys = Vec::new();
+    for _ in 0..max_pages {
         let page = storage
-            .list(&prefix, after.as_ref(), 1_000)
+            .list(&prefix, after.as_ref(), page_size)
             .await
             .map_err(|e| CanonicalError::Unavailable(e.to_string()))?;
-        for key in &page.keys {
-            delete_if_present(storage, key).await?;
-        }
+        keys.extend(page.keys);
         match page.next {
             Some(next) => after = Some(next),
-            None => return Ok(()),
+            None => {
+                for key in &keys {
+                    delete_if_present(storage, key).await?;
+                }
+                return Ok(());
+            }
         }
     }
     Err(CanonicalError::Failed("object holds too many keys to remove".into()).into())
@@ -1085,4 +1102,30 @@ fn catch_up(shown: &mut LibraryIndex, objects: &LibraryIndex, ids: &[String]) ->
         }
     }
     changed
+}
+
+#[cfg(test)]
+mod remove_object_keys_tests {
+    use super::*;
+    use filesquid_ocfl::storage::{MemoryBackend, StorageKey};
+
+    #[tokio::test]
+    async fn remove_object_keys_exceeding_page_cap_deletes_nothing() {
+        let storage = MemoryBackend::new();
+        for i in 0..5 {
+            let key = StorageKey::new(&format!("aggregates/test/k{i}")).unwrap();
+            storage.put(&key, b"x").await.unwrap();
+        }
+        let err = remove_object_keys_bounded(&storage, "aggregates/test", 2, 2)
+            .await
+            .unwrap_err();
+        assert_eq!(err.code(), "internal");
+        for i in 0..5 {
+            let key = StorageKey::new(&format!("aggregates/test/k{i}")).unwrap();
+            assert!(
+                storage.exists(&key).await.unwrap(),
+                "preflight cap failure must leave key k{i} intact"
+            );
+        }
+    }
 }

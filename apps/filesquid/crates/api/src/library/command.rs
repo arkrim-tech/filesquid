@@ -288,7 +288,17 @@ impl LibraryCommand {
                 confirmed,
                 ..
             } => check_aggregate_id(aggregate_id).and_then(|()| check_confirmed(*confirmed)),
-            Self::ReorderItem { item_id, .. } => check_aggregate_id(item_id),
+            Self::ReorderItem {
+                item_id, order_key, ..
+            } => check_aggregate_id(item_id).and_then(|()| match order_key.as_deref() {
+                Some(key) if !filesquid_metadata::item::is_order_key(key) => {
+                    Err(LibraryError::invalid(
+                        "invalid_order_key",
+                        "An order key must be a valid fractional-indexing key.",
+                    ))
+                }
+                _ => Ok(()),
+            }),
             Self::DeleteVirtualCollection { .. } => Ok(()),
             Self::AddToVirtualCollection { file_ids, .. }
             | Self::RemoveFromVirtualCollection { file_ids, .. }

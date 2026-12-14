@@ -735,6 +735,33 @@ async fn folder_delete_restores_into_nearest_live_collection_and_expiry_skips_ag
         .add_file(&lib_id, &folder_id, "notes.txt", "op-file-near")
         .await;
 
+    // Delete folder without confirmation is refused as confirmation_required
+    let (status, unconfirmed_del) = rig
+        .send(
+            Method::POST,
+            "/api/v1/recently-deleted/commands",
+            Some(json!({
+                "envelope": {
+                    "schema_version": 1,
+                    "operation_id": "op-del-folder-unconfirmed",
+                    "expected_revision": "v1",
+                    "scope": format!("library:{lib_id}")
+                },
+                "input": {
+                    "command": "delete_aggregate",
+                    "library_id": lib_id,
+                    "aggregate_id": folder_id,
+                    "confirmed": false
+                }
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{unconfirmed_del}");
+    assert_eq!(
+        unconfirmed_del["sub_code"], "confirmation_required",
+        "{unconfirmed_del}"
+    );
+
     // Delete the folder (collection remains live)
     let (status, deleted) = rig
         .send(
@@ -757,6 +784,33 @@ async fn folder_delete_restores_into_nearest_live_collection_and_expiry_skips_ag
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{deleted}");
+
+    // Purge folder without confirmation is refused as confirmation_required
+    let (status, unconfirmed_purge) = rig
+        .send(
+            Method::POST,
+            "/api/v1/recently-deleted/commands",
+            Some(json!({
+                "envelope": {
+                    "schema_version": 1,
+                    "operation_id": "op-purge-folder-unconfirmed",
+                    "expected_revision": "v2",
+                    "scope": format!("library:{lib_id}")
+                },
+                "input": {
+                    "command": "purge_aggregate",
+                    "library_id": lib_id,
+                    "aggregate_id": folder_id,
+                    "confirmed": false
+                }
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{unconfirmed_purge}");
+    assert_eq!(
+        unconfirmed_purge["sub_code"], "confirmation_required",
+        "{unconfirmed_purge}"
+    );
     assert_eq!(
         rig.catalog
             .object_revision(&lib, &folder_id)

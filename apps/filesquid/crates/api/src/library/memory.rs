@@ -587,6 +587,18 @@ impl LibraryCatalog for MemoryCatalog {
         }
         let revision = state.next_revision(&commit)?;
         state.check_removals(&commit)?;
+        if commit.changes.iter().any(|c| {
+            matches!(
+                c,
+                CatalogChange::DeleteAggregate { .. }
+                    | CatalogChange::PurgeAggregate(_)
+                    | CatalogChange::ReorderItem { .. }
+            )
+        }) {
+            return Err(CatalogError::Failed(
+                "aggregate-layout change is not supported by MemoryCatalog".into(),
+            ));
+        }
         if commit.changes.is_empty() {
             return Ok(unstored_receipt(commit, revision));
         }

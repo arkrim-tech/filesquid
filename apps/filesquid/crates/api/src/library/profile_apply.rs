@@ -80,6 +80,7 @@ where
     }
     let now = (catalog.clock)();
     let op_id = commit.operation_id.as_str().to_string();
+    recheck_expected_revision(&state, &commit)?;
     if commit.changes.is_empty() {
         return Ok(noop_receipt(&state, commit));
     }
@@ -149,6 +150,79 @@ fn lib_head_version(
         .map(|e| e.version.clone())
 }
 
+/// Recheck `commit.expected_revision` under `state` lock before applying any change, so
+/// concurrent planners cannot both pass the planner check and commit a stale edit.
+fn recheck_expected_revision(
+    state: &CatalogState,
+    commit: &CatalogCommit,
+) -> Result<(), CatalogError> {
+    let expected = commit.expected_revision.as_str();
+    let is_create_lib = commit
+        .changes
+        .iter()
+        .any(|c| matches!(c, CatalogChange::CreateLibrary(_)));
+    if is_create_lib {
+        return if state.index.is_none() && expected == "0" {
+            Ok(())
+        } else {
+            Err(CatalogError::Conflict)
+        };
+    }
+    let Some(idx) = state.index.as_ref() else {
+        return Err(CatalogError::Conflict);
+    };
+    let has_rehome = commit
+        .changes
+        .iter()
+        .any(|c| matches!(c, CatalogChange::RehomeFile { .. }));
+    for change in &commit.changes {
+        if !change_matches_expected(idx, &commit.library_id, change, expected, has_rehome) {
+            return Err(CatalogError::Conflict);
+        }
+    }
+    Ok(())
+}
+
+/// Whether `change` is compatible with `expected` against `idx`. Pure.
+fn change_matches_expected(
+    idx: &LibraryIndex,
+    lib: &filesquid_core::LibraryId,
+    change: &CatalogChange,
+    expected: &str,
+    has_rehome: bool,
+) -> bool {
+    let head = |id: &str| idx.get(id).map(|e| e.version.as_str());
+    match change {
+        CatalogChange::PutCollection(c) => match head(c.id().as_str()) {
+            Some(v) => v == expected,
+            None => expected == "0" || has_rehome,
+        },
+        CatalogChange::PutVirtualCollection(v) => match head(v.id().as_str()) {
+            Some(ver) => ver == expected,
+            None => expected == "0",
+        },
+        CatalogChange::RemoveVirtualCollection(id) => head(id.as_str()) == Some(expected),
+        CatalogChange::AddVirtualMember(m) => {
+            head(m.virtual_collection_id().as_str()) == Some(expected)
+        }
+        CatalogChange::RemoveVirtualMember {
+            virtual_collection_id,
+            ..
+        } => head(virtual_collection_id.as_str()) == Some(expected),
+        CatalogChange::DeleteAggregate { aggregate_id, .. }
+        | CatalogChange::PurgeAggregate(aggregate_id) => head(aggregate_id) == Some(expected),
+        CatalogChange::SetRetention(_) => head(library_aggregate_id(lib)) == Some(expected),
+        CatalogChange::SetFileState { file_id, .. }
+        | CatalogChange::RehomeFile { file_id, .. }
+        | CatalogChange::PurgeFile(file_id) => head(file_id.as_str()) == Some(expected),
+        CatalogChange::ReorderItem { item_id, .. } => head(item_id) == Some(expected),
+        CatalogChange::ExpireFile { .. }
+        | CatalogChange::CreateLibrary(_)
+        | CatalogChange::RemoveCollection(_)
+        | CatalogChange::DeleteCollectionFiles { .. } => true,
+    }
+}
+
 /// Dispatch one [`CatalogChange`] to its focused helper.
 fn apply_one<B, R, S>(
     ctx: &CommitCtx<'_, B, R, S>,
@@ -197,10 +271,39 @@ where
             apply_expire_file(ctx, state, file_id, *mode)
         }
         CatalogChange::PurgeFile(file_id) => apply_purge_file(ctx, state, file_id),
-        CatalogChange::RemoveCollection(_)
-        | CatalogChange::RemoveVirtualCollection(_)
-        | CatalogChange::DeleteCollectionFiles { .. } => Ok(None),
+        CatalogChange::RemoveVirtualCollection(id) => {
+            apply_remove_virtual_collection(ctx, state, id)
+        }
+        CatalogChange::RemoveCollection(_) | CatalogChange::DeleteCollectionFiles { .. } => {
+            Err(CatalogError::Failed(
+                "legacy collection removal change is not supported in aggregate mode".into(),
+            ))
+        }
     }
+}
+
+/// Remove a virtual collection aggregate object and sync the derived snapshot.
+fn apply_remove_virtual_collection<B, R, S>(
+    ctx: &CommitCtx<'_, B, R, S>,
+    state: &mut CatalogState,
+    id: &VirtualCollectionId,
+) -> Result<Option<String>, CatalogError>
+where
+    B: StorageBackend + 'static,
+    R: VersionReservations + 'static,
+    S: StorageBackend + 'static,
+{
+    let idx = need_index(state)?;
+    let root = crate::canonical::aggregate::aggregate_object_root(id.as_str())
+        .map_err(|e| CatalogError::Failed(e.code().to_string()))?;
+    drive(crate::canonical::tombstone::delete_object(
+        ctx.catalog.storage.as_ref(),
+        &root,
+    ))?
+    .map_err(|e| CatalogError::Unavailable(e.code().to_string()))?;
+    let changed = idx.remove(id.as_str());
+    let _ = drive(ctx.profile.sync_snapshot(idx, &changed, ctx.guard))?.map_err(map_profile_err)?;
+    Ok(None)
 }
 
 /// Create the library aggregate object and initialize the derived snapshot.
@@ -414,6 +517,7 @@ where
 {
     let idx = need_index(state)?;
     let mut record = read_file_record(ctx.catalog.storage.as_ref(), file_id)?;
+    let kind = file_state_operation_kind(&record, fs);
     record.item_mut().set_hidden(fs.hidden);
     match fs.deletion {
         Some(d) => {
@@ -440,13 +544,18 @@ where
             }
         }
     }
-    commit_file(
-        ctx,
-        idx,
-        file_id.as_str(),
-        record,
-        OperationKind::MetadataEdit,
-    )
+    commit_file(ctx, idx, file_id.as_str(), record, kind)
+}
+
+/// Derive the [`OperationKind`] for a [`CatalogChange::SetFileState`] transition. Pure.
+fn file_state_operation_kind(before: &FileRecord, after: &FileState) -> OperationKind {
+    match (before.item().deleted().is_some(), after.deletion.is_some()) {
+        (false, true) => OperationKind::Delete,
+        (true, false) => OperationKind::Restore,
+        _ if !before.item().hidden() && after.hidden => OperationKind::Hide,
+        _ if before.item().hidden() && !after.hidden => OperationKind::Unhide,
+        _ => OperationKind::MetadataEdit,
+    }
 }
 
 /// Rehome a restored file into `collection_id` and clear its deleted state.
@@ -648,28 +757,75 @@ fn make_options<'a>(
     }
 }
 
-/// Delete all keys under `files/<file-id>/` from `storage`, in bounded pages.
+/// Delete all keys under `files/<file-id>/` from `storage`, in bounded pages, preflighting
+/// keys before deletion and propagating storage errors.
 pub(super) fn delete_file_object<B: StorageBackend>(
     storage: &B,
     file_id: &FileId,
 ) -> Result<(), CatalogError> {
     let root = file_object_root(file_id).map_err(|e| CatalogError::Failed(e.code().to_string()))?;
-    let prefix = format!("{root}/");
-    let mut after: Option<filesquid_ocfl::storage::StorageKey> = None;
-    for _ in 0..1_024 {
-        let page = drive(storage.list(&prefix, after.as_ref(), 1_000))?
-            .map_err(|e| CatalogError::Unavailable(e.to_string()))?;
-        for key in &page.keys {
-            let _ = drive(storage.delete(key))?;
-        }
-        match page.next {
-            Some(next) => after = Some(next),
-            None => return Ok(()),
-        }
+    drive(crate::canonical::tombstone::delete_object(storage, &root))?
+        .map_err(|e| CatalogError::Unavailable(e.code().to_string()))?;
+    Ok(())
+}
+
+/// Replace an expired file object with a tombstone object keeping its former version history
+/// and PROV-O records (`ExpiryMode::KeepVersionHistory`; ADR 041 Decision 11).
+pub(super) fn tombstone_file_object<B, R, S>(
+    catalog: &ProfileCatalog<B, R, S>,
+    purge: &PendingPurge,
+    actor: &str,
+) -> Result<(), CatalogError>
+where
+    B: StorageBackend + 'static,
+    R: VersionReservations + 'static,
+    S: StorageBackend + 'static,
+{
+    use crate::canonical::tombstone::{
+        activity_id, delete_object, is_tombstone, read_former, stage_tombstone, tombstone_record,
+        ExpiryFacts,
+    };
+    let root =
+        file_object_root(&purge.file_id).map_err(|e| CatalogError::Failed(e.code().to_string()))?;
+    if drive(is_tombstone(catalog.storage.as_ref(), &root))? {
+        return Ok(());
     }
-    Err(CatalogError::Failed(
-        "file object holds too many keys".into(),
-    ))
+    let former = drive(read_former(catalog.storage.as_ref(), &root))?
+        .map_err(|e| CatalogError::Unavailable(e.code().to_string()))?;
+    let Some(former) = former else {
+        return Ok(());
+    };
+    let object_id = crate::canonical::file_object_id(&purge.file_id);
+    let now = (catalog.clock)();
+    let facts = ExpiryFacts {
+        operation_id: purge.operation_id.clone(),
+        actor: actor.to_string(),
+        purged_at: format_rfc3339_ms(purge.purged_at_ms),
+        time: format_rfc3339_ms(now),
+        purge_activity: activity_id(&purge.operation_id, &object_id, "v1"),
+    };
+    let record = tombstone_record(&object_id, &former, &facts);
+    drive(delete_object(catalog.storage.as_ref(), &root))?
+        .map_err(|e| CatalogError::Unavailable(e.code().to_string()))?;
+    let area = filesquid_ocfl::change::StagingArea::new(
+        catalog.staging.as_ref(),
+        &format!("tombstone/{}", purge.file_id.as_str()),
+    )
+    .map_err(|e| CatalogError::Failed(e.to_string()))?;
+    let model = filesquid_ocfl::change::ChangeModel::new(
+        catalog.storage.as_ref(),
+        catalog.reservations.as_ref(),
+        "tombstone",
+        &root,
+        &object_id,
+        area,
+    );
+    drive(stage_tombstone(&model, &record, &former))?
+        .map_err(|e| CatalogError::Unavailable(e.code().to_string()))?;
+    let meta =
+        filesquid_ocfl::change::VersionMeta::new(&facts.time).with_message(&purge.operation_id);
+    drive(model.commit(meta))?.map_err(|e| CatalogError::Unavailable(e.to_string()))?;
+    Ok(())
 }
 
 /// Borrow the mutable index or fail when no library exists yet.

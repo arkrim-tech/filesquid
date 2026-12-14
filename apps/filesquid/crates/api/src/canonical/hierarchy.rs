@@ -583,10 +583,11 @@ impl LibraryIndex {
     /// Read-only preview of deleting the aggregate `aggregate_id`: counts all files and
     /// aggregates beneath it and lists every virtual collection that lists an affected file,
     /// capped at [`MAX_DELETION_PREVIEW_AGGREGATES`] with the total count. Returns `None`
-    /// when `aggregate_id` does not exist or is not an aggregate. Pure.
+    /// when `aggregate_id` does not exist, is a file, or is the reserved `library` aggregate.
+    /// Pure.
     pub fn deletion_preview(&self, aggregate_id: &str) -> Option<DeletionPreview> {
         let target = self.entries.get(aggregate_id)?;
-        if matches!(target.kind, EntryKind::File) {
+        if matches!(target.kind, EntryKind::File) || target.kind.is_type(TYPE_LIBRARY) {
             return None;
         }
         let descendants = self.descendants_of(aggregate_id);
@@ -614,8 +615,9 @@ impl LibraryIndex {
         })
     }
 
-    /// Whether any live (unexpired, non-permanently-deleted) object in the index names
-    /// `aggregate_id` as its parent. Pure.
+    /// Whether any object in the index (i.e. any file or aggregate that has not yet been
+    /// expired by the expiry job or permanently deleted; API-S-039 **Aggregates do not
+    /// expire**) names `aggregate_id` as its parent. Pure.
     pub fn has_live_children(&self, aggregate_id: &str) -> bool {
         !self.children(Some(aggregate_id)).is_empty()
     }

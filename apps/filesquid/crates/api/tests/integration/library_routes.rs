@@ -329,6 +329,27 @@ async fn opening_a_folder_with_a_snapshot_object_is_refused_as_library_layout_un
 }
 
 #[tokio::test]
+async fn opening_a_legacy_snapshot_folder_succeeds_when_legacy_bridge_is_enabled() {
+    let rig = LibraryRig::with_legacy_snapshot_open(Mount::Desktop);
+    let location = rig.locations.register("legacy-bridge");
+    std::fs::remove_dir_all(rig.locations.folder(&location)).expect("clear");
+    let source = LibraryRig::new(Mount::Desktop);
+    let (_, origin) = source.create("legacy-bridge").await;
+    source
+        .object(&origin, "snapshot", &format!("urn:uuid:{LIBRARY}"))
+        .await;
+    copy_dir(
+        &source.locations.folder(&origin),
+        &rig.locations.folder(&location),
+    );
+    let answer = rig
+        .post("/api/v1/libraries/openings", bind_body(&location, None))
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{:?}", answer.json());
+    assert_eq!(answer.json()["result"]["library_id"], LIBRARY);
+}
+
+#[tokio::test]
 async fn opening_a_folder_under_another_library_id_than_its_aggregate_s_is_refused_once() {
     let rig = LibraryRig::new(Mount::Desktop);
     let location = rig.locations.register("named");

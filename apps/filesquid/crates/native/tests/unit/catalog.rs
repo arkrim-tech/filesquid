@@ -1247,3 +1247,21 @@ fn an_unrelated_commit_holds_back_a_pending_intent_entry() {
     assert!(!leaked, "a no-op journals nothing");
     assert_eq!(fx.catalog.outbox_len(&lib).expect("outbox"), 0);
 }
+
+#[test]
+fn sqlite_catalog_refuses_aggregate_layout_changes() {
+    let fx = Fixture::new("aggregate-refused");
+    let lib = fx.create_library("Family archive");
+    let err = fx
+        .catalog
+        .commit(raw(
+            lib.as_str(),
+            "1",
+            "op-agg-refused",
+            vec![CatalogChange::PurgeAggregate(
+                "00000000-0000-4000-8000-000000000099".into(),
+            )],
+        ))
+        .unwrap_err();
+    assert!(matches!(err, CatalogError::Failed(msg) if msg.contains("SQLite catalog")));
+}

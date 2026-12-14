@@ -10964,6 +10964,36 @@
           {
             "type": "object",
             "additionalProperties": false,
+            "description": "Set or clear the listing order key of one file or aggregate (API-S-039, MD-S-015).",
+            "required": [
+              "command",
+              "library_id",
+              "item_id"
+            ],
+            "properties": {
+              "command": {
+                "const": "reorder_item"
+              },
+              "library_id": {
+                "type": "string",
+                "description": "The library."
+              },
+              "item_id": {
+                "type": "string",
+                "description": "The file or aggregate UUID."
+              },
+              "order_key": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "New fractional-indexing order key, or null to clear."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
             "description": "Restore files into their object and logical path; into an \"untitled collection\" when the home collection is gone.",
             "required": [
               "command",

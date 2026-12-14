@@ -149,9 +149,13 @@ pub fn touched(change: &CatalogChange) -> Vec<SnapshotKey> {
         CatalogChange::SetFileState { file_id, .. } => SnapshotKey::File(file_id.clone()),
         CatalogChange::PurgeFile(id) => SnapshotKey::File(id.clone()),
         CatalogChange::ExpireFile { file_id, .. } => SnapshotKey::File(file_id.clone()),
-        CatalogChange::DeleteAggregate { .. }
-        | CatalogChange::PurgeAggregate(_)
-        | CatalogChange::ReorderItem { .. } => return Vec::new(),
+        CatalogChange::DeleteAggregate { .. } | CatalogChange::PurgeAggregate(_) => {
+            return vec![SnapshotKey::Library];
+        }
+        CatalogChange::ReorderItem { item_id, .. } => match filesquid_core::FileId::new(item_id) {
+            Ok(fid) => SnapshotKey::File(fid),
+            Err(_) => return vec![SnapshotKey::Library],
+        },
     };
     vec![SnapshotKey::Library, key]
 }

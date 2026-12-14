@@ -37,13 +37,13 @@ pub(crate) fn navigation_parents(
             | CatalogChange::DeleteAggregate { .. }
             | CatalogChange::PurgeAggregate(_)
             | CatalogChange::RehomeFile { .. }
-            | CatalogChange::ExpireFile { .. } => {
+            | CatalogChange::ExpireFile { .. }
+            | CatalogChange::ReorderItem { .. } => {
                 return Some(NavigationParents::Everything);
             }
             CatalogChange::AddVirtualMember(_)
             | CatalogChange::RemoveVirtualMember { .. }
-            | CatalogChange::SetRetention(_)
-            | CatalogChange::ReorderItem { .. } => {
+            | CatalogChange::SetRetention(_) => {
                 continue;
             }
         };

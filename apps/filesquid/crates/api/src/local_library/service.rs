@@ -161,9 +161,11 @@ impl LocalLibraryService {
         result
     }
 
-    /// Rebuild what `root` holds from its OCFL files alone, for `actor`, and with a journal
-    /// restore installed, its journal. Findings are reported, never repaired; nothing is
-    /// written to `root`. The journal restore needs a Tokio runtime.
+    /// Rebuild what `root` holds from its OCFL files alone, for `actor`, rebuilding the
+    /// derived snapshot under `extensions/filesquid-snapshot/` when `root` holds a library
+    /// aggregate (API-S-039), and with a journal restore installed, its journal. Findings are
+    /// reported, never repaired; no OCFL object is written. The journal restore needs a Tokio
+    /// runtime.
     ///
     /// # Errors
     ///
@@ -181,10 +183,12 @@ impl LocalLibraryService {
 
     /// Rebuild what `root` holds after the cursor `after` (from the start without one), for
     /// `actor`, telling `progress` about each object: the step of a rebuild job
-    /// (API-S-025 **Rebuild as a job**). Once every object has been gone through, the journal
-    /// is restored when a journal restore is installed, and the rebuild's outcome is journaled
-    /// once as `library.rebuild`; a rebuild `progress` stops is not journaled here, and a
-    /// failure is journaled as failed. Nothing is written to `root`.
+    /// (API-S-025 **Rebuild as a job**). Once every object has been gone through, the derived
+    /// snapshot under `extensions/filesquid-snapshot/` is rebuilt when `root` holds a library
+    /// aggregate (API-S-039), the journal is restored when a journal restore is installed, and
+    /// the rebuild's outcome is journaled once as `library.rebuild`; a rebuild `progress`
+    /// stops is not journaled here, and a failure is journaled as failed. No OCFL object is
+    /// written.
     ///
     /// # Errors
     ///
@@ -234,21 +238,26 @@ impl LocalLibraryService {
         actor: &str,
         root: &B,
     ) -> Result<(), LocalLibraryError> {
-        let Ok(Some(id)) = crate::canonical::objects::discover_library_id(root).await else {
-            return Ok(());
+        let id = match crate::canonical::objects::discover_library_id(root).await {
+            Ok(Some(id)) => id,
+            Ok(None) | Err(crate::canonical::refusal::ProfileError::LayoutUnsupported) => {
+                return Ok(());
+            }
+            Err(err) if err.kind() == "unavailable" => return Err(LocalLibraryError::Unavailable),
+            Err(_) => return Err(LocalLibraryError::Internal),
         };
-        let Ok(library_id) = LibraryId::new(&id) else {
-            return Ok(());
-        };
+        let library_id = LibraryId::new(&id).map_err(|_| LocalLibraryError::Internal)?;
         let staging = filesquid_ocfl::storage::MemoryBackend::new();
-        let Ok(leases) = filesquid_ocfl::write::LeaseStore::new(
+        // `rebuild_snapshot` writes only plain files under `extensions/filesquid-snapshot/`
+        // via compare-and-swap and commits no OCFL object version, so it takes no shared OCFL
+        // version reservations.
+        let leases = filesquid_ocfl::write::LeaseStore::new(
             filesquid_ocfl::storage::MemoryBackend::new(),
             "rebuild-leases",
             filesquid_ocfl::write::SystemClock,
             filesquid_ocfl::write::LeaseConfig::default(),
-        ) else {
-            return Ok(());
-        };
+        )
+        .map_err(|_| LocalLibraryError::Internal)?;
         let profile = crate::canonical::profile::Profile {
             storage: root,
             reservations: &leases,
@@ -265,25 +274,25 @@ impl LocalLibraryService {
                 self.0.send(entry);
             }
         }
+        let op_id = crate::library::mint_uuid_v4().unwrap_or_else(|_| "rebuild".to_string());
         let sink = Sink(&self.journal);
         let elsewhere = |_: &str| false;
         let guard = crate::canonical::refusal::Guard {
             attempt: crate::canonical::refusal::Attempt {
                 operation: REBUILD_OPERATION,
-                operation_id: "rebuild",
+                operation_id: &op_id,
                 actor,
             },
             journal: &sink,
             elsewhere: &elsewhere,
         };
-        if let Err(err) = profile.rebuild_snapshot(&guard).await {
-            tracing::warn!(
-                target: LOG_TARGET,
-                operation = REBUILD_OPERATION,
-                error_code = err.code(),
-                "derived snapshot rebuild failed"
-            );
-        }
+        profile.rebuild_snapshot(&guard).await.map_err(|err| {
+            if err.kind() == "unavailable" {
+                LocalLibraryError::Unavailable
+            } else {
+                LocalLibraryError::Internal
+            }
+        })?;
         Ok(())
     }
 

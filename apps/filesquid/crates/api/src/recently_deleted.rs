@@ -2,14 +2,20 @@
 //!
 //! - `POST /api/v1/recently-deleted/commands` (`files.write`): the library commands of one
 //!   Trash, `{"envelope": CommandEnvelope, "input": LibraryCommand}` with the scope
-//!   `library:<library_id>`: delete files one by one, delete a collection with its files,
-//!   restore files (into an "untitled collection" when their home is gone, named in
-//!   `restored_into`), delete files now (a confirmed purge) and set a library's own
-//!   retention. Every other library command is `invalid_request`. The answer is a
+//!   `library:<library_id>`: delete files one by one, delete a collection (`delete_collection`),
+//!   delete a collection or folder aggregate (`delete_aggregate`), permanently delete an empty
+//!   deleted aggregate (`purge_aggregate`), restore files (into the nearest live ancestor
+//!   collection or an "untitled collection" when their home is gone, named in `restored_into`),
+//!   delete files now (a confirmed purge) and set a library's own retention. Every other
+//!   library command is `invalid_request`. The answer is a
 //!   `CommandOutcome` with the [`CommandResult`] as `result`; a stale revision and
 //!   `restore_name_exhausted` are HTTP 409 with a `conflict` outcome beside the error.
 //!   A repeated operation ID of a command that changed something answers its first outcome
 //!   from the catalog's receipt.
+//! - `GET /api/v1/recently-deleted/deletion-preview` (`files.read`): read-only preview of
+//!   deleting a collection or folder aggregate (`library_id`, `aggregate_id`), answering the
+//!   descendant file and aggregate counts and the virtual collections listing affected files
+//!   (capped at 1,000 with total count; API-S-039 **Deleting an aggregate**).
 //! - `GET /api/v1/settings/recently-deleted` (`library.read`): the installation default
 //!   retention, the expiry setting, the expiry interval (`expiry_interval_minutes`, Task
 //!   API-F2.30), whether the caller may change them, and each readable library's own period

@@ -182,11 +182,11 @@ impl LibraryService {
         request: CommandRequest,
     ) -> Result<CommandResult, LibraryError> {
         check_schema(request.envelope.schema_version())?;
-        request.command.validate()?;
         let operation_id = request.envelope.operation_id().clone();
         if let Some(receipt) = self.catalog.receipt(&operation_id)? {
             return Ok(committed(&operation_id, receipt));
         }
+        request.command.validate()?;
         let policy = DeletionPolicy {
             recoverable_days: self.installation_settings()?.default_retention_days,
         };
@@ -251,8 +251,8 @@ impl LibraryService {
     }
 
     /// Read-only deletion preview of `aggregate_id` in `library_id` (API-S-039 **Deleting
-    /// an aggregate**): counts files and aggregates beneath it and lists every other
-    /// aggregate that an affected file is a member of, capped at 1,000 with total count.
+    /// an aggregate**): counts files and aggregates beneath it and lists every virtual
+    /// collection that lists an affected file, capped at 1,000 with total count.
     ///
     /// # Errors
     /// `not_found` when the library or aggregate does not exist; `unavailable` or `internal`

@@ -412,7 +412,10 @@ pub trait LibraryCatalog: Send + Sync {
     }
 }
 
-/// Default deletion preview computed from the legacy `LibraryCatalog` query methods.
+/// Default deletion preview computed from the legacy `LibraryCatalog` query methods (used by
+/// non-aggregate catalogs; aggregate catalogs override [`LibraryCatalog::deletion_preview`]
+/// with full folder-hierarchy counts). Paginates files and virtual collections in bounded
+/// pages and intersects each virtual collection's members instead of issuing N x M queries.
 fn default_deletion_preview<C: LibraryCatalog + ?Sized>(
     catalog: &C,
     library_id: &LibraryId,
@@ -427,6 +430,25 @@ fn default_deletion_preview<C: LibraryCatalog + ?Sized>(
     if col.library_id() != library_id {
         return Ok(None);
     }
+    let file_ids = collect_collection_files(catalog, library_id, &col_id)?;
+    let mut others = matching_virtual_collections(catalog, library_id, &file_ids)?;
+    let other_aggregates_total = others.len();
+    others.truncate(crate::canonical::hierarchy::MAX_DELETION_PREVIEW_AGGREGATES);
+    Ok(Some(crate::canonical::hierarchy::DeletionPreview {
+        aggregate_id: aggregate_id.to_string(),
+        file_count: file_ids.len(),
+        aggregate_count: 0,
+        other_aggregates: others,
+        other_aggregates_total,
+    }))
+}
+
+/// Collect every file ID in `col_id` across all visibilities in bounded pages.
+fn collect_collection_files<C: LibraryCatalog + ?Sized>(
+    catalog: &C,
+    library_id: &LibraryId,
+    col_id: &CollectionId,
+) -> Result<std::collections::BTreeSet<String>, CatalogError> {
     let mut file_ids = std::collections::BTreeSet::new();
     for visibility in [
         VisibilityFilter::Ordinary,
@@ -440,39 +462,89 @@ fn default_deletion_preview<C: LibraryCatalog + ?Sized>(
             },
             visibility,
         };
-        let page = catalog.files(&listing, None, 1_000)?;
-        for keyed in page {
-            file_ids.insert(keyed.item.file.id().as_str().to_string());
-        }
-    }
-    let mut others = Vec::new();
-    let vcs = catalog.virtual_collections(library_id, None, 1_000)?;
-    for keyed in vcs {
-        let vc = keyed.item;
-        let mut hits = false;
-        for fid in &file_ids {
-            if let Ok(file_id) = FileId::new(fid) {
-                if catalog.is_virtual_member(vc.id(), &file_id)? {
-                    hits = true;
-                    break;
-                }
+        let mut cursor: Option<PageKey> = None;
+        for _ in 0..1_000 {
+            let page = catalog.files(&listing, cursor.as_ref(), 1_000)?;
+            cursor = page.last().map(|k| k.key.clone());
+            let done = page.len() < 1_000;
+            for keyed in page {
+                file_ids.insert(keyed.item.file.id().as_str().to_string());
+            }
+            if done {
+                break;
             }
         }
-        if hits {
-            others.push(crate::canonical::hierarchy::OtherAggregateRef {
-                aggregate_id: vc.id().as_str().to_string(),
-                title: vc.title().to_string(),
-                kind: filesquid_metadata::aggregate::TYPE_VIRTUAL_COLLECTION.to_string(),
-            });
+    }
+    Ok(file_ids)
+}
+
+/// List every virtual collection in `library_id` that contains at least one file in
+/// `file_ids`, reading each virtual collection's members in bounded pages.
+fn matching_virtual_collections<C: LibraryCatalog + ?Sized>(
+    catalog: &C,
+    library_id: &LibraryId,
+    file_ids: &std::collections::BTreeSet<String>,
+) -> Result<Vec<crate::canonical::hierarchy::OtherAggregateRef>, CatalogError> {
+    let mut others = Vec::new();
+    if file_ids.is_empty() {
+        return Ok(others);
+    }
+    let mut vc_cursor: Option<PageKey> = None;
+    for _ in 0..1_000 {
+        let vcs = catalog.virtual_collections(library_id, vc_cursor.as_ref(), 1_000)?;
+        vc_cursor = vcs.last().map(|k| k.key.clone());
+        let done = vcs.len() < 1_000;
+        for keyed in vcs {
+            let vc = keyed.item;
+            if virtual_collection_hits(catalog, library_id, vc.id(), file_ids)? {
+                others.push(crate::canonical::hierarchy::OtherAggregateRef {
+                    aggregate_id: vc.id().as_str().to_string(),
+                    title: vc.title().to_string(),
+                    kind: filesquid_metadata::aggregate::TYPE_VIRTUAL_COLLECTION.to_string(),
+                });
+            }
+        }
+        if done {
+            break;
         }
     }
-    let other_aggregates_total = others.len();
-    others.truncate(crate::canonical::hierarchy::MAX_DELETION_PREVIEW_AGGREGATES);
-    Ok(Some(crate::canonical::hierarchy::DeletionPreview {
-        aggregate_id: aggregate_id.to_string(),
-        file_count: file_ids.len(),
-        aggregate_count: 0,
-        other_aggregates: others,
-        other_aggregates_total,
-    }))
+    Ok(others)
+}
+
+/// Whether `vc_id` lists at least one file in `file_ids`.
+fn virtual_collection_hits<C: LibraryCatalog + ?Sized>(
+    catalog: &C,
+    library_id: &LibraryId,
+    vc_id: &VirtualCollectionId,
+    file_ids: &std::collections::BTreeSet<String>,
+) -> Result<bool, CatalogError> {
+    for visibility in [
+        VisibilityFilter::Ordinary,
+        VisibilityFilter::Hidden,
+        VisibilityFilter::Deleted,
+    ] {
+        let listing = FileListing {
+            library_id: library_id.clone(),
+            scope: FileScope::VirtualCollection {
+                virtual_collection_id: vc_id.clone(),
+            },
+            visibility,
+        };
+        let mut cursor: Option<PageKey> = None;
+        for _ in 0..1_000 {
+            let page = catalog.files(&listing, cursor.as_ref(), 1_000)?;
+            cursor = page.last().map(|k| k.key.clone());
+            let done = page.len() < 1_000;
+            if page
+                .iter()
+                .any(|k| file_ids.contains(k.item.file.id().as_str()))
+            {
+                return Ok(true);
+            }
+            if done {
+                break;
+            }
+        }
+    }
+    Ok(false)
 }

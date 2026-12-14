@@ -146,8 +146,8 @@ where
             journal: &sink,
             elsewhere: &elsewhere,
         };
-        let rebuilt = drive_profile(profile.rebuild_snapshot(&guard))?;
         let mut state = self.lock();
+        let rebuilt = drive_profile(profile.rebuild_snapshot(&guard))?;
         state.library_id = Some(library_id.clone());
         state.repository_id = Some(repository_id);
         state.index = Some(rebuilt.index.clone());
@@ -337,7 +337,9 @@ where
         if !entry.kind.is_type(TYPE_COLLECTION) {
             return Ok(None);
         }
-        Ok(Collection::new(collection_id.clone(), lib_id.clone(), entry.name.clone()).ok())
+        Collection::new(collection_id.clone(), lib_id.clone(), entry.name.clone())
+            .map(Some)
+            .map_err(|e| CatalogError::Failed(e.to_string()))
     }
 
     fn collections(
@@ -346,6 +348,9 @@ where
         after: Option<&PageKey>,
         limit: usize,
     ) -> Result<Vec<Keyed<Collection>>, CatalogError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
         let state = self.lock();
         let Some(idx) = state
             .index
@@ -355,26 +360,25 @@ where
             return Ok(Vec::new());
         };
         let mut out = Vec::new();
-        for (ord, entry) in idx
+        for entry in idx
             .entries()
             .filter(|e| e.kind.is_type(TYPE_COLLECTION) && idx.effective_deleted(&e.id).is_none())
-            .enumerate()
         {
             let Ok(cid) = CollectionId::new(&entry.id) else {
                 continue;
             };
             let key = PageKey {
-                order: ord as i64,
+                order: 0,
                 id: entry.id.clone(),
             };
             if after.is_some_and(|a| &key <= a) {
                 continue;
             }
-            if let Ok(item) = Collection::new(cid, library_id.clone(), entry.name.clone()) {
-                out.push(Keyed { key, item });
-                if out.len() == limit {
-                    break;
-                }
+            let item = Collection::new(cid, library_id.clone(), entry.name.clone())
+                .map_err(|e| CatalogError::Failed(e.to_string()))?;
+            out.push(Keyed { key, item });
+            if out.len() == limit {
+                break;
             }
         }
         Ok(out)
@@ -394,12 +398,13 @@ where
         if !entry.kind.is_type(TYPE_VIRTUAL_COLLECTION) {
             return Ok(None);
         }
-        Ok(VirtualCollection::new(
+        VirtualCollection::new(
             virtual_collection_id.clone(),
             lib_id.clone(),
             entry.name.clone(),
         )
-        .ok())
+        .map(Some)
+        .map_err(|e| CatalogError::Failed(e.to_string()))
     }
 
     fn virtual_collections(
@@ -408,6 +413,9 @@ where
         after: Option<&PageKey>,
         limit: usize,
     ) -> Result<Vec<Keyed<VirtualCollection>>, CatalogError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
         let state = self.lock();
         let Some(idx) = state
             .index
@@ -417,26 +425,25 @@ where
             return Ok(Vec::new());
         };
         let mut out = Vec::new();
-        for (ord, entry) in idx
+        for entry in idx
             .entries()
             .filter(|e| e.kind.is_type(TYPE_VIRTUAL_COLLECTION))
-            .enumerate()
         {
             let Ok(vid) = VirtualCollectionId::new(&entry.id) else {
                 continue;
             };
             let key = PageKey {
-                order: ord as i64,
+                order: 0,
                 id: entry.id.clone(),
             };
             if after.is_some_and(|a| &key <= a) {
                 continue;
             }
-            if let Ok(item) = VirtualCollection::new(vid, library_id.clone(), entry.name.clone()) {
-                out.push(Keyed { key, item });
-                if out.len() == limit {
-                    break;
-                }
+            let item = VirtualCollection::new(vid, library_id.clone(), entry.name.clone())
+                .map_err(|e| CatalogError::Failed(e.to_string()))?;
+            out.push(Keyed { key, item });
+            if out.len() == limit {
+                break;
             }
         }
         Ok(out)
@@ -496,6 +503,9 @@ where
         after: Option<&PageKey>,
         limit: usize,
     ) -> Result<Vec<Keyed<FileEntry>>, CatalogError> {
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
         let state = self.lock();
         let Some(idx) = state
             .index
@@ -504,25 +514,37 @@ where
         else {
             return Ok(Vec::new());
         };
+        let candidates: Vec<(i64, String)> = match &listing.scope {
+            FileScope::VirtualCollection {
+                virtual_collection_id,
+            } => idx
+                .get(virtual_collection_id.as_str())
+                .map(|vc| {
+                    vc.members
+                        .iter()
+                        .enumerate()
+                        .map(|(i, id)| (i as i64, id.clone()))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            _ => idx
+                .entries()
+                .filter(|e| matches!(e.kind, EntryKind::File))
+                .map(|e| (0, e.id.clone()))
+                .collect(),
+        };
         let mut out = Vec::new();
-        for (ord, entry) in idx
-            .entries()
-            .filter(|e| matches!(e.kind, EntryKind::File))
-            .enumerate()
-        {
-            if !matches_scope(idx, &listing.scope, &entry.id) {
+        for (order, id) in candidates {
+            if !matches_scope(idx, &listing.scope, &id) {
                 continue;
             }
-            let Some(fe) = file_entry_of(idx, &listing.library_id, &entry.id) else {
+            let Some(fe) = file_entry_of(idx, &listing.library_id, &id) else {
                 continue;
             };
             if !listing.visibility.admits(&fe.state) {
                 continue;
             }
-            let key = PageKey {
-                order: ord as i64,
-                id: entry.id.clone(),
-            };
+            let key = PageKey { order, id };
             if after.is_some_and(|a| &key <= a) {
                 continue;
             }
@@ -625,11 +647,14 @@ where
         &self,
         _library_id: &LibraryId,
         purge: &PendingPurge,
-        _actor: &str,
+        actor: &str,
     ) -> Result<(), CatalogError> {
         match purge.mode {
-            ExpiryMode::DeleteAllVersionHistory | ExpiryMode::KeepVersionHistory => {
+            ExpiryMode::DeleteAllVersionHistory => {
                 delete_file_object(self.storage.as_ref(), &purge.file_id)?;
+            }
+            ExpiryMode::KeepVersionHistory => {
+                super::profile_apply::tombstone_file_object(self, purge, actor)?;
             }
         }
         let mut state = self.lock();

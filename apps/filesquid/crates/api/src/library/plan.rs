@@ -152,6 +152,20 @@ impl Planner<'_> {
             C::ReorderItem { item_id, .. } => {
                 self.expect_object_rev(lib, item_id, "item", expected)?;
             }
+            _ => self.check_virtual_or_file_revisions(lib, command, expected)?,
+        }
+        Ok(())
+    }
+
+    /// Enforce per-object expected revision for virtual-collection and file commands.
+    fn check_virtual_or_file_revisions(
+        &self,
+        lib: &LibraryId,
+        command: &LibraryCommand,
+        expected: &str,
+    ) -> Result<(), LibraryError> {
+        use LibraryCommand as C;
+        match command {
             C::RenameVirtualCollection {
                 virtual_collection_id,
                 ..
@@ -167,14 +181,12 @@ impl Planner<'_> {
             | C::RemoveFromVirtualCollection {
                 virtual_collection_id,
                 ..
-            } => {
-                self.expect_object_rev(
-                    lib,
-                    virtual_collection_id.as_str(),
-                    "virtual_collection",
-                    expected,
-                )?;
-            }
+            } => self.expect_object_rev(
+                lib,
+                virtual_collection_id.as_str(),
+                "virtual_collection",
+                expected,
+            ),
             C::HideFiles { file_ids, .. }
             | C::UnhideFiles { file_ids, .. }
             | C::DeleteFiles { file_ids, .. }
@@ -183,10 +195,10 @@ impl Planner<'_> {
                 for fid in file_ids {
                     self.expect_object_rev(lib, fid.as_str(), "file", expected)?;
                 }
+                Ok(())
             }
-            C::CreateLibrary { .. } => {}
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// Check that `object_id` in `lib` exists and has head version `expected`.
@@ -424,6 +436,14 @@ impl Planner<'_> {
         aggregate_id: &str,
         policy: DeletionPolicy,
     ) -> Result<Planned, LibraryError> {
+        if let Ok(vc_id) = VirtualCollectionId::new(aggregate_id) {
+            if self.catalog.virtual_collection(&vc_id)?.is_some() {
+                return Err(LibraryError::invalid(
+                    "invalid_aggregate",
+                    "Use delete_virtual_collection to remove a virtual collection.",
+                ));
+            }
+        }
         let state = self
             .catalog
             .is_aggregate_deleted(lib, aggregate_id)?

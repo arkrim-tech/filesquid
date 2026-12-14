@@ -3570,6 +3570,15 @@ export interface components {
             confirmed?: boolean;
         } | {
             /** @constant */
+            command: "reorder_item";
+            /** @description The library. */
+            library_id: string;
+            /** @description The file or aggregate UUID. */
+            item_id: string;
+            /** @description New fractional-indexing order key, or null to clear. */
+            order_key?: string | null;
+        } | {
+            /** @constant */
             command: "restore_files";
             /** @description The library. */
             library_id: string;
