@@ -315,6 +315,38 @@ export function renameFailureText(error: unknown, labels: LabelTable): string {
 }
 
 /**
+ * The words for a failed move or copy: the four `API-S-039` parent refusals (`parent_not_found`,
+ * `parent_not_allowed`, `parent_cycle`, `parent_too_deep`), an unavailable destination, an
+ * authorisation denial, a conflict, or the generic failure label. Pure.
+ *
+ * @param error What the move or copy rejected with.
+ * @param labels The active label table.
+ * @returns The text to show in the move dialog.
+ */
+export function moveFailureText(error: unknown, labels: LabelTable): string {
+  if (error instanceof Error && error.name === "DestinationUnavailableError") {
+    return labels.fileMoveCopyUnavailable;
+  }
+  const denial = denialLabel(error, labels);
+  if (denial) return denial.text;
+  if (!(error instanceof ApiError)) return labels.fileActionFailed;
+  switch (error.sub_code) {
+    case "parent_not_found":
+      return labels.fileMoveParentNotFound;
+    case "parent_not_allowed":
+      return labels.fileMoveParentNotAllowed;
+    case "parent_cycle":
+      return labels.fileMoveParentCycle;
+    case "parent_too_deep":
+      return labels.fileMoveParentTooDeep;
+    default:
+      break;
+  }
+  if (error.code === "conflict") return labels.fileConflict;
+  return labels.fileActionFailed;
+}
+
+/**
  * The label for a name problem. Pure.
  *
  * @param problem What is wrong with the name.

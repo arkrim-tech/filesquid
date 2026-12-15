@@ -29,7 +29,14 @@
  * and dialogs return focus to the control that opened them; the shared stylesheet comes first.
  */
 import { ApiError } from "../api/client";
-import { DriveActions, UnavailableActionError, type DriveFiles } from "../drive/actions";
+import {
+  DriveActions,
+  UnavailableActionError,
+  type DriveFiles,
+  type MoveDestination,
+} from "../drive/actions";
+import type { AggregateDeletionSource } from "../drive/deletion-source";
+import type { DestinationLookup } from "../imports/directory";
 import {
   VIEW_PAGE_SIZE,
   MAX_VIEW_PAGES,
@@ -66,10 +73,12 @@ import { A11Y_STYLE } from "./a11y-style";
 import { CONTROL_STYLE } from "./control-style";
 import {
   STYLE as DIALOG_STYLE,
+  deleteAggregateDialog,
   moveDialog,
   renameDialog,
   showToast,
   zipDialog,
+  type OpenDialog,
 } from "./drive-dialogs";
 import { itemEntries, sortEntries } from "./drive-entries";
 import {
@@ -107,6 +116,10 @@ export interface DriveViewOptions {
   >;
   /** The file writes of rename and remove; without them those actions are not offered. */
   readonly files?: DriveFiles;
+  /** Aggregate deletion preview and confirmed delete (UI-F2.24, API-S-039). */
+  readonly deletions?: AggregateDeletionSource;
+  /** Resolves a navigation node handle to its collection and folder (API-S-021 Destination). */
+  readonly destinationLookup?: DestinationLookup;
   /** The navigation listing the destination picker reads. */
   readonly navigation?: NavigationSource;
   /** Reads search results; without it a view cannot be put in search mode. */
@@ -188,6 +201,7 @@ export class FsDriveView extends HTMLElement {
   private abort?: AbortController;
   private loadingMore = false;
   private menu?: OpenMenu;
+  private dialog?: OpenDialog;
   private applied = "";
   private hoverTimer?: number;
   private summaryText = "";
@@ -331,6 +345,8 @@ export class FsDriveView extends HTMLElement {
     this.list?.disconnect();
     this.abort?.abort();
     this.menu?.close(false);
+    this.dialog?.close();
+    this.dialog = undefined;
     window.clearTimeout(this.hoverTimer);
   }
 
@@ -604,7 +620,10 @@ export class FsDriveView extends HTMLElement {
       menu: (row, anchor, opener) => this.openItemMenu(row, anchor, opener),
       sort: (key) => this.sortBy(key),
       rename: (row) => this.rename(row, null),
-      remove: (row) => void this.removeFile(row),
+      remove: (row) => {
+        if (row.kind === "folder") this.removeFolder(row, null);
+        else void this.removeFile(row);
+      },
       more: () => void this.loadMore(),
       hover: (row, target) => this.hover(row, target),
     };
@@ -715,6 +734,17 @@ export class FsDriveView extends HTMLElement {
     return this.actions !== undefined && row.kind === "file" && !!row.libraryId;
   }
 
+  /** Whether a folder or collection row can be deleted through the aggregate deletion preview. */
+  private canRemoveFolder(row: DriveRow): boolean {
+    return (
+      this.options?.deletions !== undefined &&
+      row.kind === "folder" &&
+      row.nodeKind !== "virtual_collection" &&
+      !!row.libraryId &&
+      !!row.aggregateId
+    );
+  }
+
   /** The element of the first control that has focus, used as the opener of a menu or dialog. */
   private activeControl(): HTMLElement | null {
     return ((this.shadowRoot as ShadowRoot).activeElement as HTMLElement | null) ?? null;
@@ -724,7 +754,7 @@ export class FsDriveView extends HTMLElement {
   private openItemMenu(row: DriveRow, anchor: MenuAnchor, opener: HTMLElement | null): void {
     const { labels } = this.options as DriveViewOptions;
     this.menu?.close(false);
-    const entries = itemEntries(labels, row, false);
+    const entries = itemEntries(labels, row, false, this.canRemoveFolder(row));
     const adjusted = entries.map((entry) =>
       entry.kind === "item" && !this.menuAllowed(entry.id, row)
         ? { ...entry, disabled: true, reason: labels.fileActionUnavailable }
@@ -741,6 +771,7 @@ export class FsDriveView extends HTMLElement {
   /** Whether the item menu may offer an action for a row on this host. */
   private menuAllowed(id: string, row: DriveRow): boolean {
     if (id === "open") return row.kind === "folder" || !!row.libraryId;
+    if (id === "remove" && row.kind === "folder") return this.canRemoveFolder(row);
     if (id === "download" || id === "details") return row.kind === "file" && !!row.libraryId;
     return this.canWrite(row);
   }
@@ -751,7 +782,10 @@ export class FsDriveView extends HTMLElement {
     if (id === "details") return this.openRow(row, "details");
     if (id === "rename") return this.rename(row, opener);
     if (id === "move") return this.openMove([row], opener);
-    if (id === "remove") void this.removeFile(row);
+    if (id === "remove") {
+      if (row.kind === "folder") this.removeFolder(row, opener);
+      else void this.removeFile(row);
+    }
   }
 
   /** Open a folder (its link) or announce that a file was opened. */
@@ -893,20 +927,72 @@ export class FsDriveView extends HTMLElement {
     });
   }
 
+  /** Open the deletion warning confirmation dialog for a folder or collection aggregate. */
+  private removeFolder(row: DriveRow, opener: HTMLElement | null): void {
+    const options = this.options as DriveViewOptions;
+    const deletions = options.deletions;
+    if (!deletions || !this.canRemoveFolder(row)) return;
+    const libraryId = row.libraryId as string;
+    const aggregateId = row.aggregateId as string;
+    const kind = row.nodeKind === "collection" ? "collection" : "folder";
+    this.dialog?.close();
+    this.dialog = deleteAggregateDialog({
+      labels: options.labels,
+      row,
+      locale: document.documentElement.lang || "en",
+      opener: opener ?? this.activeControl(),
+      layer: this.piece(".layer"),
+      loadPreview: (signal) => deletions.preview(libraryId, aggregateId, { signal }),
+      confirm: async () => {
+        const revision = this.actions
+          ? await this.actions.aggregateHead(libraryId, aggregateId)
+          : "v1";
+        await deletions.deleteAggregate(libraryId, aggregateId, revision, { kind });
+        this.showDeletedAggregateToast(row.name);
+        await this.afterWrite();
+      },
+    });
+  }
+
+  /** Show a status toast after an aggregate deletion commits. */
+  private showDeletedAggregateToast(name: string): void {
+    const { labels } = this.options as DriveViewOptions;
+    const layer = this.piece(".layer");
+    const toast = document.createElement("p");
+    toast.className = "toast";
+    toast.setAttribute("role", "status");
+    toast.textContent = formatLabel(labels.fileDeletedAggregate, { name });
+    layer.querySelector(".toast")?.remove();
+    layer.append(toast);
+  }
+
   /** Open the Move or copy dialog. */
   private openMove(rows: readonly DriveRow[], opener: HTMLElement | null = null): void {
     const options = this.options as DriveViewOptions;
     const actions = this.actions;
-    moveDialog({
+    this.dialog?.close();
+    this.dialog = moveDialog({
       labels: options.labels,
       rows,
       opener: opener ?? this.activeControl(),
       layer: this.piece(".layer"),
       navigation: options.navigation,
       current: this.target.node,
-      submit: async (mode) => {
+      submit: async (mode, destination) => {
         if (!actions) return;
-        actions.moveOrCopy(rows, mode);
+        const lookup =
+          mode === "move" && options.destinationLookup
+            ? await options.destinationLookup(destination)
+            : undefined;
+        const resolved: MoveDestination | undefined = lookup
+          ? {
+              library_id: lookup.libraryId,
+              collection_id: lookup.collectionId,
+              folder: lookup.folder ?? null,
+            }
+          : undefined;
+        await actions.moveOrCopy(rows, mode, resolved);
+        await this.afterWrite();
       },
     });
   }

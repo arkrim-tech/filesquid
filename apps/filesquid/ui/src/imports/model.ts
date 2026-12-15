@@ -135,6 +135,8 @@ export interface ResolvedDestination {
   readonly libraryId: string;
   /** The collection's ID. */
   readonly collectionId: string;
+  /** Logical folder path inside the collection, when the node is a folder. */
+  readonly folder?: string;
 }
 
 /**

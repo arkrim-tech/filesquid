@@ -72,9 +72,21 @@ export function sortEntries(labels: LabelTable, chosen: SortChoice): MenuEntry[]
  * @param canDownload Whether this host can download a single file now.
  * @returns The entries.
  */
-export function itemEntries(labels: LabelTable, row: DriveRow, canDownload: boolean): MenuEntry[] {
+export function itemEntries(
+  labels: LabelTable,
+  row: DriveRow,
+  canDownload: boolean,
+  canRemoveFolder = false,
+): MenuEntry[] {
   const open: MenuEntry = { kind: "item", id: "open", label: labels.fileOpen };
-  if (row.kind === "folder") return [open];
+  if (row.kind === "folder") {
+    if (!canRemoveFolder) return [open];
+    return [
+      open,
+      { kind: "divider" },
+      { kind: "item", id: "remove", label: labels.fileRemove, destructive: true },
+    ];
+  }
   const acts = canAct(row);
   const reason = labels.fileActionUnavailable;
   const gated = (disabled: boolean) => (disabled ? { disabled: true, reason } : {});

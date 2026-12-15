@@ -131,6 +131,8 @@ export const LIBRARY_STYLE = `
   section[data-section="repair-note"] .reason { color: var(--fs-on-surface-variant); font-weight: 400; }
   section[data-section="repair-note"] .button { justify-self: start; padding-inline: 0; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--fs-space-2); }
+  .alert-actions { margin-block-start: var(--fs-space-2); }
+  .alert-actions[hidden] { display: none; }
   .consent { font-size: var(--fs-font-size-ui); }
 `;
 
@@ -210,6 +212,14 @@ export function browserOnline(): boolean {
   return typeof navigator === "undefined" ? true : navigator.onLine;
 }
 
+/** Actions offered when opening a library fails with `library_layout_unsupported`. */
+export interface UnsupportedLayoutActions {
+  /** Start creating a new library. */
+  readonly onCreate: () => void;
+  /** Choose a different folder to open. */
+  readonly onChooseAnother: () => void;
+}
+
 /**
  * The progress, outcome or failure of one step, as persistent live regions so assistive
  * technology announces each change: a polite status line, an assertive alert line and an
@@ -220,21 +230,25 @@ export class Feedback {
   readonly root: HTMLElement = node("div", "feedback");
   /** The state element, hidden unless a state is shown. */
   readonly states: FsStates;
+  private readonly labels: LabelTable;
   private readonly status = node("p", "status");
   private readonly alert = node("p", "alert");
+  private readonly alertActions = node("div", "alert-actions actions");
 
   /**
    * @param labels The active label table.
    * @param name What the block is for, written to `data-for` (for example `actions`).
    */
   constructor(labels: LabelTable, name?: string) {
+    this.labels = labels;
     this.states = document.createElement("fs-states") as FsStates;
     this.states.configure({ labels });
     this.states.hidden = true;
     this.status.setAttribute("role", "status");
     this.alert.setAttribute("role", "alert");
+    this.alertActions.hidden = true;
     if (name) this.root.dataset.for = name;
-    this.root.append(this.states, this.status, this.alert);
+    this.root.append(this.states, this.status, this.alert, this.alertActions);
   }
 
   /** Empty every region. */
@@ -242,6 +256,8 @@ export class Feedback {
     this.states.hidden = true;
     this.status.textContent = "";
     this.alert.textContent = "";
+    this.alertActions.replaceChildren();
+    this.alertActions.hidden = true;
   }
 
   /**
@@ -275,14 +291,32 @@ export class Feedback {
   }
 
   /**
-   * Show a failure: a sentence in the alert line, or a state with its Retry.
+   * Show a failure: a sentence in the alert line, an unsupported-layout refusal with its two
+   * actions, or a state with its Retry.
    *
    * @param failure What {@link libraryFailure} decided.
+   * @param actions Optional actions for an `unsupported-layout` refusal.
    */
-  fail(failure: Failure): void {
+  fail(failure: Failure, actions?: UnsupportedLayoutActions): void {
     this.clear();
     if (failure.kind === "message") {
       this.alert.textContent = failure.text;
+      return;
+    }
+    if (failure.kind === "unsupported-layout") {
+      this.alert.textContent = failure.text;
+      if (actions) {
+        const create = actionButton("create-library", this.labels.libraryCreate, "secondary");
+        const choose = actionButton(
+          "choose-another-folder",
+          this.labels.libraryChooseAnotherFolder,
+          "secondary",
+        );
+        create.addEventListener("click", () => actions.onCreate());
+        choose.addEventListener("click", () => actions.onChooseAnother());
+        this.alertActions.replaceChildren(create, choose);
+        this.alertActions.hidden = false;
+      }
       return;
     }
     this.states.state = failure.state;

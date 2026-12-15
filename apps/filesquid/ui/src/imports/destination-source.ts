@@ -35,9 +35,13 @@ function isText(value: unknown): value is string {
  */
 export function parseResolvedDestination(value: unknown): ResolvedDestination | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const { library_id: libraryId, collection_id: collectionId } = value as Record<string, unknown>;
+  const {
+    library_id: libraryId,
+    collection_id: collectionId,
+    folder,
+  } = value as Record<string, unknown>;
   if (!isText(libraryId) || !isText(collectionId)) return undefined;
-  return { libraryId, collectionId };
+  return isText(folder) ? { libraryId, collectionId, folder } : { libraryId, collectionId };
 }
 
 /**

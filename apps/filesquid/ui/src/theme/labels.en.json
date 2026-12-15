@@ -922,5 +922,22 @@
   "jobsRefused": "The job did not accept that. Nothing was changed.",
   "jobsFooter": "Uploading · {done} of {total}",
   "jobsDetailJobFailed": "{done} of {total} files · failed",
-  "jobsDetailJobFailedCode": "{done} of {total} files · failed: {error_code}"
+  "jobsDetailJobFailedCode": "{done} of {total} files · failed: {error_code}",
+  "libraryLayoutUnsupported": "This library was made by a development build of FileSquid. It cannot be opened by this version and must be created again. Nothing in the folder was changed.",
+  "libraryChooseAnotherFolder": "Choose another folder",
+  "fileDeleteAggregateTitle": "Delete {name}?",
+  "fileDeleteConfirm": "Delete",
+  "fileDeletePreviewLoading": "Checking what will be deleted…",
+  "fileDeletePreviewCounts": "{files} and {folders} will be deleted with {name}.",
+  "fileDeletePreviewOthersTitle": "Also listed in these virtual collections:",
+  "fileDeletePreviewOthersNone": "No other virtual collections list these files.",
+  "fileDeletePreviewOthersTruncated": "The list is cut at 1,000. {total} virtual collections list these files.",
+  "fileDeletePreviewFailed": "Could not check what will be deleted. Nothing was changed.",
+  "fileDeletedAggregate": "{name} deleted.",
+  "fileFolderCountOne": "{count} folder",
+  "fileFolderCountOther": "{count} folders",
+  "fileMoveParentNotFound": "The destination folder or collection is no longer in this library. Nothing was changed. Choose another and try again.",
+  "fileMoveParentNotAllowed": "Items cannot be moved into that destination. Choose a collection or a folder inside one. Nothing was changed.",
+  "fileMoveParentCycle": "A folder cannot be moved into itself or one of its own subfolders. Nothing was changed.",
+  "fileMoveParentTooDeep": "Folders can be nested at most 16 levels deep. Nothing was changed. Choose a shallower destination."
 }

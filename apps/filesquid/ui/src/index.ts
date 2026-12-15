@@ -512,6 +512,19 @@ export { libraryFailure, type Failure, type LibraryAction } from "./libraries/er
 export { LibraryRegistry } from "./libraries/registry";
 export { deviceStorage, type DeviceStorage } from "./app/device-storage";
 export type { MonitorClient, MonitorOptions, TokenStore } from "./components/fs-monitor";
+export {
+  ClientAggregateDeletionSource,
+  DELETION_PREVIEW_OTHERS_CAP,
+  parseDeletionPreview,
+  type AggregateDeletionClient,
+  type AggregateDeletionSource,
+  type DeleteAggregateOptions,
+  type DeletionPreview,
+  type DeletionPreviewOptions,
+  type OtherAggregateRef,
+  type RecentlyDeletedCommandOutcome,
+} from "./drive/deletion-source";
+export { moveFailureText } from "./files/ops";
 export * from "./api/client";
 export {
   commandEnvelope,

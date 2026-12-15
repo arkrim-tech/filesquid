@@ -13,10 +13,11 @@ import type { LabelKey, LabelTable } from "../theme/labels";
 export type LibraryAction =
   "choose" | "create" | "collection" | "open" | "copy" | "rebuild" | "candidates" | "repair";
 
-/** What to show: a state for `<fs-states>`, or a sentence for the alert line. */
+/** What to show: a state for `<fs-states>`, a sentence, or an unsupported-layout refusal. */
 export type Failure =
   | { readonly kind: "state"; readonly state: ViewState }
-  | { readonly kind: "message"; readonly text: string };
+  | { readonly kind: "message"; readonly text: string }
+  | { readonly kind: "unsupported-layout"; readonly text: string };
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
@@ -70,6 +71,13 @@ function refusal(error: ApiError, action: LibraryAction, labels: LabelTable): Fa
     return { kind: "state", state: { kind: "denied", reason: error.reason } };
   }
   if (error.status === HTTP_UNAVAILABLE) return unavailable(action, labels);
+  if (
+    error.status === HTTP_CONFLICT &&
+    action === "open" &&
+    error.sub_code === "library_layout_unsupported"
+  ) {
+    return { kind: "unsupported-layout", text: labels.libraryLayoutUnsupported };
+  }
   if (error.status === HTTP_CONFLICT) return message(labels, CONFLICT[action]);
   if (error.status === HTTP_NOT_FOUND) return message(labels, notFoundKey(action));
   if (error.status === HTTP_BAD_REQUEST) return message(labels, "libraryInvalid");

@@ -23,6 +23,7 @@ import pkg from "../../package.json";
 import { CONTRACT_VERSION } from "../api/contract-version";
 import {
   ClientFileSource,
+  ClientAggregateDeletionSource,
   ClientPreferencesSource,
   ClientViewSource,
   ClientSearchSource,
@@ -129,11 +130,21 @@ const preferences = new PreferencesService({
 });
 void preferences.start();
 const files = new ClientFileSource(client);
+const deletions = new ClientAggregateDeletionSource(client);
+const destinationLookup = clientDestinationLookup(client);
 const viewSource = new ClientViewSource(client, singleOpenLibrary(client, window));
 // The global search (UI-F2.9): one source for the results and the bar's live files, in the one
 // open library until the rows name theirs; the bar sits in the shell's search slot.
 const search = new ClientSearchSource(client, singleOpenLibrary(client, window));
-const drive = { source: viewSource, preferences, files, navigation, search };
+const drive = {
+  source: viewSource,
+  preferences,
+  files,
+  deletions,
+  destinationLookup,
+  navigation,
+  search,
+};
 const searchBar = document.createElement("fs-search-bar") as FsSearchBar;
 searchBar.slot = "search";
 searchBar.configure({
@@ -157,8 +168,7 @@ if (shell) bindStorage(shell, client);
 // for a navigation node yet; the lookup asks the route the platform engineer is to add, and the
 // dialog says it cannot name the collection, sending nothing, until a host answers it.
 if (shell) {
-  const lookup = clientDestinationLookup(client);
-  imports = mountImports(shell, { labels, client, navigation, newMenu, lookup });
+  imports = mountImports(shell, { labels, client, navigation, newMenu, lookup: destinationLookup });
 }
 if (shell) {
   const settings = { labels, client, theme, distribution: filesquid };

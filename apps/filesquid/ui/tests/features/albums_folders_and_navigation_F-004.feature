@@ -179,8 +179,49 @@ Feature: Albums, folders and navigation
     When the navigation tree loads
     Then the tree should show its error state
 
+  # Task UI-F2.24: Deletion warning on the built remove control and parent refusals (UI-S-029, UI-S-002, API-S-039, ADR 042)
+  # Executable proofs: tests/unit/aggregate-deletion-and-refusals.test.ts,
+  #   tests/ui/aggregate-deletion-and-refusals.test.ts,
+  #   tests/e2e/preview/aggregate-deletion-and-refusals.spec.ts
+
+  Scenario: Removing a collection or folder shows the deletion preview before enabling Delete
+    Given I am viewing a library containing a collection with files listed in virtual collections
+    When I choose "Remove" on that collection
+    Then a confirmation dialog should open with "Delete" disabled while the deletion preview loads
+    When the deletion preview answers the file count, descendant folder count, and virtual collections
+    Then the dialog should display the file and folder counts and each listed virtual collection
+    And "Delete" should become enabled
+    When I confirm "Delete"
+    Then the delete command should carry explicit confirmation and the aggregate's expected revision
+
+  Scenario: A deletion preview truncated at 1,000 virtual collections states the total and Cancel sends no delete
+    Given I choose "Remove" on a collection whose files belong to 1,250 virtual collections
+    When the deletion preview loads with the first 1,000 entries and total 1,250
+    Then the dialog should state that the list is cut at 1,000 and show the total count 1,250
+    When I choose "Cancel"
+    Then the dialog should close, no delete request should be sent, and nothing should change
+
+  Scenario: A failed deletion preview keeps Delete disabled
+    Given I choose "Remove" on a collection
+    When the deletion preview request fails
+    Then the dialog should show an error message stating nothing was changed
+    And "Delete" should remain disabled
+
+  Scenario Outline: Moving an item words each API-S-039 parent refusal without changing anything
+    Given I open the move dialog for a file and choose a destination
+    When the host refuses the move with sub_code "<sub_code>"
+    Then the move dialog should stay open and show the "<label>" refusal message
+    And the move request should have carried the file object's expected revision
+
+    Examples:
+      | sub_code           | label                    |
+      | parent_not_found   | fileMoveParentNotFound   |
+      | parent_not_allowed | fileMoveParentNotAllowed |
+      | parent_cycle       | fileMoveParentCycle      |
+      | parent_too_deep    | fileMoveParentTooDeep    |
+
   # Source
   # - srs.md SRS-F-004
   # - prd.md F-004
-  # - apps/filesquid/ui/resources/srs.md UI-S-001, UI-S-012, UI-S-016
-  # - apps/filesquid/ui/resources/srs.md UI-S-017; apps/filesquid/crates/api/resources/srs.md API-S-021
+  # - apps/filesquid/ui/resources/srs.md UI-S-001, UI-S-002, UI-S-012, UI-S-016, UI-S-029
+  # - apps/filesquid/ui/resources/srs.md UI-S-017; apps/filesquid/crates/api/resources/srs.md API-S-021, API-S-039

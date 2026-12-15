@@ -62,6 +62,9 @@ export type ErrorCode = components["schemas"]["ErrorCode"];
 /** Why the authorisation layer refused a call, generated from the API contract. */
 export type DenialReason = components["schemas"]["DenialReason"];
 
+/** Rule sub-code of a refusal, generated from the API contract. */
+export type ErrorSubCode = components["schemas"]["ErrorSubCode"];
+
 /** Body of every failed API request, generated from the API contract. */
 export type ApiErrorBody = components["schemas"]["ApiError"];
 
@@ -189,6 +192,25 @@ const ERROR_CODE_VALUES = [
 ] as const satisfies readonly ErrorCode[];
 /** Every {@link ErrorCode} the contract defines, for validating response bodies at run time. */
 const ERROR_CODES: CompleteList<ErrorCode, typeof ERROR_CODE_VALUES> = ERROR_CODE_VALUES;
+/** Literal {@link ErrorSubCode} values; only checked, then used through {@link ERROR_SUB_CODES}. */
+const ERROR_SUB_CODE_VALUES = [
+  "destination_required",
+  "collection_not_found",
+  "path_suffix_exhausted",
+  "restore_name_exhausted",
+  "name_too_long",
+  "invalid_path",
+  "confirmation_required",
+  "aggregate_not_empty",
+  "library_layout_unsupported",
+  "parent_not_found",
+  "parent_not_allowed",
+  "parent_cycle",
+  "parent_too_deep",
+] as const satisfies readonly ErrorSubCode[];
+/** Every {@link ErrorSubCode} the contract defines, for validating response bodies at run time. */
+const ERROR_SUB_CODES: CompleteList<ErrorSubCode, typeof ERROR_SUB_CODE_VALUES> =
+  ERROR_SUB_CODE_VALUES;
 /** Path of the content handle mint (API-S-018). */
 const CONTENT_HANDLES_PATH = "/api/v1/content-handles";
 /** Path prefix of the content route; a handle's URL is this plus the handle. */
@@ -272,6 +294,8 @@ export class ApiError extends Error {
   public readonly code?: ErrorCode;
   /** Authorisation denial reason (401 and 403 only). */
   public readonly reason?: DenialReason;
+  /** Rule sub-code from the response body, when the refusal named a contract rule. */
+  public readonly sub_code?: ErrorSubCode;
   /** True when repeating the same request unchanged may succeed. */
   public readonly retryable: boolean;
   /** How long the API asked the caller to wait (`Retry-After`, whole seconds), in milliseconds. */
@@ -294,6 +318,7 @@ export class ApiError extends Error {
     this.name = "ApiError";
     this.code = body.code;
     this.reason = body.reason;
+    if (body.sub_code !== undefined) this.sub_code = body.sub_code;
     this.retryable = body.retryable ?? false;
     if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
   }
@@ -341,25 +366,29 @@ export function errorBody(value: unknown): Partial<ApiErrorBody> {
   const record = value as Record<string, unknown>;
   const reason = DENIAL_REASONS.find((known) => known === record.reason);
   const code = ERROR_CODES.find((known) => known === record.code);
+  const sub_code = ERROR_SUB_CODES.find((known) => known === record.sub_code);
   return {
     code,
     retryable: typeof record.retryable === "boolean" ? record.retryable : undefined,
     reason,
+    ...(sub_code !== undefined ? { sub_code } : {}),
   };
 }
 
 /**
- * Read the contract error body of a failed response. A body that is not JSON (for example a
- * proxy's HTML page) yields no fields; that case is logged as a warning with the status only,
- * never the body or the parser's message (which can quote the body).
+ * Read the contract error body of a failed response. A body that is empty or not JSON (for
+ * example a proxy's HTML page) yields no fields; a non-empty non-JSON body is logged as a
+ * warning with the status only, never the body or the parser's message (which can quote the body).
  * Network I/O: consumes the response body.
  *
  * @param response A non-2xx response.
  * @returns The contract fields found.
  */
 async function readErrorBody(response: Response): Promise<Partial<ApiErrorBody>> {
+  const text = await response.text();
+  if (text.trim() === "") return {};
   try {
-    return errorBody(JSON.parse(await response.text()));
+    return errorBody(JSON.parse(text));
   } catch (error) {
     // The parser's message can quote the body, so only its kind and the status are logged.
     const kind = error instanceof Error ? error.name : typeof error;
@@ -940,9 +969,8 @@ export class FileSquidClient {
     if (response.status !== HTTP_CONFLICT) {
       throw new ApiError(response.status, path, await readErrorBody(response));
     }
-    // The conflict body adds nothing the outcome needs; release it.
-    await response.body?.cancel();
-    return conflictOutcome(operationId);
+    const body = await readErrorBody(response);
+    return conflictOutcome(operationId, body.sub_code);
   }
 
   /**

@@ -44,6 +44,8 @@ export interface DriveRow {
   readonly node?: string;
   /** A folder's kind: collection or virtual collection. */
   readonly nodeKind?: components["schemas"]["ViewFolderKind"];
+  /** A folder or collection's aggregate UUID, when the host reports it (`collection_id`). */
+  readonly aggregateId?: string;
   /** Files inside a folder, when the host says how many. */
   readonly fileCount?: number;
   /** A file's id. */
@@ -113,12 +115,15 @@ export interface DriveSummary {
  */
 export function driveRow(row: ViewRow, libraryId?: string): DriveRow {
   if (row.kind === "folder") {
+    const aggregateId = typeof row.collection_id === "string" ? row.collection_id : undefined;
     return {
       key: row.node,
       kind: "folder",
       name: row.name,
       node: row.node,
       nodeKind: row.node_kind,
+      ...(aggregateId ? { aggregateId } : {}),
+      ...(libraryId ? { libraryId } : {}),
     };
   }
   return {

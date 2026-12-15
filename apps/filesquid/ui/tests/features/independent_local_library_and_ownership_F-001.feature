@@ -117,6 +117,22 @@ Feature: Independent local library and ownership
     Then I should be told that nothing was changed and to review the repair again
     And no result should be listed
 
+  # Task UI-F2.24: Unsupported-layout refusal on open-library surface (ADR 042 Decision 13, API-S-039)
+  # Executable proofs: tests/unit/aggregate-deletion-and-refusals.test.ts,
+  #   tests/ui/aggregate-deletion-and-refusals.test.ts,
+  #   tests/e2e/preview/aggregate-deletion-and-refusals.spec.ts
+
+  Scenario: Opening a library in an earlier layout shows the unsupported-layout refusal without a retry loop
+    Given I am on the library start page
+    And the host answers HTTP 409 "conflict" with sub_code "library_layout_unsupported" when opening the chosen folder
+    When I choose "Open library" and pick that folder
+    Then I should be told in plain words that the library was made by a development build of FileSquid, cannot be opened by this version, and must be created again
+    And I should be offered "Create library" and "Choose another folder"
+    And no retry loop should run and nothing in the folder should be changed
+    When I choose "Choose another folder"
+    Then the host should ask me to pick a folder again instead of retrying the refused folder
+
   # Source
   # - srs.md SRS-F-001
   # - prd.md F-001
+  # - apps/filesquid/ui/resources/srs.md UI-S-029; apps/filesquid/crates/api/resources/srs.md API-S-039

@@ -20,7 +20,18 @@ import type { FileSource } from "../files/source";
 import type { DriveRow } from "./model";
 
 /** The part of the file source the actions use (injectable in tests). */
-export type DriveFiles = Pick<FileSource, "list" | "rename" | "remove" | "restore">;
+export type DriveFiles = Pick<FileSource, "list" | "rename" | "remove" | "restore"> &
+  Pick<Partial<FileSource>, "collectionMove">;
+
+/** Destination resolved for a navigation node (API-S-021 Destination). */
+export interface MoveDestination {
+  /** Library UUID. */
+  readonly library_id: string;
+  /** Collection UUID. */
+  readonly collection_id: string;
+  /** Folder logical path inside the collection, or null for the collection root. */
+  readonly folder: string | null;
+}
 
 /** Move or copy. */
 export type TransferMode = "move" | "copy";
@@ -123,15 +134,58 @@ export class DriveActions {
   }
 
   /**
-   * Move or copy rows into a collection or folder. The contract has no destination yet
-   * (API-F2.14), so nothing is sent.
+   * Move or copy rows into a collection or folder. When `mode` is `"move"` and a resolved
+   * destination and `collectionMove` are available, each file is moved with its own object's
+   * head version as `expected_revision` (API-S-039). Copy, or a host without destination
+   * support, still throws {@link DestinationUnavailableError}.
    *
    * @param rows The files.
    * @param mode Move or copy.
-   * @throws DestinationUnavailableError always, until the contract carries the destination.
+   * @param destination Resolved destination collection and optional folder, for moves.
+   * @throws DestinationUnavailableError when copying or when destination moves are unavailable.
+   * @throws ApiError when the API refuses (including the four parent refusals of API-S-039).
    */
-  moveOrCopy(rows: readonly DriveRow[], mode: TransferMode): never {
-    throw new DestinationUnavailableError(mode, rows.length);
+  moveOrCopy(
+    rows: readonly DriveRow[],
+    mode: TransferMode,
+    destination?: MoveDestination,
+  ): Promise<void> {
+    const move = this.files.collectionMove;
+    if (mode !== "move" || !destination || !move) {
+      throw new DestinationUnavailableError(mode, rows.length);
+    }
+    return this.moveFiles(rows, destination, move.bind(this.files));
+  }
+
+  /** Move each file to `destination`, sending its own object's head version as expected_revision. */
+  private async moveFiles(
+    rows: readonly DriveRow[],
+    destination: MoveDestination,
+    move: NonNullable<DriveFiles["collectionMove"]>,
+  ): Promise<void> {
+    for (const row of rows) {
+      const target = objectOf(row);
+      const head = await this.head({ library_id: target.library_id, object_id: target.object_id });
+      await move(
+        { library_id: target.library_id },
+        target.fileId,
+        { collection_id: destination.collection_id, folder: destination.folder },
+        { revision: head.version },
+      );
+    }
+  }
+
+  /**
+   * Read the head version of an aggregate object (`urn:uuid:<aggregate-id>`), used as the
+   * `expected_revision` when deleting that aggregate (API-S-039). Network I/O.
+   *
+   * @param libraryId The library UUID.
+   * @param aggregateId The aggregate UUID.
+   * @returns The aggregate object's head version (e.g. `v1`).
+   */
+  async aggregateHead(libraryId: string, aggregateId: string): Promise<string> {
+    const page = await this.head({ library_id: libraryId, object_id: `urn:uuid:${aggregateId}` });
+    return page.version;
   }
 
   /** The object's head version, from a one-entry listing of its root. */
