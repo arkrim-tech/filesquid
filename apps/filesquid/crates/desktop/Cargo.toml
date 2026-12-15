@@ -145,6 +145,10 @@ name = "integration_linked_inventory"
 path = "tests/integration/linked_inventory.rs"
 
 [[test]]
+name = "integration_aggregate_reconcile"
+path = "tests/integration/aggregate_reconcile.rs"
+
+[[test]]
 name = "features"
 path = "tests/features.rs"
 required-features = ["test-webdriver"]

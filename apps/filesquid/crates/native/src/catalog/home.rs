@@ -4,15 +4,15 @@
 //! the same registration the import job uses ([`SqliteCatalog::register_file`]), the same
 //! path-taken rule, and a reservation table that keeps each unfinished operation's file ID.
 
+use super::register::commit_file_placement;
 use super::rows::{self, sql};
 use super::{placement, RegisterFile, Registration, SqliteCatalog};
 use filesquid_api::canonical::collection_path::{free_path, ItemKind, PathError};
-use filesquid_api::canonical::SnapshotKey;
 use filesquid_api::home::{HomeCollections, HomeRequest, Placed, Reserved};
 use filesquid_api::journal::JournalEntry;
 use filesquid_api::library::{CatalogError, LibraryCatalog};
 use filesquid_core::{CollectionId, FileId, LibraryId};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension};
 
 impl SqliteCatalog {
     /// The file ID `operation_id` reserved in `library_id` for the input `fingerprint`,
@@ -119,16 +119,66 @@ impl SqliteCatalog {
         let journal = journal
             .target(request.file_id.as_str())
             .target(request.collection_id.as_str());
-        let keys = vec![SnapshotKey::File(request.file_id.clone())];
-        let mut outcome = Placed::Refused("internal");
-        self.write_journaled(library_id, journal.clone(), keys, |tx| {
-            outcome = relocate_in(tx, library_id, request)?;
-            Ok(())
-        })?;
-        if let Placed::Refused(code) = outcome {
-            self.journal_refused(library_id, super::register::refused_entry(journal, code))?;
+        let refused = |err| self.journal_refused_refresh(library_id, &journal, err);
+        let mut libraries = self.lock().map_err(refused)?;
+        let library = super::open_library_mut(&mut libraries, library_id).map_err(refused)?;
+        let Some((home, current)) = home_of(&library.conn, &request.file_id)? else {
+            let entry = super::register::refused_entry(journal, "not_found");
+            super::journal_alone(&mut library.conn, &entry)?;
+            self.forward_logged(&library.conn);
+            return Ok(Placed::Refused("not_found"));
+        };
+        let live_col = rows::collection(&library.conn, library_id, &request.collection_id)?
+            .is_some()
+            && !super::index_db::is_aggregate_deleted(
+                &library.conn,
+                request.collection_id.as_str(),
+            )?
+            .unwrap_or(false);
+        if !live_col {
+            let entry = super::register::refused_entry(journal, "collection_not_found");
+            super::journal_alone(&mut library.conn, &entry)?;
+            self.forward_logged(&library.conn);
+            return Ok(Placed::Refused("collection_not_found"));
         }
-        Ok(outcome)
+        if home == request.collection_id && current == request.path {
+            return Ok(Placed::AlreadyRegistered {
+                collection_id: home,
+                path: current,
+            });
+        }
+        let moving = Some(&request.file_id);
+        let mut taken = |candidate: &str| {
+            placement::taken_by_other(&library.conn, &request.collection_id, candidate, moving)
+        };
+        let path = match free_path(&request.path, ItemKind::File, &mut taken)? {
+            Ok(path) => path,
+            Err(err) => {
+                let code = err.error_code();
+                let entry = super::register::refused_entry(journal, code);
+                super::journal_alone(&mut library.conn, &entry)?;
+                self.forward_logged(&library.conn);
+                return Ok(Placed::Refused(code));
+            }
+        };
+        let history = self.history();
+        let placed = commit_file_placement(
+            &mut library.conn,
+            &library.canonical,
+            library_id,
+            &request.file_id,
+            &request.collection_id,
+            &path,
+            &journal,
+            history.as_ref(),
+            self.journal.as_ref(),
+        );
+        if let Err(err) = &placed {
+            super::journal_failed_refresh(&mut library.conn, library_id, &journal, err);
+        }
+        self.forward_logged(&library.conn);
+        placed?;
+        Ok(Placed::Registered { path })
     }
 
     /// The home collection and logical path of `file_id` in `library_id`, if registered.
@@ -168,44 +218,6 @@ fn home_of(
     let collection =
         CollectionId::new(collection).map_err(|_| super::failed("a stored collection ID"))?;
     Ok(Some((collection, path)))
-}
-
-/// Relocate `request`'s file inside `tx`: refuse an unregistered file and a collection the
-/// library does not hold (checked first, so a file left in a removed collection is never
-/// answered as already there); answer a file already there as it is; else give it the first
-/// free path, the file itself never taking it at, below or above its own path, and store its
-/// new home. Database I/O.
-fn relocate_in(
-    tx: &Transaction<'_>,
-    library_id: &LibraryId,
-    request: &HomeRequest,
-) -> Result<Placed, CatalogError> {
-    let Some((home, current)) = home_of(tx, &request.file_id)? else {
-        return Ok(Placed::Refused("not_found"));
-    };
-    if rows::collection(tx, library_id, &request.collection_id)?.is_none() {
-        return Ok(Placed::Refused("collection_not_found"));
-    }
-    if home == request.collection_id && current == request.path {
-        return Ok(Placed::AlreadyRegistered {
-            collection_id: home,
-            path: current,
-        });
-    }
-    let moving = Some(&request.file_id);
-    let mut taken =
-        |candidate: &str| placement::taken_by_other(tx, &request.collection_id, candidate, moving);
-    let path = match free_path(&request.path, ItemKind::File, &mut taken)? {
-        Ok(path) => path,
-        Err(refused) => return Ok(Placed::Refused(refused.error_code())),
-    };
-    tx.execute(
-        "UPDATE files SET home_collection_id = ?2 WHERE id = ?1",
-        params![request.file_id.as_str(), request.collection_id.as_str()],
-    )
-    .map_err(sql)?;
-    placement::place(tx, &request.file_id, &path)?;
-    Ok(Placed::Registered { path })
 }
 
 /// Store `file_id` for the input `fingerprint` as the reservation of `operation_id` unless

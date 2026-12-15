@@ -95,13 +95,15 @@ impl Launch {
     }
 }
 
-/// Whether the snapshot of `library` has a PROV-O record for `v1` (filesystem I/O).
+/// Whether the library aggregate object of `library` has a PROV-O record for `v1` (filesystem I/O).
 fn has_record(dir: &Path, library: &str) -> bool {
-    let snapshot = folder_library::folders_of(dir)
+    let aggregate_root = filesquid_api::canonical::aggregate::aggregate_object_root(library)
+        .expect("aggregate root");
+    let object = folder_library::folders_of(dir)
         .join(library)
-        .join("snapshot");
+        .join(aggregate_root);
     (1..=4).any(|n| {
-        snapshot
+        object
             .join(format!("v{n}"))
             .join("content")
             .join("provenance")

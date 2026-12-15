@@ -93,9 +93,7 @@ impl DesktopLibraries {
     ) -> Self {
         Self {
             commands: LibraryCommands::new(service, locations.clone())
-                .with_registry(locations.clone())
-                // Temporary until Wave 4 Task DE-1.10 moves SqliteCatalog to the aggregate layout.
-                .with_legacy_snapshot_open(true),
+                .with_registry(locations.clone()),
             locations,
             serving,
         }

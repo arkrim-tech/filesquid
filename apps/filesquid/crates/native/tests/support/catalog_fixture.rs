@@ -136,7 +136,8 @@ pub struct Fixture {
     pub repository: RepositoryId,
     /// The folders registered for the libraries, as the desktop registers them.
     pub locations: HostLocations,
-    writer: JournalWriter,
+    /// The bounded journal writer (for tests constructing a custom-clock [`LibraryService`]).
+    pub writer: JournalWriter,
     next_op: AtomicU64,
     owns_root: bool,
 }
@@ -347,7 +348,7 @@ impl Fixture {
     /// Create a collection titled `title` in `library_id`.
     pub fn create_collection(&self, library_id: &LibraryId, title: &str) -> CollectionId {
         let result = self.run(
-            &self.revision(library_id),
+            "0",
             LibraryCommand::CreateCollection {
                 library_id: library_id.clone(),
                 title: title.to_string(),
@@ -361,7 +362,7 @@ impl Fixture {
     /// Create a hand-picked virtual collection titled `title` in `library_id`.
     pub fn create_virtual(&self, library_id: &LibraryId, title: &str) -> VirtualCollectionId {
         let result = self.run(
-            &self.revision(library_id),
+            "0",
             LibraryCommand::CreateVirtualCollection {
                 library_id: library_id.clone(),
                 title: title.to_string(),

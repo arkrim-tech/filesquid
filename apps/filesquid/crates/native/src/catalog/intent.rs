@@ -1,9 +1,10 @@
 //! Pending intent: the first step of the commit sequence of
 //! [ADR 005](../../../../../../resources/architecture/005-sqlite-local-postgres-hosted.md)
-//! ("record intent (operation ID and expected revision), make canonical content and OCFL
-//! snapshots durable, then update indexes"). The intent coordinator of DE-0.3 records an
-//! intent before canonical work; the commit of the same operation ID removes it in its own
-//! transaction, so an intent still stored after a crash names work to reconcile.
+//! and [ADR 042](../../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)
+//! (DE-S-010): record intent (operation ID, operation, and each changed object with its
+//! expected head version), commit the object versions, update the derived snapshot shards,
+//! then update the catalog index and clear the intent. An intent still stored after a crash
+//! names work to resume or reconcile.
 
 use super::failed;
 use super::outbox;
@@ -14,8 +15,18 @@ use filesquid_api::operation::{ExpectedRevision, OperationId};
 use filesquid_core::LibraryId;
 use rusqlite::{params, Connection, Transaction};
 
-/// One recorded intent. Every field is an opaque identifier, a dotted operation name or a
-/// time; it holds no title, path or content.
+/// One object an operation changes and the head version expected of it (`"0"` for a newly
+/// created object, or `"vN"` for an existing one).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectExpectation {
+    /// The UUID of the file or aggregate object.
+    pub object_id: String,
+    /// The head version expected before this operation (`"0"` for create, `"vN"` for edit).
+    pub expected_version: String,
+}
+
+/// One recorded intent. Every field is an opaque identifier, a dotted operation name, a
+/// version or a time; it holds no title, path or content.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingIntent {
     /// The library whose catalog file holds the intent.
@@ -24,8 +35,10 @@ pub struct PendingIntent {
     pub operation_id: OperationId,
     /// Dotted operation name, for example `library.collection.create`.
     pub operation: String,
-    /// The library revision the operation was planned against.
+    /// The expected revision carried by the command envelope.
     pub expected_revision: ExpectedRevision,
+    /// Each object the operation changes and the head version expected of it (DE-S-010).
+    pub objects: Vec<ObjectExpectation>,
     /// When the intent was recorded, in Unix milliseconds (UTC).
     pub recorded_at_ms: i64,
 }
@@ -36,12 +49,16 @@ pub const INTENT_RECORDED_OPERATION: &str = "library.intent.recorded";
 /// The journal entry of recording `intent`: its operation ID, library, operation name and
 /// expected revision, all opaque. Pure.
 pub fn intent_entry(intent: &PendingIntent) -> JournalEntry {
-    JournalEntry::new(INTENT_RECORDED_OPERATION, Outcome::Info)
+    let mut entry = JournalEntry::new(INTENT_RECORDED_OPERATION, Outcome::Info)
         .at_ms(intent.recorded_at_ms)
         .operation_id(intent.operation_id.as_str())
         .target(intent.library_id.as_str())
         .target(format!("operation:{}", intent.operation))
-        .target(format!("revision:{}", intent.expected_revision.as_str()))
+        .target(format!("revision:{}", intent.expected_revision.as_str()));
+    for obj in &intent.objects {
+        entry = entry.target(format!("object:{}:{}", obj.object_id, obj.expected_version));
+    }
+    entry
 }
 
 /// Store `intent`, replacing an earlier intent of the same operation ID, and, when none was
@@ -57,9 +74,8 @@ pub(crate) fn record(conn: &Connection, intent: &PendingIntent) -> Result<(), Ca
     tx.commit().map_err(sql)
 }
 
-/// Whether an intent of `operation_id` is already recorded: recording it again (a commit of
-/// an operation whose intent the coordinator recorded first) journals nothing new.
-/// Database I/O.
+/// Whether an intent of `operation_id` is already recorded: recording it again journals
+/// nothing new. Database I/O.
 fn is_pending(tx: &Transaction<'_>, operation_id: &str) -> Result<bool, CatalogError> {
     tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM pending_intents WHERE operation_id = ?1)",
@@ -69,19 +85,62 @@ fn is_pending(tx: &Transaction<'_>, operation_id: &str) -> Result<bool, CatalogE
     .map_err(sql)
 }
 
+/// Encode `objects` as a JSON array of `{"object_id","expected_version"}` objects. Pure.
+fn encode_objects(objects: &[ObjectExpectation]) -> Result<String, CatalogError> {
+    let items: Vec<serde_json::Value> = objects
+        .iter()
+        .map(|o| {
+            serde_json::json!({
+                "object_id": o.object_id,
+                "expected_version": o.expected_version,
+            })
+        })
+        .collect();
+    serde_json::to_string(&items).map_err(|_| failed("encode intent objects"))
+}
+
+/// Decode `objects` from a JSON array. Pure.
+fn decode_objects(raw: &str) -> Result<Vec<ObjectExpectation>, CatalogError> {
+    let items: Vec<serde_json::Value> =
+        serde_json::from_str(raw).map_err(|_| failed("unreadable intent objects in catalog"))?;
+    items
+        .into_iter()
+        .map(|v| {
+            let object_id = v
+                .get("object_id")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| failed("missing object_id in intent"))?
+                .to_string();
+            let expected_version = v
+                .get("expected_version")
+                .and_then(serde_json::Value::as_str)
+                .ok_or_else(|| failed("missing expected_version in intent"))?
+                .to_string();
+            Ok(ObjectExpectation {
+                object_id,
+                expected_version,
+            })
+        })
+        .collect()
+}
+
 /// Store `intent` in `tx`. Database I/O.
 fn store(tx: &Transaction<'_>, intent: &PendingIntent) -> Result<(), CatalogError> {
+    let objects = encode_objects(&intent.objects)?;
     tx.execute(
-        "INSERT INTO pending_intents (operation_id, operation, expected_revision, recorded_at_ms)
-         VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO pending_intents
+             (operation_id, operation, expected_revision, recorded_at_ms, objects)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(operation_id) DO UPDATE SET operation = excluded.operation,
              expected_revision = excluded.expected_revision,
-             recorded_at_ms = excluded.recorded_at_ms",
+             recorded_at_ms = excluded.recorded_at_ms,
+             objects = excluded.objects",
         params![
             intent.operation_id.as_str(),
             intent.operation,
             intent.expected_revision.as_str(),
             intent.recorded_at_ms,
+            objects,
         ],
     )
     .map(drop)
@@ -127,7 +186,7 @@ pub(crate) fn list(
 ) -> Result<Vec<PendingIntent>, CatalogError> {
     let mut stmt = conn
         .prepare(
-            "SELECT operation_id, operation, expected_revision, recorded_at_ms
+            "SELECT operation_id, operation, expected_revision, recorded_at_ms, objects
              FROM pending_intents ORDER BY recorded_at_ms, operation_id LIMIT ?1",
         )
         .map_err(sql)?;
@@ -136,20 +195,23 @@ pub(crate) fn list(
         .query_map(params![limit], |r| {
             Ok((
                 r.get::<_, String>(0)?,
-                r.get(1)?,
+                r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
-                r.get(3)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, String>(4)?,
             ))
         })
         .map_err(sql)?;
     rows.map(|row| {
-        let (op, operation, revision, recorded_at_ms) = row.map_err(sql)?;
+        let (op, operation, revision, recorded_at_ms, objects_raw) = row.map_err(sql)?;
+        let objects = decode_objects(&objects_raw)?;
         Ok(PendingIntent {
             library_id: library_id.clone(),
             operation_id: OperationId::new(op).map_err(|_| failed("empty intent operation ID"))?,
             operation,
             expected_revision: ExpectedRevision::new(revision)
                 .map_err(|_| failed("empty intent revision"))?,
+            objects,
             recorded_at_ms,
         })
     })

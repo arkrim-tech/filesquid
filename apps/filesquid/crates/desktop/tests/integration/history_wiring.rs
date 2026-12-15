@@ -78,10 +78,10 @@ fn create_library(catalog: &SqliteCatalog, dir: &Path) -> (String, String) {
     (library, "1".to_string())
 }
 
-/// Add a collection to `library` at `revision`: a second snapshot version.
-fn add_collection(service: &LibraryService, library: &str, revision: &str, op: &str) {
+/// Add a collection to `library`: a new collection aggregate object at `v1`.
+fn add_collection(service: &LibraryService, library: &str, _revision: &str, op: &str) {
     let request = CommandRequest {
-        envelope: envelope(op, revision, library),
+        envelope: envelope(op, "0", library),
         command: LibraryCommand::CreateCollection {
             library_id: LibraryId::new(library).expect("library"),
             title: "Holidays".into(),
@@ -249,9 +249,9 @@ fn a_repair_commits_its_provenance_follow_up_under_the_repair_run_id() {
     let service = desktop.library_service();
     let (library, revision) = desktop.create_library();
     add_collection(&service, &library, &revision, "op-collection");
-    let head = library_root(&desktop.dir, &library)
-        .join("snapshot")
-        .join("v2");
+    let agg = filesquid_api::canonical::aggregate::aggregate_object_root(&library)
+        .expect("aggregate root");
+    let head = library_root(&desktop.dir, &library).join(&agg).join("v1");
     std::fs::remove_file(head.join("inventory.json")).expect("W010 head");
     std::fs::remove_file(head.join("inventory.json.sha256")).expect("W010 sidecar");
     let repairs = local_library_service(
@@ -269,14 +269,14 @@ fn a_repair_commits_its_provenance_follow_up_under_the_repair_run_id() {
     .expect("answered");
     let one = &answer.objects[0];
     assert_eq!(one.result, RepairResult::Repaired, "{answer:?}");
-    assert_eq!(one.provenance_version.as_deref(), Some("v3"), "{answer:?}");
+    assert_eq!(one.provenance_version.as_deref(), Some("v2"), "{answer:?}");
     install_history_source(
         &desktop.state,
         desktop.catalog.clone(),
         Arc::new(OpenedRoots::new()),
     )
     .expect("installed");
-    let (status, body) = desktop.get(&format!("/api/v1/files/{library}/versions/v3/prov"));
+    let (status, body) = desktop.get(&format!("/api/v1/files/{library}/versions/v2/prov"));
     assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
     let text = String::from_utf8_lossy(&body).to_string();
     assert!(text.contains(&answer.run_id), "the record names the run");
@@ -286,7 +286,7 @@ fn a_repair_commits_its_provenance_follow_up_under_the_repair_run_id() {
     let items = page["items"].as_array().expect("items");
     assert_eq!(items.len(), 1, "{page}");
     assert_eq!(items[0]["kind"], "repair");
-    assert_eq!(items[0]["version"]["version"], "v3");
+    assert_eq!(items[0]["version"]["version"], "v2");
     drop(service);
     let (dir, entries) = desktop.stop();
     let commits: Vec<&JournalEntry> = entries

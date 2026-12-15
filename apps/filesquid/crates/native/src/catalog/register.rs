@@ -1,25 +1,38 @@
-//! Registering imported files in their home collection, and the folder reads of a collection
-//! (Task DE-1.7; DE-S-018, DE-S-019, API-S-011, API-S-026, API-S-036,
-//! [ADR 041](../../../../../../resources/architecture/041-owner-folder-libraries-and-home-collections.md)
-//! Decisions 3, 4, 5 and 12).
+//! Registering imported, uploaded and copied files in their home collection in the aggregate
+//! layout (Task DE-1.10; DE-S-009, DE-S-010, DE-S-018, DE-S-019, API-S-011, API-S-039,
+//! [ADR 042](../../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)).
 //!
-//! After an import commits a file's object, the job registers the file: it gets its home
-//! collection and its collection logical path, which the snapshot records with its object
-//! under the import's operation ID, published as one snapshot version and then indexed in the
-//! same catalog transaction. A path that is already taken in the collection, by a file of any
-//! state, gets the first free number beside it (`photo-1.jpg`); after 9,999 numbers, or when a
-//! numbered name would exceed 255 bytes, the registration is refused with that rule's code and
-//! changes nothing. A file registered already is answered with its path, never registered
-//! twice, so a resumed import adds no second version.
+//! Registering a file at `<folders>/<name>` under `collection_id`:
+//! 1. Resolves the first free path in `collection_id` (numbering duplicates beside a taken
+//!    path per ADR 041 Decision 12).
+//! 2. Ensures one `folder` aggregate object exists for each folder segment along the path
+//!    under `collection_id`.
+//! 3. Writes one new version of the file's own OCFL object (`files/<file-id>`) recording its
+//!    `parent_id` (the leaf folder or `collection_id`) and `name`, leaving its original bytes
+//!    and import facts untouched.
+//! 4. Syncs the derived snapshot shards under `extensions/filesquid-snapshot/`.
+//! 5. Updates the SQLite v6 index tables and journal outbox in one transaction.
 
-use super::{placement, rows, write, SqliteCatalog};
+use super::apply_aggregate::load_or_init_file_record;
+use super::attach::StoreRefusalSink;
+use super::canonical::CanonicalRoot;
+use super::history::{plan_commit, History};
+use super::index_db;
+use super::rows::sql;
+use super::{failed, outbox, placement, rows, write, SqliteCatalog};
 use filesquid_api::canonical::collection_path::{free_path, ItemKind};
-use filesquid_api::canonical::SnapshotKey;
+use filesquid_api::canonical::hierarchy::LibraryIndex;
+use filesquid_api::canonical::profile::ItemRecord;
+use filesquid_api::canonical::refusal::{Attempt, Guard};
+use filesquid_api::canonical::{operation_kind, OperationRecord};
 use filesquid_api::files::{ScopeAfter, ScopeEntry, ScopePage};
 use filesquid_api::journal::{JournalEntry, Level, Outcome};
-use filesquid_api::library::CatalogError;
-use filesquid_core::{CollectionId, File, FileId, LibraryId};
-use rusqlite::{Connection, Transaction};
+use filesquid_api::library::{mint_uuid_v4, CatalogError};
+use filesquid_core::{CollectionId, FileId, LibraryId};
+use filesquid_metadata::aggregate::{AggregateRecord, TYPE_FOLDER};
+use filesquid_metadata::store::ocfl::CommitOptions;
+use rusqlite::Connection;
+use std::collections::BTreeSet;
 
 /// Journal operation of registering imported files in their home collection.
 pub const REGISTER_OPERATION: &str = filesquid_api::home::REGISTER_OPERATION;
@@ -48,20 +61,15 @@ pub enum Registration {
         /// Its collection logical path.
         path: String,
     },
-    /// Refused with the error code, changing nothing: `collection_not_found`,
-    /// `path_suffix_exhausted`, `name_too_long` or `invalid_path`.
+    /// Refused with the error code, changing nothing.
     Refused(&'static str),
 }
 
 impl SqliteCatalog {
-    /// Register `request`'s file in `library_id` as the module documentation says, publishing
-    /// its entity under the operation ID `journal` names and storing `journal` (with the file
-    /// and collection as targets, never a path or a name) with its version. A registration
-    /// that changes nothing publishes no version and stores no entry. Database, filesystem and
-    /// journal I/O.
-    ///
-    /// # Errors
-    /// As [`SqliteCatalog::index_files`]; a refused registration is an `Ok` answer.
+    /// Register `request`'s file in `library_id` in the aggregate layout, creating any
+    /// missing folder aggregates, committing one version of the file's record with its
+    /// `parent_id`, syncing the derived snapshot, and updating the SQLite index and outbox.
+    /// Database, filesystem and journal I/O.
     pub fn register_file(
         &self,
         library_id: &LibraryId,
@@ -71,37 +79,55 @@ impl SqliteCatalog {
         let journal = journal
             .target(request.file_id.as_str())
             .target(request.collection_id.as_str());
-        let keys = vec![SnapshotKey::File(request.file_id.clone())];
-        let mut outcome = Registration::Refused("internal");
-        self.write_journaled(library_id, journal.clone(), keys, |tx| {
-            outcome = place_new(tx, library_id, request)?;
-            Ok(())
-        })?;
-        if let Registration::Refused(code) = outcome {
-            self.journal_refused(library_id, refused_entry(journal, code))?;
+        let refused = |err| self.journal_refused_refresh(library_id, &journal, err);
+        let mut libraries = self.lock().map_err(refused)?;
+        let library = super::open_library_mut(&mut libraries, library_id).map_err(refused)?;
+        if let (Some(path), _) = placement::placement_of(&library.conn, &request.file_id)? {
+            return Ok(Registration::AlreadyRegistered { path });
         }
-        Ok(outcome)
-    }
-
-    /// Store the `failed` entry of a refused registration of `library_id` in its outbox and
-    /// forward it. Database and journal I/O.
-    pub(super) fn journal_refused(
-        &self,
-        library_id: &LibraryId,
-        entry: JournalEntry,
-    ) -> Result<(), CatalogError> {
-        let mut libraries = self.lock()?;
-        let library = super::open_library_mut(&mut libraries, library_id)?;
-        super::journal_alone(&mut library.conn, &entry)?;
+        let live_col = rows::collection(&library.conn, library_id, &request.collection_id)?
+            .is_some()
+            && !index_db::is_aggregate_deleted(&library.conn, request.collection_id.as_str())?
+                .unwrap_or(false);
+        if !live_col {
+            let entry = refused_entry(journal, "collection_not_found");
+            super::journal_alone(&mut library.conn, &entry)?;
+            self.forward_logged(&library.conn);
+            return Ok(Registration::Refused("collection_not_found"));
+        }
+        let mut taken = |p: &str| placement::taken(&library.conn, &request.collection_id, p);
+        let path = match free_path(&request.path, ItemKind::File, &mut taken)? {
+            Ok(path) => path,
+            Err(err) => {
+                let code = err.error_code();
+                let entry = refused_entry(journal, code);
+                super::journal_alone(&mut library.conn, &entry)?;
+                self.forward_logged(&library.conn);
+                return Ok(Registration::Refused(code));
+            }
+        };
+        let history = self.history();
+        let placed = commit_file_placement(
+            &mut library.conn,
+            &library.canonical,
+            library_id,
+            &request.file_id,
+            &request.collection_id,
+            &path,
+            &journal,
+            history.as_ref(),
+            self.journal.as_ref(),
+        );
+        if let Err(err) = &placed {
+            super::journal_failed_refresh(&mut library.conn, library_id, &journal, err);
+        }
         self.forward_logged(&library.conn);
-        Ok(())
+        placed?;
+        Ok(Registration::Registered { path })
     }
 
-    /// Whether `path` is taken in the collection `collection_id`, by a file of any state or
-    /// as a folder of one; `false` for a collection no attached library holds. Database I/O.
-    ///
-    /// # Errors
-    /// [`CatalogError::Failed`] for a database failure.
+    /// Whether `path` is taken in `collection_id`, by a file of any state or as a folder.
+    /// Database I/O.
     pub fn path_taken(
         &self,
         collection_id: &CollectionId,
@@ -114,11 +140,7 @@ impl SqliteCatalog {
     }
 
     /// The folders directly below `parent` in `collection_id` that ordinary files imply, by
-    /// name in code-point order, after `after`, at most `limit`; none for an unknown
-    /// collection. Database I/O.
-    ///
-    /// # Errors
-    /// [`CatalogError::Failed`] for a database failure.
+    /// name in code-point order, after `after`, at most `limit`. Database I/O.
     pub fn subfolders(
         &self,
         collection_id: &CollectionId,
@@ -133,9 +155,6 @@ impl SqliteCatalog {
     }
 
     /// Whether ordinary files of `collection_id` imply the folder `path`. Database I/O.
-    ///
-    /// # Errors
-    /// [`CatalogError::Failed`] for a database failure.
     pub fn folder_exists(
         &self,
         collection_id: &CollectionId,
@@ -148,11 +167,7 @@ impl SqliteCatalog {
     }
 
     /// One page of the folder `folder` of `collection_id`: its subfolders, then its ordinary
-    /// files, at most `limit` entries after `after`; `None` for a collection no attached
-    /// library holds. Database I/O.
-    ///
-    /// # Errors
-    /// [`CatalogError::Failed`] for a database failure.
+    /// files, at most `limit` entries after `after`. Database I/O.
     pub fn scope_entries(
         &self,
         collection_id: &CollectionId,
@@ -170,8 +185,7 @@ impl SqliteCatalog {
         })
     }
 
-    /// `read` over the attached library that holds the collection `collection_id`, or `None`
-    /// when none does. Bounded by [`super::MAX_LIBRARIES`]. Database I/O.
+    /// `read` over the attached library that holds `collection_id`, or `None`. Database I/O.
     fn in_collection<T>(
         &self,
         collection_id: &CollectionId,
@@ -187,39 +201,143 @@ impl SqliteCatalog {
     }
 }
 
+/// Ensure folder aggregates exist for the folder segments of `path` under `collection_id`,
+/// commit one new version of `file_id`'s record with its `parent_id` and `name`, sync the
+/// derived snapshot, and update the SQLite index and outbox in one transaction.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn commit_file_placement(
+    conn: &mut Connection,
+    canonical: &CanonicalRoot,
+    library_id: &LibraryId,
+    file_id: &FileId,
+    collection_id: &CollectionId,
+    path: &str,
+    journal: &JournalEntry,
+    history: Option<&History<'_>>,
+    journal_store: &dyn filesquid_api::journal::JournalStore,
+) -> Result<(), CatalogError> {
+    let mut index = index_db::load_library_index(conn, library_id)?;
+    let op_id = match &journal.operation_id {
+        Some(named) => named.clone(),
+        None => mint_uuid_v4()
+            .map_err(|_| CatalogError::Unavailable("random source unavailable".into()))?,
+    };
+    let sink = StoreRefusalSink(journal_store);
+    let elsewhere = |_: &str| false;
+    let guard = Guard {
+        attempt: Attempt {
+            operation: &journal.operation,
+            operation_id: &op_id,
+            actor: &journal.actor,
+        },
+        journal: &sink,
+        elsewhere: &elsewhere,
+    };
+    let mut changed = BTreeSet::new();
+    let (dir_part, file_name) = match path.rsplit_once('/') {
+        Some((dir, name)) => (Some(dir), name),
+        None => (None, path),
+    };
+    let parent_id = ensure_folder_chain(
+        canonical,
+        &mut index,
+        collection_id.as_str(),
+        dir_part,
+        &op_id,
+        &guard,
+        journal.time_ms,
+        &mut changed,
+    )?;
+    let mut rec = load_or_init_file_record(canonical, &index, file_id)?;
+    rec.set_display_name(file_name)
+        .map_err(|_| failed("invalid file name"))?;
+    rec.item_mut()
+        .set_parent_id(Some(&parent_id))
+        .map_err(|_| failed("invalid parent_id"))?;
+    let op_rec = OperationRecord {
+        operation_id: op_id.clone(),
+        kind: Some(operation_kind(&journal.operation).as_str().to_string()),
+        revision: "v1".to_string(),
+        created_id: None,
+        deletion: None,
+    };
+    let plan = plan_commit(history, &op_rec, journal);
+    let meta = plan.meta();
+    let options = CommitOptions {
+        user: meta.user,
+        message: meta.message,
+        bound: plan.bound(),
+    };
+    let item = ItemRecord::File {
+        id: file_id.as_str().to_string(),
+        record: rec,
+    };
+    let receipt = canonical.commit_item(&mut index, &item, &options, &guard, journal.time_ms)?;
+    changed.insert(file_id.as_str().to_string());
+    canonical.sync_snapshot(&index, &changed, &guard, journal.time_ms)?;
+    let entries = match &receipt {
+        Some(r) => plan.published(r),
+        None => plan.unpublished(),
+    };
+    let tx = conn.transaction().map_err(sql)?;
+    write::sync_index_tables(&tx, library_id, &index)?;
+    for entry in &entries {
+        outbox::push(&tx, entry)?;
+    }
+    tx.commit().map_err(sql)
+}
+
+/// Ensure each folder segment in `dir_part` exists as a `folder` aggregate object under
+/// `collection_id`, creating any missing ones and returning the leaf parent UUID.
+#[allow(clippy::too_many_arguments)]
+fn ensure_folder_chain(
+    canonical: &CanonicalRoot,
+    index: &mut LibraryIndex,
+    collection_id: &str,
+    dir_part: Option<&str>,
+    op_id: &str,
+    guard: &Guard<'_>,
+    now_ms: i64,
+    changed: &mut BTreeSet<String>,
+) -> Result<String, CatalogError> {
+    let mut parent = collection_id.to_string();
+    let Some(dir) = dir_part else {
+        return Ok(parent);
+    };
+    for segment in dir.split('/').filter(|s| !s.is_empty()) {
+        let existing = index
+            .ordered_children(Some(&parent))
+            .into_iter()
+            .find(|e| e.kind.is_type(TYPE_FOLDER) && e.name == segment)
+            .map(|e| e.id.clone());
+        if let Some(found) = existing {
+            parent = found;
+            continue;
+        }
+        let folder_id = mint_uuid_v4()
+            .map_err(|_| CatalogError::Unavailable("random source unavailable".into()))?;
+        let mut agg = AggregateRecord::new(&folder_id, TYPE_FOLDER, segment)
+            .map_err(|_| failed("invalid folder aggregate"))?;
+        agg.item_mut()
+            .set_parent_id(Some(&parent))
+            .map_err(|_| failed("invalid folder parent_id"))?;
+        let options = CommitOptions {
+            user: None,
+            message: Some(op_id.to_string()),
+            bound: None,
+        };
+        let _ =
+            canonical.commit_item(index, &ItemRecord::Aggregate(agg), &options, guard, now_ms)?;
+        changed.insert(folder_id.clone());
+        parent = folder_id;
+    }
+    Ok(parent)
+}
+
 /// The `failed` entry of a registration journaled as `journal` that was refused with `code`.
 /// Pure.
 pub(super) fn refused_entry(journal: JournalEntry, code: &str) -> JournalEntry {
     let mut entry = journal.level(Level::Warn).error_code(code);
     entry.outcome = Outcome::Failed;
     entry
-}
-
-/// Place `request`'s file inside `tx`: answer a file that already has a path as it is; refuse
-/// a collection the library does not hold; else store the file (a new one, or one of the
-/// earlier snapshot form that has none) at the first free path. Database I/O.
-fn place_new(
-    tx: &Transaction<'_>,
-    library_id: &LibraryId,
-    request: &RegisterFile,
-) -> Result<Registration, CatalogError> {
-    if let (Some(path), _) = placement::placement_of(tx, &request.file_id)? {
-        return Ok(Registration::AlreadyRegistered { path });
-    }
-    if rows::collection(tx, library_id, &request.collection_id)?.is_none() {
-        return Ok(Registration::Refused("collection_not_found"));
-    }
-    let mut taken = |path: &str| placement::taken(tx, &request.collection_id, path);
-    let path = match free_path(&request.path, ItemKind::File, &mut taken)? {
-        Ok(path) => path,
-        Err(refused) => return Ok(Registration::Refused(refused.error_code())),
-    };
-    let file = File::new(
-        request.file_id.clone(),
-        library_id.clone(),
-        request.collection_id.clone(),
-    );
-    write::index_files(tx, library_id, &[(file, placement::next_order(tx)?)])?;
-    placement::place(tx, &request.file_id, &path)?;
-    Ok(Registration::Registered { path })
 }

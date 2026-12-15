@@ -37,14 +37,15 @@
 //!
 //! [`LibraryService`]: filesquid_api::library::LibraryService
 
+mod apply_aggregate;
 mod attach;
 mod canonical;
 mod history;
 mod home;
+mod index_db;
 mod intent;
 mod outbox;
 mod placement;
-mod project;
 mod provenance;
 mod purge;
 mod reconcile;
@@ -54,14 +55,17 @@ mod schema;
 mod write;
 
 pub use attach::{AttachReport, LibraryFolder, DEFAULT_LIBRARY_NAME, ENTITY_RENAME_OPERATION};
-pub use canonical::WORK_DIR_SUFFIX;
-pub use intent::{intent_entry, PendingIntent, INTENT_RECORDED_OPERATION};
+pub use canonical::{LAYOUT_UNSUPPORTED_DETAIL, WORK_DIR_SUFFIX};
+pub use intent::{intent_entry, ObjectExpectation, PendingIntent, INTENT_RECORDED_OPERATION};
 pub use provenance::{CatalogRoots, HostRoots, LibraryBackfill, MAX_BACKFILL_RUNS};
 pub use purge::PurgeStep;
 pub use reconcile::RECONCILE_OPERATION;
 pub use register::{RegisterFile, Registration, REGISTER_OPERATION};
 
-use filesquid_api::canonical::{operation_kind, OperationRecord, SnapshotKey};
+use filesquid_api::canonical::aggregate::library_aggregate_id;
+use filesquid_api::canonical::profile::ItemRecord;
+use filesquid_api::canonical::refusal::{Attempt, Guard};
+use filesquid_api::canonical::{operation_kind, OperationRecord};
 use filesquid_api::history::ProvenanceContext;
 use filesquid_api::journal::{JournalEntry, JournalStore, Level, Outcome};
 use filesquid_api::journal_writer::JournalSender;
@@ -75,9 +79,11 @@ use filesquid_core::{
     Collection, CollectionId, File, FileId, Folder, FolderId, LibraryId, RepositoryId,
     VirtualCollection, VirtualCollectionId,
 };
+use filesquid_metadata::aggregate::{AggregateRecord, TYPE_FOLDER};
+use filesquid_metadata::store::ocfl::CommitOptions;
 use rows::sql;
-use rusqlite::{Connection, Transaction};
-use std::collections::BTreeMap;
+use rusqlite::Connection;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -89,7 +95,7 @@ pub const CATALOG_FILE_EXTENSION: &str = "sqlite";
 
 /// Version of the catalog schema this host writes (`PRAGMA user_version`). A file with a
 /// newer version is refused rather than misread.
-pub const CATALOG_SCHEMA_VERSION: i64 = 5;
+pub const CATALOG_SCHEMA_VERSION: i64 = 6;
 
 /// Most library catalogs one catalog directory may hold; opening more fails (AGENTS.md §22).
 pub const MAX_LIBRARIES: usize = 256;
@@ -116,8 +122,8 @@ fn error_code(err: &CatalogError) -> &'static str {
 /// tests return an error from one stop, which ends the commit there with nothing more
 /// written, and then reopen the catalog files as a restarted process would.
 pub trait CommitProbe: Send + Sync {
-    /// Called once the intent is durable and the changes are applied, before any OCFL byte
-    /// of the version is written.
+    /// Called once the intent is durable, before any OCFL byte of the object versions is
+    /// written.
     ///
     /// # Errors
     /// An error stops the commit here.
@@ -126,7 +132,17 @@ pub trait CommitProbe: Send + Sync {
         Ok(())
     }
 
-    /// Called once the version is published, before the catalog transaction commits.
+    /// Called after the OCFL object versions are committed, before the derived snapshot
+    /// shards under `extensions/filesquid-snapshot/` are rewritten (Task DE-1.10, DE-S-010).
+    ///
+    /// # Errors
+    /// An error stops the commit here, leaving the intent pending for resume at next open.
+    fn between_objects_and_snapshot(&self, operation_id: &str) -> Result<(), CatalogError> {
+        let _ = operation_id;
+        Ok(())
+    }
+
+    /// Called once the derived snapshot is updated, before the catalog transaction commits.
     ///
     /// # Errors
     /// An error stops the commit here.
@@ -234,38 +250,117 @@ impl SqliteCatalog {
         self
     }
 
-    /// Store `files` (each with its listing order) in `library_id`'s catalog, as an import
-    /// does, publishing their entities as one snapshot version and storing `journal` in the
-    /// same transaction. Files already stored keep their hide and delete state. The revision
-    /// (the command token) is not advanced. A refresh that changes nothing (the same files
-    /// again, or none) publishes no version and stores no journal entry, like a command that
-    /// changes nothing (owner decision 2026-10-19). Database and filesystem I/O.
-    ///
-    /// # Errors
-    /// [`CatalogError::Failed`] for an unknown library, a file of another library or a
-    /// database or engine failure; [`CatalogError::Unavailable`] for storage trouble; nothing
-    /// is stored.
+    /// Store `files` in `library_id`'s catalog as file objects in the aggregate layout,
+    /// syncing the derived snapshot and storing `journal` in the same transaction. A refresh
+    /// that changes nothing publishes no version and stores no journal entry. Database and
+    /// filesystem I/O.
     pub fn index_files(
         &self,
         library_id: &LibraryId,
         files: &[(File, i64)],
         journal: JournalEntry,
     ) -> Result<(), CatalogError> {
-        let keys = files
-            .iter()
-            .map(|(file, _)| SnapshotKey::File(file.id().clone()))
-            .collect();
-        self.write_journaled(library_id, journal, keys, |tx| {
-            write::index_files(tx, library_id, files)
-        })
+        let refused = |err| self.journal_refused_refresh(library_id, &journal, err);
+        let mut libraries = self.lock().map_err(refused)?;
+        let library = open_library_mut(&mut libraries, library_id).map_err(refused)?;
+        let res = self.index_files_in(library, library_id, files, &journal);
+        if let Err(err) = &res {
+            journal_failed_refresh(&mut library.conn, library_id, &journal, err);
+        }
+        self.forward_logged(&library.conn);
+        res
     }
 
-    /// Remove the pending intent of `operation_id` from `library_id`'s catalog: the import
-    /// job that recorded it before committing its first file has finished (DE-S-010). A
-    /// missing intent is no error. Database I/O.
-    ///
-    /// # Errors
-    /// [`CatalogError::Failed`] for an unknown library or a database failure.
+    /// Commit `files` into `library`'s OCFL storage, sync derived snapshot, and update SQLite.
+    fn index_files_in(
+        &self,
+        library: &mut OpenLibrary,
+        library_id: &LibraryId,
+        files: &[(File, i64)],
+        journal: &JournalEntry,
+    ) -> Result<(), CatalogError> {
+        for (file, _) in files {
+            apply_aggregate::same_library(library_id, file.library_id())?;
+        }
+        let mut index = index_db::load_library_index(&library.conn, library_id)?;
+        let op_id = op_id_of(journal)?;
+        let sink = attach::StoreRefusalSink(self.journal.as_ref());
+        let elsewhere = |_: &str| false;
+        let guard = Guard {
+            attempt: Attempt {
+                operation: &journal.operation,
+                operation_id: &op_id,
+                actor: &journal.actor,
+            },
+            journal: &sink,
+            elsewhere: &elsewhere,
+        };
+        let mut changed = BTreeSet::new();
+        let mut entries = Vec::new();
+        for (file, order) in files {
+            let parent = file.home_collection_id().as_str();
+            let order_key = (*order >= 0).then(|| format!("{order:020}"));
+            let already = index
+                .get(file.id().as_str())
+                .is_some_and(|e| e.parent_id.as_deref() == Some(parent) && e.order == order_key);
+            if already {
+                continue;
+            }
+            let mut rec =
+                apply_aggregate::load_or_init_file_record(&library.canonical, &index, file.id())?;
+            rec.item_mut()
+                .set_parent_id(Some(parent))
+                .map_err(|_| failed("invalid parent_id"))?;
+            rec.item_mut()
+                .set_order_key(order_key.as_deref())
+                .map_err(|_| failed("invalid order_key"))?;
+            let op_rec = OperationRecord {
+                operation_id: op_id.clone(),
+                kind: Some(operation_kind(&journal.operation).as_str().to_string()),
+                revision: "v1".to_string(),
+                created_id: None,
+                deletion: None,
+            };
+            let plan = history::plan_commit(self.history().as_ref(), &op_rec, journal);
+            let meta = plan.meta();
+            let options = CommitOptions {
+                user: meta.user,
+                message: meta.message,
+                bound: plan.bound(),
+            };
+            let item = ItemRecord::File {
+                id: file.id().as_str().to_string(),
+                record: rec,
+            };
+            let receipt = library.canonical.commit_item(
+                &mut index,
+                &item,
+                &options,
+                &guard,
+                journal.time_ms,
+            )?;
+            changed.insert(file.id().as_str().to_string());
+            if entries.is_empty() {
+                if let Some(ref r) = receipt {
+                    entries.extend(plan.published(r));
+                }
+            }
+        }
+        if changed.is_empty() {
+            return Ok(());
+        }
+        library
+            .canonical
+            .sync_snapshot(&index, &changed, &guard, journal.time_ms)?;
+        let tx = library.conn.transaction().map_err(sql)?;
+        write::sync_index_tables(&tx, library_id, &index)?;
+        for entry in &entries {
+            outbox::push(&tx, entry)?;
+        }
+        tx.commit().map_err(sql)
+    }
+
+    /// Remove the pending intent of `operation_id` from `library_id`'s catalog. Database I/O.
     pub fn clear_intent(
         &self,
         library_id: &LibraryId,
@@ -278,24 +373,104 @@ impl SqliteCatalog {
         )
     }
 
-    /// Store `folders` in `library_id`'s catalog with `journal` in the same transaction, like
-    /// [`Self::index_files`]. Database I/O.
-    ///
-    /// # Errors
-    /// As [`Self::index_files`].
+    /// Store `folders` as `folder` aggregate objects in `library_id`'s catalog with
+    /// `journal` in the same transaction. Database and filesystem I/O.
     pub fn index_folders(
         &self,
         library_id: &LibraryId,
         folders: &[Folder],
         journal: JournalEntry,
     ) -> Result<(), CatalogError> {
-        let keys = folders
-            .iter()
-            .map(|folder| SnapshotKey::Folder(folder.id().clone()))
-            .collect();
-        self.write_journaled(library_id, journal, keys, |tx| {
-            write::index_folders(tx, library_id, folders)
-        })
+        let refused = |err| self.journal_refused_refresh(library_id, &journal, err);
+        let mut libraries = self.lock().map_err(refused)?;
+        let library = open_library_mut(&mut libraries, library_id).map_err(refused)?;
+        let res = self.index_folders_in(library, library_id, folders, &journal);
+        if let Err(err) = &res {
+            journal_failed_refresh(&mut library.conn, library_id, &journal, err);
+        }
+        self.forward_logged(&library.conn);
+        res
+    }
+
+    /// Commit `folders` into `library`'s OCFL storage, sync derived snapshot, and update SQLite.
+    fn index_folders_in(
+        &self,
+        library: &mut OpenLibrary,
+        library_id: &LibraryId,
+        folders: &[Folder],
+        journal: &JournalEntry,
+    ) -> Result<(), CatalogError> {
+        for folder in folders {
+            apply_aggregate::same_library(library_id, folder.library_id())?;
+        }
+        let mut index = index_db::load_library_index(&library.conn, library_id)?;
+        let op_id = op_id_of(journal)?;
+        let sink = attach::StoreRefusalSink(self.journal.as_ref());
+        let elsewhere = |_: &str| false;
+        let guard = Guard {
+            attempt: Attempt {
+                operation: &journal.operation,
+                operation_id: &op_id,
+                actor: &journal.actor,
+            },
+            journal: &sink,
+            elsewhere: &elsewhere,
+        };
+        let mut changed = BTreeSet::new();
+        let mut entries = Vec::new();
+        for folder in folders {
+            let parent = folder.parent_id().map(|p| p.as_str());
+            let already = index
+                .get(folder.id().as_str())
+                .is_some_and(|e| e.name == folder.name() && e.parent_id.as_deref() == parent);
+            if already {
+                continue;
+            }
+            let mut rec = AggregateRecord::new(folder.id().as_str(), TYPE_FOLDER, folder.name())
+                .map_err(|_| failed("invalid folder aggregate"))?;
+            rec.item_mut()
+                .set_parent_id(parent)
+                .map_err(|_| failed("invalid folder parent_id"))?;
+            let op_rec = OperationRecord {
+                operation_id: op_id.clone(),
+                kind: Some(operation_kind(&journal.operation).as_str().to_string()),
+                revision: "v1".to_string(),
+                created_id: None,
+                deletion: None,
+            };
+            let plan = history::plan_commit(self.history().as_ref(), &op_rec, journal);
+            let meta = plan.meta();
+            let options = CommitOptions {
+                user: meta.user,
+                message: meta.message,
+                bound: plan.bound(),
+            };
+            let receipt = library.canonical.commit_item(
+                &mut index,
+                &ItemRecord::Aggregate(rec),
+                &options,
+                &guard,
+                journal.time_ms,
+            )?;
+            changed.insert(folder.id().as_str().to_string());
+            if entries.is_empty() {
+                if let Some(ref r) = receipt {
+                    entries.extend(plan.published(r));
+                }
+            }
+        }
+        if changed.is_empty() {
+            return Ok(());
+        }
+        library
+            .canonical
+            .sync_snapshot(&index, &changed, &guard, journal.time_ms)?;
+        let tx = library.conn.transaction().map_err(sql)?;
+        write::sync_index_tables(&tx, library_id, &index)?;
+        for entry in &entries {
+            outbox::push(&tx, entry)?;
+        }
+        tx.commit().map_err(sql)
     }
 
     /// Record `intent` in its library's catalog before canonical work starts; the commit of
@@ -382,15 +557,9 @@ impl SqliteCatalog {
             .ok_or_else(|| failed("unknown library"))
     }
 
-    /// Rename the attached library `library_id` to `name` in its index and its snapshot, in
-    /// one version journaled as [`ENTITY_RENAME_OPERATION`] by `actor` with the library ID
-    /// only (never the name), so the owner's rename of API-S-038 reaches the navigation
-    /// title and survives a move or copy of the folder. A rename to the name the library
-    /// already has publishes no version and journals nothing. Database, filesystem and
-    /// journal-store I/O.
-    ///
-    /// # Errors
-    /// As [`Self::index_files`]; a failure is journaled as `failed` with its code.
+    /// Rename the attached library `library_id` to `name` in its `library` aggregate object,
+    /// derived snapshot and SQLite index, journaled as [`ENTITY_RENAME_OPERATION`]. A rename
+    /// to the name the library already has publishes no version and journals nothing.
     pub fn rename_library(
         &self,
         library_id: &LibraryId,
@@ -400,41 +569,83 @@ impl SqliteCatalog {
         let journal = JournalEntry::new(ENTITY_RENAME_OPERATION, Outcome::Succeeded)
             .actor(actor)
             .target(library_id.as_str());
-        let keys = vec![SnapshotKey::Library];
-        self.write_journaled(library_id, journal, keys, |tx| {
-            write::set_library_name(tx, name)
-        })
-    }
-
-    /// Write an index refresh of `library_id` with [`Self::write_indexed`], then forward the
-    /// outbox. A refresh that fails is journaled as `failed` with its error code (in the
-    /// library's outbox, in a transaction of its own, or through the host's failure journal
-    /// when the library is not open) and its error returned; a refresh that changes nothing stores
-    /// no journal entry (owner decision 2026-10-19, DE-S-010). Database, filesystem and
-    /// journal-store I/O.
-    fn write_journaled(
-        &self,
-        library_id: &LibraryId,
-        journal: JournalEntry,
-        keys: Vec<SnapshotKey>,
-        write: impl FnOnce(&Transaction<'_>) -> Result<(), CatalogError>,
-    ) -> Result<(), CatalogError> {
         let refused = |err| self.journal_refused_refresh(library_id, &journal, err);
         let mut libraries = self.lock().map_err(refused)?;
         let library = open_library_mut(&mut libraries, library_id).map_err(refused)?;
-        let result = self.write_indexed(
-            &mut library.conn,
-            &library.canonical,
-            library_id,
-            &journal,
-            keys,
-            write,
-        );
-        if let Err(err) = &result {
+        let res = self.rename_library_in(library, library_id, name, &journal);
+        if let Err(err) = &res {
             journal_failed_refresh(&mut library.conn, library_id, &journal, err);
         }
         self.forward_logged(&library.conn);
-        result
+        res
+    }
+
+    /// Commit the renamed `library` aggregate, sync derived snapshot, and update SQLite.
+    fn rename_library_in(
+        &self,
+        library: &mut OpenLibrary,
+        library_id: &LibraryId,
+        name: &str,
+        journal: &JournalEntry,
+    ) -> Result<(), CatalogError> {
+        let lib_uuid = library_aggregate_id(library_id);
+        let Some(mut rec) = library.canonical.read_aggregate(lib_uuid)? else {
+            return Err(failed("library aggregate missing"));
+        };
+        if rec.title() == name {
+            return Ok(());
+        }
+        rec.set_title(name)
+            .map_err(|_| failed("invalid library name"))?;
+        let mut index = index_db::load_library_index(&library.conn, library_id)?;
+        let op_id = op_id_of(journal)?;
+        let sink = attach::StoreRefusalSink(self.journal.as_ref());
+        let elsewhere = |_: &str| false;
+        let guard = Guard {
+            attempt: Attempt {
+                operation: &journal.operation,
+                operation_id: &op_id,
+                actor: &journal.actor,
+            },
+            journal: &sink,
+            elsewhere: &elsewhere,
+        };
+        let op_rec = OperationRecord {
+            operation_id: op_id.clone(),
+            kind: Some(operation_kind(&journal.operation).as_str().to_string()),
+            revision: "v1".to_string(),
+            created_id: None,
+            deletion: None,
+        };
+        let plan = history::plan_commit(self.history().as_ref(), &op_rec, journal);
+        let meta = plan.meta();
+        let options = CommitOptions {
+            user: meta.user,
+            message: meta.message,
+            bound: plan.bound(),
+        };
+        let receipt = library.canonical.commit_item(
+            &mut index,
+            &ItemRecord::Aggregate(rec),
+            &options,
+            &guard,
+            journal.time_ms,
+        )?;
+        let mut changed = BTreeSet::new();
+        changed.insert(lib_uuid.to_string());
+        library
+            .canonical
+            .sync_snapshot(&index, &changed, &guard, journal.time_ms)?;
+        let entries = match &receipt {
+            Some(r) => plan.published(r),
+            None => plan.unpublished(),
+        };
+        let tx = library.conn.transaction().map_err(sql)?;
+        write::sync_index_tables(&tx, library_id, &index)?;
+        for entry in &entries {
+            outbox::push(&tx, entry)?;
+        }
+        tx.commit().map_err(sql)
     }
 
     /// Journal the `failed` entry of an index refresh of `library_id` that was refused before
@@ -464,44 +675,8 @@ impl SqliteCatalog {
         err
     }
 
-    /// Run `write`, publish the snapshot version of the entities `keys` (every entity when
-    /// the library has no snapshot yet), and store its version and `journal` in one
-    /// transaction. A refresh that leaves the entities unchanged publishes no version and
-    /// stores no journal entry. A failure after the version is published leaves the catalog
-    /// behind its head, which reconcile brings forward at the next open. Database and
-    /// filesystem I/O.
-    fn write_indexed(
-        &self,
-        conn: &mut Connection,
-        canonical: &canonical::CanonicalRoot,
-        library_id: &LibraryId,
-        journal: &JournalEntry,
-        keys: Vec<SnapshotKey>,
-        write: impl FnOnce(&Transaction<'_>) -> Result<(), CatalogError>,
-    ) -> Result<(), CatalogError> {
-        let tx = conn.transaction().map_err(sql)?;
-        write(&tx)?;
-        let delta = write::delta_of_keys(&tx, library_id, keys)?;
-        let record = index_record(&tx, journal)?;
-        let plan = history::plan_commit(self.history().as_ref(), &record, journal);
-        let published = canonical.commit(&delta, plan.meta(), plan.bound())?;
-        let entries = match &published {
-            Some(published) => plan.published(published),
-            None => Vec::new(),
-        };
-        if let Some(published) = published {
-            reconcile::set_snapshot_version(&tx, &published.version.to_string())?;
-        }
-        for entry in &entries {
-            outbox::push(&tx, entry)?;
-        }
-        tx.commit().map_err(sql)
-    }
-
     /// Forward the outbox of every catalog file already in the catalog directory (at open),
-    /// at most [`MAX_LIBRARIES`]. A file that cannot be opened is logged with its error code
-    /// and keeps its entries until its library is attached. Filesystem, database and
-    /// journal-store I/O.
+    /// at most [`MAX_LIBRARIES`]. Filesystem, database and journal-store I/O.
     fn forward_existing(&self) -> Result<(), CatalogError> {
         let ids = library_ids(&self.root)?;
         if ids.len() > MAX_LIBRARIES {
@@ -523,8 +698,7 @@ impl SqliteCatalog {
         Ok(())
     }
 
-    /// Forward `conn`'s outbox to the host journal. A refusal keeps the entries for the next
-    /// call and is logged as a warning (stdout; the journal layer journals warnings).
+    /// Forward `conn`'s outbox to the host journal.
     fn forward_logged(&self, conn: &Connection) {
         if let Err(err) = outbox::forward(conn, self.journal.as_ref()) {
             tracing::warn!(
@@ -542,6 +716,7 @@ impl SqliteCatalog {
             root,
             probe: self.probe.as_ref(),
             history: self.history(),
+            journal: self.journal.as_ref(),
         }
     }
 
@@ -604,28 +779,13 @@ fn open_library_mut<'a>(
         .ok_or_else(|| failed("unknown library"))
 }
 
-/// The operation record of an index write journaled as `journal`: the operation ID its entry
-/// names (an import's registrations share the import's), or a fresh one, at the current
-/// revision. Database I/O.
-fn index_record(
-    tx: &Transaction<'_>,
-    journal: &JournalEntry,
-) -> Result<OperationRecord, CatalogError> {
-    let operation_id = match &journal.operation_id {
-        Some(named) => named.clone(),
+/// Extract the operation ID from `journal`, or mint a fresh UUID v4.
+fn op_id_of(journal: &JournalEntry) -> Result<String, CatalogError> {
+    match &journal.operation_id {
+        Some(named) => Ok(named.clone()),
         None => mint_uuid_v4()
-            .map_err(|_| CatalogError::Unavailable("random source unavailable".into()))?,
-    };
-    let revision = rows::library(tx)?
-        .map(|(_, revision, _)| revision.to_string())
-        .ok_or_else(|| failed("unknown library"))?;
-    Ok(OperationRecord {
-        operation_id,
-        kind: Some(operation_kind(&journal.operation).as_str().to_string()),
-        revision,
-        created_id: None,
-        deletion: None,
-    })
+            .map_err(|_| CatalogError::Unavailable("random source unavailable".into())),
+    }
 }
 
 /// The `failed` journal entry of the index refresh `journal` of `library_id` that stopped
@@ -688,42 +848,24 @@ fn create_root(root: &Path) -> Result<(), CatalogError> {
     Ok(())
 }
 
-/// Reconcile the catalog in `conn` with the snapshot head of `canonical`, if it has one,
-/// replaying the journal entries of the versions the catalog missed and counting the folder's
-/// file objects the snapshot does not register; answer how many when it rebuilt the index, or
-/// `None` when the index already reflected the head. Filesystem and database I/O.
+/// Reconcile the catalog in `conn` with the file and aggregate objects of `canonical`
+/// after a provenance backfill commit. Filesystem and database I/O.
 fn reconcile_library(
     conn: &mut Connection,
     canonical: &canonical::CanonicalRoot,
     id: &LibraryId,
 ) -> Result<Option<u64>, CatalogError> {
-    let Some(snapshot) = canonical.read()? else {
-        return forget_missing_snapshot(conn, id).map(|_| None);
-    };
-    let seen = reconcile::snapshot_version(conn)?;
-    if seen.as_deref() == Some(snapshot.version.to_string().as_str()) {
+    let read = canonical.read_objects()?;
+    if read.index.is_empty() || reconcile::index_matches(conn, &read)? {
         return Ok(None);
     }
-    let replay = canonical.read_journal(seen.as_deref())?;
-    let unregistered = canonical.unregistered(Some(&snapshot))?;
-    reconcile::reconcile(conn, id, &snapshot, &replay, unregistered)?;
+    let repo = rows::library(conn)?
+        .map(|(rec, _, _)| rec.library.repository_id().clone())
+        .unwrap_or_else(|| RepositoryId::new("desktop").expect("repo"));
+    let after = reconcile::object_versions(conn)?;
+    let (operations, replay) = canonical.read_operations_and_journal(&read.index, &after)?;
+    let unregistered = reconcile::reconcile(conn, id, &repo, &read, &operations, &replay)?;
     Ok(Some(unregistered))
-}
-
-/// Forget the snapshot version of a catalog whose OCFL root holds no snapshot, and log it as a
-/// warning (which the journal layer journals): its next commit publishes every entity again.
-/// Database I/O.
-fn forget_missing_snapshot(conn: &Connection, id: &LibraryId) -> Result<(), CatalogError> {
-    if reconcile::forget_snapshot(conn)? {
-        tracing::warn!(
-            target: LOG_TARGET,
-            operation = reconcile::RECONCILE_OPERATION,
-            error_code = "snapshot_missing",
-            library = id.as_str(),
-            "the library's OCFL root holds no snapshot; the next commit publishes all of it"
-        );
-    }
-    Ok(())
 }
 
 /// Whether the catalog file named after `id` holds the row of another library (a renamed or
@@ -947,9 +1089,61 @@ impl LibraryCatalog for SqliteCatalog {
         }
         let library = open_library_mut(&mut libraries, &commit.library_id)?;
         let canonical = self.canonical(&library.canonical);
-        let receipt = write::apply_commit(&mut library.conn, &commit, false, &canonical)
+        let receipt = write::apply_commit(&mut library.conn, &commit, &canonical)
             .map_err(|stopped| stopped.error)?;
         self.forward_logged(&library.conn);
         Ok(receipt)
+    }
+
+    fn aggregate_mode(&self) -> bool {
+        true
+    }
+
+    fn object_revision(
+        &self,
+        library_id: &LibraryId,
+        object_id: &str,
+    ) -> Result<Option<String>, CatalogError> {
+        let libraries = self.lock()?;
+        match libraries.get(library_id.as_str()) {
+            Some(library) => index_db::object_revision(&library.conn, object_id),
+            None => Ok(None),
+        }
+    }
+
+    fn deletion_preview(
+        &self,
+        library_id: &LibraryId,
+        aggregate_id: &str,
+    ) -> Result<Option<filesquid_api::canonical::hierarchy::DeletionPreview>, CatalogError> {
+        let libraries = self.lock()?;
+        match libraries.get(library_id.as_str()) {
+            Some(library) => index_db::deletion_preview(&library.conn, library_id, aggregate_id),
+            None => Ok(None),
+        }
+    }
+
+    fn is_aggregate_deleted(
+        &self,
+        library_id: &LibraryId,
+        aggregate_id: &str,
+    ) -> Result<Option<bool>, CatalogError> {
+        let libraries = self.lock()?;
+        match libraries.get(library_id.as_str()) {
+            Some(library) => index_db::is_aggregate_deleted(&library.conn, aggregate_id),
+            None => Ok(None),
+        }
+    }
+
+    fn has_live_children(
+        &self,
+        library_id: &LibraryId,
+        aggregate_id: &str,
+    ) -> Result<bool, CatalogError> {
+        let libraries = self.lock()?;
+        match libraries.get(library_id.as_str()) {
+            Some(library) => index_db::has_live_children(&library.conn, aggregate_id),
+            None => Ok(false),
+        }
     }
 }

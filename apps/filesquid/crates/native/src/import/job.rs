@@ -733,6 +733,7 @@ fn import_intent(library: &LibraryId, operation_id: &str) -> Result<PendingInten
         operation_id: OperationId::new(operation_id).map_err(|_| "unavailable")?,
         operation: IMPORT_FILE_OPERATION.to_string(),
         expected_revision: ExpectedRevision::new("0").map_err(|_| "unavailable")?,
+        objects: Vec::new(),
         recorded_at_ms: filesquid_api::journal::now_ms(),
     })
 }
@@ -888,6 +889,7 @@ fn import_with_heartbeat(
                 reported = Instant::now();
             }
         }
+        renew_lease(running);
         importing.join().unwrap_or(Err(ImportFailure::Commit {
             code: "internal",
             retryable: false,
@@ -968,7 +970,26 @@ fn register(
         .actor(context.actor)
         .target(running.job().id.as_str())
         .operation_id(running.job().operation_id.as_str());
-    match context.index.register(&library, &request, journal) {
+    let every = renewal_interval(context.jobs);
+    let outcome = std::thread::scope(|scope| {
+        let registering = scope.spawn(|| context.index.register(&library, &request, journal));
+        let mut renewed = Instant::now();
+        for _ in 0..MAX_HEARTBEAT_STEPS {
+            if registering.is_finished() {
+                break;
+            }
+            std::thread::sleep(HEARTBEAT_STEP);
+            if renewed.elapsed() >= every {
+                renew_lease(running);
+                renewed = Instant::now();
+            }
+        }
+        renew_lease(running);
+        registering
+            .join()
+            .unwrap_or_else(|_| Err("panicked".to_string()))
+    });
+    match outcome {
         Ok(Registration::Registered { .. } | Registration::AlreadyRegistered { .. }) => {
             Registered::Done
         }

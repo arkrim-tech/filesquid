@@ -39,6 +39,18 @@ Feature: Desktop libraries in folders the owner chose
     Then the answer should name the library the copied folder holds
     And the library should list the collection "Holidays"
 
+  Scenario: A copied library folder without its derived snapshot reopens with its collections
+    Given a library folder holding the collection "Holidays" was copied without its derived snapshot
+    When the app opens the copied folder without naming its library
+    Then the answer should name the library the copied folder holds
+    And the library should list the collection "Holidays"
+
+  Scenario: A snapshot-only folder is refused as unsupported without changing a byte
+    Given the owner chose a snapshot-only library folder
+    When the app opens the copied folder without naming its library
+    Then the request should be refused as a conflict
+    And the snapshot-only folder should still hold only its snapshot declaration
+
   # Edge cases
   Scenario: A second folder of a library that is already open is refused
     Given the owner opened a folder that holds a library

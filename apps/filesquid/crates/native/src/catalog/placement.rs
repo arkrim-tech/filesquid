@@ -12,9 +12,7 @@
 //! deleted, API-S-021); whether a path is taken counts every file, a deleted one included
 //! (ADR 041 Decision 12). Database reads and writes only; nothing here names a filesystem path.
 
-use super::failed;
 use super::rows::sql;
-use filesquid_api::canonical::file_object_id;
 use filesquid_api::files::{ScopeAfter, ScopeEntry};
 use filesquid_api::library::CatalogError;
 use filesquid_core::{CollectionId, FileId};
@@ -26,8 +24,9 @@ const SEP: char = '\u{1}';
 /// The bound just past a folder's range of `dir_key` values.
 const PAST: char = '\u{2}';
 
-/// The condition of a row that folder listings count: a placed, ordinary file.
-const LISTED: &str = "path IS NOT NULL AND hidden = 0 AND deleted_at_ms IS NULL";
+/// The condition of a row that folder listings count: a placed, ordinary (non-hidden,
+/// non-effectively-deleted) file.
+const LISTED: &str = "path IS NOT NULL AND hidden = 0 AND eff_deleted_at_ms IS NULL";
 
 /// Most subfolder seeks one listing makes: the largest page, plus the one more a listing asks
 /// for to learn whether a next page exists (AGENTS.md §22).
@@ -44,24 +43,6 @@ pub(crate) fn split(path: &str) -> (String, &str) {
         Some((dir, name)) => (folder_key(dir), name),
         None => (String::new(), path),
     }
-}
-
-/// Record the collection logical path `path` and the object of `file_id` on its stored row.
-/// Database I/O.
-pub(crate) fn place(conn: &Connection, file_id: &FileId, path: &str) -> Result<(), CatalogError> {
-    let (dir_key, name) = split(path);
-    conn.execute(
-        "UPDATE files SET path = ?2, object_id = ?3, dir_key = ?4, name = ?5 WHERE id = ?1",
-        params![
-            file_id.as_str(),
-            path,
-            file_object_id(file_id),
-            dir_key,
-            name
-        ],
-    )
-    .map(drop)
-    .map_err(sql)
 }
 
 /// The path and object stored for `file_id`, each `None` for a file of the earlier form.
@@ -292,15 +273,4 @@ fn files_in(
         Ok(ScopeEntry::File { name, file_id })
     })
     .collect()
-}
-
-/// The next listing order of a new file: one past the largest stored. Database I/O.
-pub(crate) fn next_order(conn: &Connection) -> Result<i64, CatalogError> {
-    let largest: Option<i64> = conn
-        .query_row("SELECT MAX(list_order) FROM files", [], |r| r.get(0))
-        .map_err(sql)?;
-    largest
-        .unwrap_or(0)
-        .checked_add(1)
-        .ok_or_else(|| failed("file listing order exhausted"))
 }

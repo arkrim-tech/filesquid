@@ -39,46 +39,38 @@ fn id<T>(
     make(raw).map_err(|_| failed("empty identifier in the catalog"))
 }
 
-/// A collection sort stored as its wire name (`manual`, `title_ascending`, ...). Pure.
-pub(crate) fn sort_name(sort: CollectionSort) -> Result<String, CatalogError> {
-    match serde_json::to_value(sort) {
-        Ok(serde_json::Value::String(name)) => Ok(name),
-        _ => Err(failed("collection sort has no wire name")),
-    }
-}
-
 /// The collection sort named `name`. Pure.
 fn sort_of(name: String) -> Result<CollectionSort, CatalogError> {
     serde_json::from_value(serde_json::Value::String(name))
         .map_err(|_| failed("unknown collection sort in the catalog"))
 }
 
-/// The library record and its revision counter, or `None` when the file has no library row
-/// (a create that never committed). Database I/O.
+/// The library record, its aggregate head version and creation order, or `None` when the
+/// file has no library row. Database I/O.
 pub(crate) fn library(
     conn: &Connection,
-) -> Result<Option<(LibraryRecord, i64, i64)>, CatalogError> {
+) -> Result<Option<(LibraryRecord, String, i64)>, CatalogError> {
     let row = conn
         .query_row(
-            "SELECT id, repository_id, name, revision, created_order FROM library",
+            "SELECT id, repository_id, name, version, created_order FROM library",
             [],
             |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get(2)?,
-                    r.get(3)?,
+                    r.get::<_, String>(3)?,
                     r.get(4)?,
                 ))
             },
         )
         .optional()
         .map_err(sql)?;
-    let Some((lib, repo, name, revision, order)) = row else {
+    let Some((lib, repo, name, version, order)) = row else {
         return Ok(None);
     };
     let library = Library::new(id(LibraryId::new, lib)?, id(RepositoryId::new, repo)?);
-    Ok(Some((LibraryRecord { library, name }, revision, order)))
+    Ok(Some((LibraryRecord { library, name }, version, order)))
 }
 
 /// The library's own retention period in days (1 to [`MAX_RETENTION_DAYS`]), when its
@@ -192,7 +184,7 @@ pub(crate) fn cause_column(deletion: Option<Deletion>) -> Option<&'static str> {
 }
 
 /// Columns read by [`collection_row`].
-pub(crate) const COLLECTION_COLUMNS: &str = "id, folder_id, title, sort, cover_file_id, order_key";
+pub(crate) const COLLECTION_COLUMNS: &str = "id, parent_id, title, sort, cover_file_id, list_order";
 
 /// A collection of `library_id` from a row of [`COLLECTION_COLUMNS`].
 pub(crate) fn collection_row(
@@ -243,7 +235,7 @@ fn build_collection(
 }
 
 /// Columns read by [`virtual_row`].
-pub(crate) const VIRTUAL_COLUMNS: &str = "id, title, expression, cover_file_id, order_key";
+pub(crate) const VIRTUAL_COLUMNS: &str = "id, title, expression, cover_file_id, list_order";
 
 /// A virtual collection of `library_id` from a row of [`VIRTUAL_COLUMNS`].
 pub(crate) fn virtual_row(
@@ -297,7 +289,8 @@ pub(crate) fn folder(
 ) -> Result<Option<Folder>, CatalogError> {
     let row: Option<(Option<String>, String, i64)> = conn
         .query_row(
-            "SELECT parent_id, name, order_key FROM folders WHERE id = ?1",
+            "SELECT parent_id, title, list_order FROM aggregates
+             WHERE id = ?1 AND kind = 'folder'",
             params![folder_id.as_str()],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -319,8 +312,9 @@ pub(crate) fn folder(
 }
 
 /// Columns read by [`file_row`], with `{ORD}` standing for the listing's order expression.
+/// Reads effective deleted state (`eff_deleted_at_ms`, `eff_purge_after_ms`) per ADR 042.
 const FILE_COLUMNS: &str =
-    "f.id, f.home_collection_id, {ORD}, f.hidden, f.deleted_at_ms, f.purge_after_ms, \
+    "f.id, f.home_collection_id, {ORD}, f.hidden, f.eff_deleted_at_ms, f.eff_purge_after_ms, \
      f.deletion_cause, f.removed_home_title";
 
 /// A raw file listing row.
@@ -386,12 +380,12 @@ pub(crate) fn keyed_file(
     row.map(|r| file_entry(library_id, r)).transpose()
 }
 
-/// The visibility condition of a listing. Pure.
+/// The visibility condition of a listing, using effective deleted state. Pure.
 fn visibility_sql(visibility: VisibilityFilter) -> &'static str {
     match visibility {
-        VisibilityFilter::Ordinary => "f.hidden = 0 AND f.deleted_at_ms IS NULL",
-        VisibilityFilter::Hidden => "f.hidden = 1 AND f.deleted_at_ms IS NULL",
-        VisibilityFilter::Deleted => "f.deleted_at_ms IS NOT NULL",
+        VisibilityFilter::Ordinary => "f.hidden = 0 AND f.eff_deleted_at_ms IS NULL",
+        VisibilityFilter::Hidden => "f.hidden = 1 AND f.eff_deleted_at_ms IS NULL",
+        VisibilityFilter::Deleted => "f.eff_deleted_at_ms IS NOT NULL",
     }
 }
 
@@ -462,13 +456,15 @@ fn one<T>(
         .transpose()
 }
 
-/// One collection of `library_id`, if stored. Database I/O.
+/// One collection of `library_id`, if stored (live or deleted). Database I/O.
 pub(crate) fn collection(
     conn: &Connection,
     library_id: &LibraryId,
     collection_id: &CollectionId,
 ) -> Result<Option<Collection>, CatalogError> {
-    let statement = format!("SELECT {COLLECTION_COLUMNS} FROM collections WHERE id = ?1");
+    let statement = format!(
+        "SELECT {COLLECTION_COLUMNS} FROM aggregates WHERE id = ?1 AND kind = 'collection'"
+    );
     one(conn, &statement, collection_id.as_str(), |r| {
         collection_row(library_id, r)
     })
@@ -480,18 +476,21 @@ pub(crate) fn virtual_collection(
     library_id: &LibraryId,
     virtual_collection_id: &VirtualCollectionId,
 ) -> Result<Option<VirtualCollection>, CatalogError> {
-    let statement = format!("SELECT {VIRTUAL_COLUMNS} FROM virtual_collections WHERE id = ?1");
+    let statement = format!(
+        "SELECT {VIRTUAL_COLUMNS} FROM aggregates WHERE id = ?1 AND kind = 'virtual-collection'"
+    );
     one(conn, &statement, virtual_collection_id.as_str(), |r| {
         virtual_row(library_id, r)
     })
 }
 
-/// The SQL text of one page of `table` by (order key, ID). Pure.
-fn page_sql(columns: &str, table: &str) -> String {
+/// The SQL text of one page of live aggregates of `kind` by (`list_order`, `id`). Pure.
+fn aggregate_page_sql(columns: &str, kind: &str) -> String {
     format!(
-        "SELECT {columns} FROM {table}
-         WHERE order_key > ?1 OR (order_key = ?1 AND id > ?2)
-         ORDER BY order_key, id LIMIT ?3"
+        "SELECT {columns} FROM aggregates
+         WHERE kind = '{kind}' AND eff_deleted_at_ms IS NULL
+           AND (list_order > ?1 OR (list_order = ?1 AND id > ?2))
+         ORDER BY list_order, id LIMIT ?3"
     )
 }
 
@@ -529,7 +528,7 @@ pub(crate) fn collections(
     after: Option<&PageKey>,
     limit: usize,
 ) -> Result<Vec<Keyed<Collection>>, CatalogError> {
-    let statement = page_sql(COLLECTION_COLUMNS, "collections");
+    let statement = aggregate_page_sql(COLLECTION_COLUMNS, "collection");
     page(
         conn,
         &statement,
@@ -551,7 +550,7 @@ pub(crate) fn virtual_collections(
     after: Option<&PageKey>,
     limit: usize,
 ) -> Result<Vec<Keyed<VirtualCollection>>, CatalogError> {
-    let statement = page_sql(VIRTUAL_COLUMNS, "virtual_collections");
+    let statement = aggregate_page_sql(VIRTUAL_COLUMNS, "virtual-collection");
     page(
         conn,
         &statement,

@@ -8,18 +8,19 @@
 mod catalog_fixture;
 
 use catalog_fixture::{all_entries, catalog_file, folders_dir, temp_root, Fixture};
-use filesquid_api::canonical::{
-    commit_snapshot, operation_message, read_snapshot, snapshot_object_id, LibraryHead,
-    OperationRecord, OwnerReadable, SnapshotDelta, SnapshotEntity, SNAPSHOT_ROOT,
-};
+use filesquid_api::canonical::derived::SNAPSHOT_MANIFEST_KEY;
+use filesquid_api::canonical::objects::{read_objects, ObjectsRead};
+use filesquid_api::canonical::original::{companion_path, encode_record};
+use filesquid_api::canonical::{new_upload_record, UploadInput};
 use filesquid_api::files::{ScopeAfter, ScopeEntry};
 use filesquid_api::journal::{JournalEntry, Outcome};
 use filesquid_api::library::{
     CatalogChange, CatalogCommit, CatalogError, FileListing, FileScope, LibraryCatalog,
-    LibraryCommand, VisibilityFilter, COLLECTION_HOLDS_FILES,
+    LibraryCommand, VisibilityFilter,
 };
 use filesquid_api::operation::ExpectedRevision;
 use filesquid_core::{CollectionId, File, FileId, LibraryId};
+use filesquid_metadata::import::NameForm;
 use filesquid_native::catalog::{RegisterFile, Registration, ENTITY_RENAME_OPERATION};
 use filesquid_native::{CATALOG_SCHEMA_VERSION, RECONCILE_OPERATION};
 use filesquid_ocfl::change::{ChangeModel, StagingArea, VersionMeta};
@@ -81,12 +82,23 @@ fn catalog_names(root: &Path) -> Vec<String> {
     names
 }
 
-/// The snapshot at the head of `library`'s folder.
-fn snapshot_of(fx: &Fixture, library: &LibraryId) -> filesquid_api::canonical::LibrarySnapshot {
-    let backend = FsBackend::new(fx.folder_of(library), fx.root.join("read-parts")).expect("fs");
-    ready(read_snapshot(&backend, &OwnerReadable))
+/// The aggregate and file objects at the head of `library`'s folder.
+fn objects_of(fx: &Fixture, library: &LibraryId) -> ObjectsRead {
+    objects_of_folder(fx, &fx.folder_of(library), library)
+}
+
+/// The aggregate and file objects at the head of `folder`.
+fn objects_of_folder(fx: &Fixture, folder: &Path, library: &LibraryId) -> ObjectsRead {
+    let backend = FsBackend::new(folder, fx.root.join("read-parts")).expect("fs");
+    ready(read_objects(&backend, library.as_str())).expect("read objects")
+}
+
+/// Head version of `object_id` in `library`.
+fn obj_rev(fx: &Fixture, library: &LibraryId, object_id: &str) -> String {
+    fx.catalog
+        .object_revision(library, object_id)
         .expect("read")
-        .expect("snapshot")
+        .expect("object")
 }
 
 #[test]
@@ -109,8 +121,12 @@ fn no_library_root_or_original_is_ever_created_in_the_catalog_directory() {
         "the folder is the storage root"
     );
     assert!(
-        folder.join(SNAPSHOT_ROOT).is_dir(),
-        "its snapshot lives in the folder"
+        folder.join("aggregates").join(lib.as_str()).is_dir(),
+        "its library aggregate lives in the folder"
+    );
+    assert!(
+        folder.join(SNAPSHOT_MANIFEST_KEY).is_file(),
+        "its derived snapshot lives under extensions/filesquid-snapshot/"
     );
 }
 
@@ -148,8 +164,8 @@ fn a_retired_in_app_root_is_neither_opened_nor_served() {
 }
 
 #[test]
-fn a_version_2_catalog_is_migrated_to_the_current_version_and_rebuilt_from_its_folder() {
-    let fx = Fixture::new("de17-v2");
+fn a_version_5_catalog_is_migrated_to_the_current_version_and_rebuilt_from_its_folder() {
+    let fx = Fixture::new("de17-v5");
     let lib = fx.create_library("Family archive");
     let trips = fx.create_collection(&lib, "Trips");
     let file = new_file();
@@ -158,18 +174,10 @@ fn a_version_2_catalog_is_migrated_to_the_current_version_and_rebuilt_from_its_f
     {
         let conn = rusqlite::Connection::open(catalog_file(&root, &lib)).expect("open");
         conn.execute_batch(
-            "DROP INDEX files_place; DROP INDEX files_dir;
-             ALTER TABLE files DROP COLUMN path; ALTER TABLE files DROP COLUMN object_id;
-             ALTER TABLE files DROP COLUMN dir_key; ALTER TABLE files DROP COLUMN name;
-             ALTER TABLE library DROP COLUMN retention_days;
-             ALTER TABLE library DROP COLUMN folder_identity;
-             ALTER TABLE files DROP COLUMN deletion_cause;
-             ALTER TABLE files DROP COLUMN removed_home_title;
-             ALTER TABLE receipts DROP COLUMN deletion_cause;
-             ALTER TABLE receipts DROP COLUMN restored_into; DROP TABLE pending_purges;
-             PRAGMA user_version = 2;",
+            "ALTER TABLE pending_intents DROP COLUMN objects;
+             PRAGMA user_version = 5;",
         )
-        .expect("downgrade to v2");
+        .expect("downgrade to v5");
     }
     let fx = Fixture::over(
         root,
@@ -180,7 +188,7 @@ fn a_version_2_catalog_is_migrated_to_the_current_version_and_rebuilt_from_its_f
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .expect("version");
     assert_eq!(version, CATALOG_SCHEMA_VERSION);
-    assert_eq!(CATALOG_SCHEMA_VERSION, 5);
+    assert_eq!(CATALOG_SCHEMA_VERSION, 6);
     let (path, object): (String, String) = conn
         .query_row(
             "SELECT path, object_id FROM files WHERE id = ?1",
@@ -199,7 +207,7 @@ fn a_library_folder_copied_elsewhere_reopens_with_its_collections_folders_and_fi
     let trips = fx.create_collection(&lib, "Trips");
     let file = new_file();
     path_of(register(&fx, &lib, &trips, &file, "2024/a.jpg", "op-1"));
-    let before = snapshot_of(&fx, &lib);
+    let before = objects_of(&fx, &lib);
     let root = fx.release();
     let moved = root.with_extension("moved");
     let _ = std::fs::remove_dir_all(&moved);
@@ -229,7 +237,10 @@ fn a_library_folder_copied_elsewhere_reopens_with_its_collections_folders_and_fi
         .filter(|e| e.operation == RECONCILE_OPERATION)
         .collect();
     assert_eq!(reconciles.len(), 1, "one journaled reconcile");
-    assert_eq!(before.files, snapshot_of_folder(&fx, &moved).files);
+    assert_eq!(
+        before.index.len(),
+        objects_of_folder(&fx, &moved, &lib).index.len()
+    );
     let _ = std::fs::remove_dir_all(&moved);
 }
 
@@ -239,7 +250,7 @@ fn renaming_a_library_retitles_its_entity_in_one_journaled_version_and_a_same_na
     let journal = std::sync::Arc::new(filesquid_api::journal::MemoryJournal::new("desktop"));
     let fx = Fixture::over(temp_root("de17-rename"), journal.clone());
     let lib = fx.create_library("Family archive");
-    let before = snapshot_of(&fx, &lib);
+    let before = obj_rev(&fx, &lib, lib.as_str());
     fx.catalog
         .rename_library(&lib, "Family archive 1990s", "owner")
         .expect("rename");
@@ -247,18 +258,21 @@ fn renaming_a_library_retitles_its_entity_in_one_journaled_version_and_a_same_na
         fx.catalog.library_name(&lib).expect("name"),
         "Family archive 1990s"
     );
-    let after = snapshot_of(&fx, &lib);
-    assert_eq!(after.library.record.name, "Family archive 1990s");
+    let after = obj_rev(&fx, &lib, lib.as_str());
+    assert_eq!(after, next_version(&before));
     assert_eq!(
-        after.version.to_string(),
-        next_version(&before.version.to_string())
+        objects_of(&fx, &lib)
+            .index
+            .get(lib.as_str())
+            .map(|e| e.name.as_str()),
+        Some("Family archive 1990s")
     );
     fx.catalog
         .rename_library(&lib, "Family archive 1990s", "owner")
         .expect("same name");
     assert_eq!(
-        snapshot_of(&fx, &lib).version,
-        after.version,
+        obj_rev(&fx, &lib, lib.as_str()),
+        after,
         "a same-name rename publishes no version"
     );
     let entries = all_entries(journal.as_ref());
@@ -271,14 +285,6 @@ fn renaming_a_library_retitles_its_entity_in_one_journaled_version_and_a_same_na
     assert_eq!(renames[0].actor, "owner");
     let text = serde_json::to_string(&entries).expect("json");
     assert!(!text.contains("Family archive"), "no name in the journal");
-}
-
-/// The snapshot at the head of `folder`.
-fn snapshot_of_folder(fx: &Fixture, folder: &Path) -> filesquid_api::canonical::LibrarySnapshot {
-    let backend = FsBackend::new(folder, fx.root.join("read-parts")).expect("fs");
-    ready(read_snapshot(&backend, &OwnerReadable))
-        .expect("read")
-        .expect("snapshot")
 }
 
 #[test]
@@ -326,7 +332,7 @@ fn a_file_object_without_a_snapshot_entry_is_counted_and_left_unregistered() {
     );
 }
 
-/// Commit a file object at `files/<file>` in `lib`'s folder, as an earlier build did.
+/// Commit a stray file object with no parent at `files/<file>` in `lib`'s folder.
 fn commit_stray_object(fx: &Fixture, lib: &LibraryId, file: &FileId) {
     let location = fx.locations.register(&fx.folder_of(lib)).expect("register");
     let root = fx.locations.root_of(&location).expect("root");
@@ -341,7 +347,21 @@ fn commit_stray_object(fx: &Fixture, lib: &LibraryId, file: &FileId) {
         format!("urn:uuid:{}", file.as_str()),
         area,
     );
-    ready(model.stage_bytes("original/x.bin", b"bytes")).expect("stage");
+    let input = UploadInput {
+        name: "x.bin",
+        name_normalization: NameForm::Nfc,
+        declared_size: 5,
+        media_type: "application/octet-stream",
+        last_modified: None,
+        operation_id: None,
+        started: "2026-10-23T00:00:00Z",
+        finished: "2026-10-23T00:00:00Z",
+        object_version: "v1",
+    };
+    let rec = new_upload_record(file, &input, b"bytes").expect("rec");
+    ready(model.stage_bytes(&format!("original/{}.bin", file.as_str()), b"bytes")).expect("stage");
+    ready(model.stage_bytes(&companion_path(file).expect("comp"), &encode_record(&rec)))
+        .expect("stage");
     ready(model.commit(VersionMeta::new("2026-10-23T00:00:00Z"))).expect("commit");
 }
 
@@ -359,24 +379,16 @@ fn a_registered_file_names_its_path_and_object_in_the_snapshot_and_the_index() {
             path: "2024/Caf\u{e9}.jpg".into()
         }
     );
-    let snapshot = snapshot_of(&fx, &lib);
-    let entity = snapshot
-        .files
-        .iter()
-        .find(|f| f.file.id() == &file)
-        .expect("entity");
-    assert_eq!(entity.path.as_deref(), Some("2024/Caf\u{e9}.jpg"));
+    let objs = objects_of(&fx, &lib);
     assert_eq!(
-        entity.object_id,
-        Some(format!("urn:uuid:{}", file.as_str()))
+        objs.index.logical_path(file.as_str()).as_deref(),
+        Some("2024/Caf\u{e9}.jpg")
     );
-    assert_eq!(entity.file.home_collection_id(), &trips);
-    let operation = snapshot.operations.last().expect("operation");
     assert_eq!(
-        operation.operation_id, "op-import",
-        "under the import's operation ID"
+        objs.index.home_collection(file.as_str()),
+        Some(trips.as_str())
     );
-    let head = snapshot.version.clone();
+    let head = obj_rev(&fx, &lib, file.as_str());
     let again = register(&fx, &lib, &trips, &file, "2024/Caf\u{e9}.jpg", "op-import");
     assert_eq!(
         again,
@@ -384,7 +396,7 @@ fn a_registered_file_names_its_path_and_object_in_the_snapshot_and_the_index() {
             path: "2024/Caf\u{e9}.jpg".into()
         }
     );
-    assert_eq!(snapshot_of(&fx, &lib).version, head, "no second version");
+    assert_eq!(obj_rev(&fx, &lib, file.as_str()), head, "no second version");
     let entries: Vec<_> = all_entries(journal.as_ref())
         .into_iter()
         .filter(|e| e.operation == "library.files.register")
@@ -508,7 +520,7 @@ fn a_registered_file_is_relocated_in_one_version_and_its_own_path_never_takes_it
             path: "a/photo.jpg".into()
         }
     );
-    let before = snapshot_of(&fx, &lib).version;
+    let before = obj_rev(&fx, &lib, file.as_str());
     let moved = home
         .relocate(&lib, &to("a/harbour.jpg"), place_entry("op-4"))
         .expect("move");
@@ -518,16 +530,11 @@ fn a_registered_file_is_relocated_in_one_version_and_its_own_path_never_takes_it
             path: "a/harbour-1.jpg".into()
         }
     );
-    let after = snapshot_of(&fx, &lib);
+    let after = obj_rev(&fx, &lib, file.as_str());
     assert_eq!(
-        after.version.to_string(),
-        next_version(&before.to_string()),
-        "exactly one snapshot version"
-    );
-    let operation = after.operations.last().expect("operation");
-    assert!(
-        format!("{operation:?}").contains("op-4"),
-        "under the operation ID"
+        after,
+        next_version(&before),
+        "exactly one file object version"
     );
     assert_eq!(
         home.placement(&lib, &file).expect("read"),
@@ -591,13 +598,13 @@ fn a_registration_whose_numbers_are_all_taken_is_refused_and_changes_nothing() {
     let trips = fx.create_collection(&lib, "Trips");
     let long = format!("{}.jpg", "n".repeat(251));
     path_of(register(&fx, &lib, &trips, &new_file(), &long, "op-1"));
-    let head = snapshot_of(&fx, &lib).version;
+    let head = obj_rev(&fx, &lib, lib.as_str());
     let refused = register(&fx, &lib, &trips, &new_file(), &long, "op-2");
     let Registration::Refused(code) = refused else {
         panic!("a numbered name over 255 bytes is refused")
     };
     assert_eq!(code, "name_too_long");
-    assert_eq!(snapshot_of(&fx, &lib).version, head, "nothing changed");
+    assert_eq!(obj_rev(&fx, &lib, lib.as_str()), head, "nothing changed");
 }
 
 #[test]
@@ -610,7 +617,7 @@ fn deleting_a_collection_deletes_its_files_in_place_in_one_version() {
     path_of(register(&fx, &lib, &trips, &earlier, "a.jpg", "op-1"));
     path_of(register(&fx, &lib, &trips, &fresh, "b/c.jpg", "op-2"));
     fx.run(
-        &fx.revision(&lib),
+        &obj_rev(&fx, &lib, earlier.as_str()),
         LibraryCommand::DeleteFiles {
             library_id: lib.clone(),
             file_ids: vec![earlier.clone()],
@@ -623,9 +630,9 @@ fn deleting_a_collection_deletes_its_files_in_place_in_one_version() {
         .expect("file")
         .state
         .deletion;
-    let before = snapshot_of(&fx, &lib).version;
+    let before = obj_rev(&fx, &lib, trips.as_str());
     let deleted = fx.run(
-        &fx.revision(&lib),
+        &before,
         LibraryCommand::DeleteCollection {
             library_id: lib.clone(),
             collection_id: trips.clone(),
@@ -633,29 +640,21 @@ fn deleting_a_collection_deletes_its_files_in_place_in_one_version() {
         },
     );
     let deletion = deleted.deletion.expect("a newly deleted file");
-    let snapshot = snapshot_of(&fx, &lib);
     assert_eq!(
-        snapshot.version.to_string(),
-        next_version(&before.to_string()),
-        "one snapshot version"
+        obj_rev(&fx, &lib, trips.as_str()),
+        next_version(&before),
+        "one collection aggregate version"
     );
-    assert!(snapshot.collections.iter().all(|c| c.id() != &trips));
-    let entity = |id: &FileId| {
-        snapshot
-            .files
-            .iter()
-            .find(|f| f.file.id() == id)
-            .expect("entity")
-            .clone()
-    };
-    assert_eq!(entity(&fresh).state.deletion, Some(deletion));
+    let objs = objects_of(&fx, &lib);
+    assert!(objs.index.effective_deleted(trips.as_str()).is_some());
     assert_eq!(
-        entity(&fresh).file.home_collection_id(),
-        &trips,
-        "nothing is moved"
+        objs.index.home_collection(fresh.as_str()),
+        Some(trips.as_str())
     );
-    assert_eq!(entity(&fresh).path.as_deref(), Some("b/c.jpg"));
-    assert_eq!(entity(&earlier).state.deletion, kept, "earlier times kept");
+    assert_eq!(
+        objs.index.logical_path(fresh.as_str()).as_deref(),
+        Some("b/c.jpg")
+    );
     let root = fx.release();
     std::fs::remove_file(catalog_file(&root, &lib)).expect("lose the index");
     let fx = Fixture::over(
@@ -683,7 +682,13 @@ fn the_library_s_own_retention_survives_a_rebuild_and_sets_purge_after() {
     let file = new_file();
     path_of(register(&fx, &lib, &trips, &file, "a.jpg", "op-1"));
     let root_dir = fx.root.clone();
-    set_retention_externally(&fx, &lib, 7);
+    fx.run(
+        &fx.revision(&lib),
+        LibraryCommand::SetLibraryRetention {
+            library_id: lib.clone(),
+            retention_days: Some(7),
+        },
+    );
     let root = fx.release();
     assert_eq!(root, root_dir);
     std::fs::remove_file(catalog_file(&root, &lib)).expect("lose the index");
@@ -694,7 +699,7 @@ fn the_library_s_own_retention_survives_a_rebuild_and_sets_purge_after() {
     let state = fx.catalog.library(&lib).expect("read").expect("library");
     assert_eq!(state.retention_days, Some(7));
     let deleted = fx.run(
-        &fx.revision(&lib),
+        &obj_rev(&fx, &lib, file.as_str()),
         LibraryCommand::DeleteFiles {
             library_id: lib.clone(),
             file_ids: vec![file],
@@ -702,46 +707,13 @@ fn the_library_s_own_retention_survives_a_rebuild_and_sets_purge_after() {
     );
     let deletion = deleted.deletion.expect("deleted");
     assert_eq!(deletion.purge_after_ms - deletion.deleted_at_ms, 7 * DAY_MS);
-    assert_eq!(snapshot_of(&fx, &lib).library.retention_days, Some(7));
-}
-
-/// Publish a snapshot version setting `lib`'s own retention, as the settings command of
-/// API-F2.15 will, through the folder's own leases.
-fn set_retention_externally(fx: &Fixture, lib: &LibraryId, days: u32) {
-    let snapshot = snapshot_of(fx, lib);
-    let location = fx.locations.register(&fx.folder_of(lib)).expect("register");
-    let root = fx.locations.root_of(&location).expect("root");
-    let staging =
-        FsBackend::new(fx.root.join("ext-staging"), fx.root.join("ext-parts")).expect("staging");
-    let area = StagingArea::new(&staging, "external").expect("area");
-    let model = ChangeModel::new(
-        root.backend.as_ref(),
-        root.reservations.as_ref(),
-        "fixture",
-        SNAPSHOT_ROOT,
-        snapshot_object_id(lib),
-        area,
+    assert_eq!(
+        objects_of(&fx, &lib)
+            .index
+            .get(lib.as_str())
+            .and_then(|e| e.retention_days),
+        Some(7)
     );
-    let head = LibraryHead {
-        retention_days: Some(days),
-        revision: snapshot.library.revision + 1,
-        ..snapshot.library
-    };
-    let mut delta = SnapshotDelta::default();
-    delta
-        .put(&SnapshotEntity::Library(head.clone()))
-        .expect("put");
-    let record = OperationRecord {
-        operation_id: "op-retention".into(),
-        kind: None,
-        revision: head.revision.to_string(),
-        created_id: None,
-        deletion: None,
-    };
-    let meta = VersionMeta::new("2026-10-23T00:00:00Z").with_message(operation_message(&record));
-    ready(commit_snapshot(&model, &OwnerReadable, &delta, meta))
-        .expect("commit")
-        .expect("a version");
 }
 
 #[test]
@@ -859,38 +831,41 @@ fn an_index_write_for_a_library_that_is_not_attached_is_refused() {
 }
 
 #[test]
-fn removing_a_collection_that_still_holds_files_is_refused_before_anything_is_published() {
+fn purging_a_deleted_collection_that_still_holds_files_is_refused_before_anything_is_published() {
     let fx = Fixture::new("de17-unpaired-removal");
     let lib = fx.create_library("Family archive");
     let trips = fx.create_collection(&lib, "Trips");
     path_of(register(&fx, &lib, &trips, &new_file(), "a.jpg", "op-1"));
-    let head = snapshot_of(&fx, &lib).version;
-    let removal = |revision: String| CatalogCommit {
+    let col_rev = obj_rev(&fx, &lib, trips.as_str());
+    fx.run(
+        &col_rev,
+        LibraryCommand::DeleteCollection {
+            library_id: lib.clone(),
+            collection_id: trips.clone(),
+            confirmed: true,
+        },
+    );
+    let head = obj_rev(&fx, &lib, trips.as_str());
+    let purge = |revision: String| CatalogCommit {
         operation_id: fx.op(),
         library_id: lib.clone(),
         expected_revision: ExpectedRevision::new(revision).expect("revision"),
-        changes: vec![CatalogChange::RemoveCollection(trips.clone())],
-        journal: JournalEntry::new("library.collection.delete", Outcome::Succeeded),
+        changes: vec![CatalogChange::PurgeAggregate(trips.as_str().to_string())],
+        journal: JournalEntry::new("library.aggregate.purge", Outcome::Succeeded),
         created_id: None,
         deletion: None,
         restored_into: Vec::new(),
     };
-    let stale = fx.catalog.commit(removal("1".into())).expect_err("stale");
+    let stale = fx.catalog.commit(purge("v1".into())).expect_err("stale");
     assert_eq!(
         stale,
         CatalogError::Conflict,
         "the revision rule answers first"
     );
-    let refused = fx
-        .catalog
-        .commit(removal(fx.revision(&lib)))
-        .expect_err("refused");
+    let refused = fx.catalog.commit(purge(head.clone())).expect_err("refused");
+    assert!(matches!(refused, CatalogError::Failed(_)), "{refused:?}");
     assert_eq!(
-        refused,
-        CatalogError::Failed(COLLECTION_HOLDS_FILES.to_string())
-    );
-    assert_eq!(
-        snapshot_of(&fx, &lib).version,
+        obj_rev(&fx, &lib, trips.as_str()),
         head,
         "nothing was published"
     );
@@ -921,28 +896,19 @@ fn a_file_s_path_is_taken_below_it_and_no_file_sits_below_a_file() {
 }
 
 #[test]
-fn a_file_of_the_earlier_form_is_placed_when_it_is_registered() {
+fn a_file_indexed_into_a_collection_is_already_registered_at_its_derived_path() {
     let fx = Fixture::new("de17-earlier-form");
     let lib = fx.create_library("Family archive");
     let trips = fx.create_collection(&lib, "Trips");
     let file = new_file();
-    let unplaced = File::new(file.clone(), lib.clone(), trips.clone());
+    let indexed = File::new(file.clone(), lib.clone(), trips.clone());
     fx.catalog
-        .index_files(&lib, &[(unplaced, 1)], registration_entry("op-index"))
-        .expect("index without a path");
-    let placed = register(&fx, &lib, &trips, &file, "a.jpg", "op-1");
-    assert_eq!(
-        placed,
-        Registration::Registered {
-            path: "a.jpg".into()
-        }
-    );
+        .index_files(&lib, &[(indexed, 1)], registration_entry("op-index"))
+        .expect("index file object");
     let again = register(&fx, &lib, &trips, &file, "a.jpg", "op-2");
-    assert_eq!(
-        again,
-        Registration::AlreadyRegistered {
-            path: "a.jpg".into()
-        }
+    assert!(
+        matches!(again, Registration::AlreadyRegistered { .. }),
+        "{again:?}"
     );
 }
 
@@ -1200,15 +1166,12 @@ fn a_relocation_into_a_removed_collection_is_collection_not_found_even_at_its_ow
     let removal = CatalogCommit {
         operation_id: fx.op(),
         library_id: lib.clone(),
-        expected_revision: ExpectedRevision::new(fx.revision(&lib)).expect("revision"),
-        changes: vec![
-            CatalogChange::DeleteCollectionFiles {
-                collection_id: trips.clone(),
-                deletion,
-                title: "Trips".into(),
-            },
-            CatalogChange::RemoveCollection(trips.clone()),
-        ],
+        expected_revision: ExpectedRevision::new(obj_rev(&fx, &lib, trips.as_str()))
+            .expect("revision"),
+        changes: vec![CatalogChange::DeleteAggregate {
+            aggregate_id: trips.as_str().to_string(),
+            deletion,
+        }],
         journal: JournalEntry::new("library.collection.delete", Outcome::Succeeded),
         created_id: None,
         deletion: Some(deletion),

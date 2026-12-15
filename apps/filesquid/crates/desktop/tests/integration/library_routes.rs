@@ -169,17 +169,9 @@ impl Desktop {
     /// commands; answer its ID.
     fn create_collection(&self, library: &str, title: &str) -> String {
         let library = LibraryId::new(library).expect("library");
-        let revision = {
-            use filesquid_api::library::LibraryCatalog;
-            self.catalog
-                .library(&library)
-                .expect("read")
-                .expect("attached")
-                .revision
-        };
         let service = LibraryService::new(self.catalog.clone(), self.host.monitor().journal());
         let request = CommandRequest {
-            envelope: envelope("op-collection", &revision, "library"),
+            envelope: envelope("op-collection", "0", "library"),
             command: LibraryCommand::CreateCollection {
                 library_id: library,
                 title: title.into(),
@@ -335,10 +327,12 @@ fn consented(library: &str, objects: &[&str]) -> Value {
     })
 }
 
-/// Remove the version inventory and sidecar of `version` of the snapshot object in `root`:
-/// a W010 head.
-fn make_w010(root: &Path, version: &str) {
-    let head = root.join("snapshot").join(version);
+/// Remove the version inventory and sidecar of `version` of the library aggregate object in
+/// `root`: a W010 head.
+fn make_w010(root: &Path, library: &str, version: &str) {
+    let agg = filesquid_api::canonical::aggregate::aggregate_object_root(library)
+        .expect("aggregate root");
+    let head = root.join(agg).join(version);
     std::fs::remove_file(head.join("inventory.json")).expect("W010 head");
     std::fs::remove_file(head.join("inventory.json.sha256")).expect("W010 sidecar");
 }
@@ -435,11 +429,11 @@ fn an_opened_folder_feeds_the_history_and_copies_and_rebuilds_without_paths() {
     assert_eq!(job["state"], "completed", "{job}");
     assert_eq!(
         job["result"]["objects"].as_array().expect("objects").len(),
-        1
+        2
     );
     assert_eq!(
         (job["done"].as_u64(), job["total"].as_u64()),
-        (Some(1), Some(1))
+        (Some(2), Some(2))
     );
     let (_, entries) = desktop.stop();
     let completed = entries.iter().filter(|e| e.operation == "job.completed");
@@ -458,7 +452,9 @@ fn the_owners_consented_repair_is_kept_in_the_persistent_ledger() {
     let location = desktop.register(&root);
     let body = json!({ "location_id": location, "library_id": library });
     assert_eq!(desktop.command("/api/v1/libraries/openings", body).0, 200);
-    make_w010(&root, "v2");
+    make_w010(&root, &library, "v1");
+    let agg = filesquid_api::canonical::aggregate::aggregate_object_root(&library)
+        .expect("aggregate root");
     let object = format!("urn:uuid:{library}");
     let uri = format!("/api/v1/libraries/repair-candidates?library_id={library}");
     let (status, candidates) = desktop.get(&uri);
@@ -468,14 +464,14 @@ fn the_owners_consented_repair_is_kept_in_the_persistent_ledger() {
     let (status, refused) = desktop.post("/api/v1/libraries/repairs", unconsented);
     assert_eq!(status, 409, "{refused}");
     assert!(
-        !root.join("snapshot/v2/inventory.json").exists(),
+        !root.join(&agg).join("v1/inventory.json").exists(),
         "no change"
     );
     let (status, answer) =
         desktop.post("/api/v1/libraries/repairs", consented(&library, &[&object]));
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["objects"][0]["result"], "repaired", "{answer}");
-    assert!(root.join("snapshot/v2/inventory.json").is_file());
+    assert!(root.join(&agg).join("v1/inventory.json").is_file());
     let (data, entries) = desktop.stop();
     let repairs = entries.iter().filter(|e| e.operation == REPAIR_OPERATION);
     assert!(repairs.count() >= 2, "consent and outcome are journaled");
@@ -870,9 +866,11 @@ fn the_data_directory_keeps_only_each_library_s_index_never_its_files() {
             "only the index and its staging: {names:?}"
         );
     }
+    let agg = filesquid_api::canonical::aggregate::aggregate_object_root(&library)
+        .expect("aggregate root");
     assert!(
-        folder.join("snapshot").is_dir(),
-        "the snapshot is in the chosen folder"
+        folder.join(agg).is_dir(),
+        "the library aggregate is in the chosen folder"
     );
     desktop.stop();
 }
@@ -993,7 +991,7 @@ fn a_rebuild_stopped_at_exit_resumes_from_its_checkpoint_when_its_library_opens_
     assert_eq!(view["attempts"], 2, "resumed once");
     assert_eq!(
         view["result"]["objects"].as_array().expect("objects").len(),
-        1,
+        2,
         "no checkpointed object read again"
     );
     desktop.stop();
@@ -1179,12 +1177,9 @@ fn a_created_collection_is_one_snapshot_version_with_its_prov_o_activity() {
     let (status, body) = desktop.command("/api/v1/libraries", json!({ "location_id": location }));
     assert_eq!(status, 200, "{body}");
     let library = body["library_id"].as_str().expect("library id").to_string();
-    let (status, facts) = desktop.get(&format!("/api/v1/libraries/{library}/facts"));
-    assert_eq!(status, 200, "{facts}");
-    let revision = facts["revision"].as_str().expect("revision").to_string();
     let command = json!({
         "envelope": {"schema_version": 1, "operation_id": "op-first-collection",
-                     "expected_revision": revision, "scope": format!("library:{library}")},
+                     "expected_revision": "0", "scope": format!("library:{library}")},
         "input": {"library_id": library, "title": "untitled collection"},
     });
     let (status, answer) = desktop.post("/api/v1/libraries/collections", command);

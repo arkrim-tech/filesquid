@@ -32,13 +32,12 @@ use filesquid_api::canonical::tombstone::{
     activity_id, delete_object, is_tombstone, read_former, stage_tombstone, tombstone_record,
     ExpiryFacts, Former, TOMBSTONE_OPERATION,
 };
-use filesquid_api::canonical::{file_object_id, file_object_root, parse_operation_message};
-use filesquid_api::canonical::{CanonicalError, OperationRecord, SNAPSHOT_ROOT};
+use filesquid_api::canonical::{file_object_id, file_object_root};
+use filesquid_api::canonical::{CanonicalError, OperationRecord};
 use filesquid_api::journal::{format_rfc3339_ms, now_ms, JournalEntry, Outcome};
 use filesquid_api::library::{CatalogError, ExpiryMode, ObjectPurger, PendingPurge};
 use filesquid_core::{FileId, LibraryId};
 use filesquid_ocfl::change::{ChangeModel, StagingArea};
-use filesquid_ocfl::read::{version_history, StorageRoot};
 use filesquid_ocfl::storage::{StorageBackend, StorageKey};
 use rusqlite::{params, Connection};
 
@@ -352,32 +351,14 @@ impl ObjectWork<'_> {
             .at_ms(time_ms)
     }
 
-    /// The PROV-O activity of the purge: that of the snapshot version its operation
-    /// committed, found newest first among every version of the snapshot's inventory (already
-    /// read, so the search is bounded by it), else that of the operation on the snapshot
-    /// object with no version known. Filesystem I/O.
+    /// The PROV-O activity of the purge: names the operation and the file object identifier
+    /// (in the aggregate layout there is no snapshot object). Pure.
     fn purge_activity(&self) -> Result<String, CatalogError> {
-        let backend = self.root.backend();
-        let snapshot_id = self.root.snapshot_object_id().to_string();
-        let operation = self.purge.operation_id.as_str();
-        let version = drive(purge_version(backend.as_ref(), operation))?;
-        let version = version.unwrap_or_else(|| "unknown".to_string());
-        Ok(activity_id(operation, &snapshot_id, &version))
+        let object_id = file_object_id(&self.purge.file_id);
+        Ok(activity_id(
+            self.purge.operation_id.as_str(),
+            &object_id,
+            "v1",
+        ))
     }
-}
-
-/// The snapshot version whose operation message names `operation`, if any is found.
-async fn purge_version<B: StorageBackend>(backend: &B, operation: &str) -> Option<String> {
-    let root = StorageRoot::open(backend).await.ok()?;
-    let object = root.open_object(SNAPSHOT_ROOT).await.ok()?;
-    version_history(object.inventory())
-        .into_iter()
-        .rev()
-        .find(|info| {
-            info.message
-                .as_deref()
-                .and_then(|m| parse_operation_message(m).ok().flatten())
-                .is_some_and(|record| record.operation_id == operation)
-        })
-        .map(|info| info.version.to_string())
 }
