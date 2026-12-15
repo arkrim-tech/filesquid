@@ -151,6 +151,7 @@ export class DriveActions {
    * @param mode Move or copy.
    * @param destination Resolved destination collection and optional folder, for moves.
    * @throws DestinationUnavailableError when copying or when destination moves are unavailable.
+   * @throws CrossLibraryMoveError when a destination belongs to another library.
    * @throws ApiError when the API refuses (including the four parent refusals of API-S-039).
    */
   moveOrCopy(

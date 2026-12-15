@@ -939,5 +939,5 @@
   "fileMoveParentNotAllowed": "Items cannot be moved into that destination. Choose an album or a folder inside one. Nothing was changed.",
   "fileMoveParentCycle": "A folder cannot be moved into itself or one of its own subfolders. Nothing was changed.",
   "fileMoveParentTooDeep": "Folders can be nested at most 16 levels deep. Nothing was changed. Choose a shallower destination.",
-  "fileMoveDifferentLibrary": "Photos can only be moved within the same library. Nothing was changed. Choose a destination in this library."
+  "fileMoveDifferentLibrary": "Items can only be moved within the same library. Nothing was changed. Choose a destination in this library."
 }

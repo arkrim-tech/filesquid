@@ -315,9 +315,9 @@ export function renameFailureText(error: unknown, labels: LabelTable): string {
 }
 
 /**
- * The words for a failed move or copy: the four `API-S-039` parent refusals (`parent_not_found`,
- * `parent_not_allowed`, `parent_cycle`, `parent_too_deep`), an unavailable destination, an
- * authorisation denial, a conflict, or the generic failure label. Pure.
+ * The words for a failed move or copy: a move across libraries, the four `API-S-039` parent
+ * refusals (`parent_not_found`, `parent_not_allowed`, `parent_cycle`, `parent_too_deep`), an
+ * unavailable destination, an authorisation denial, a conflict, or the generic failure label. Pure.
  *
  * @param error What the move or copy rejected with.
  * @param labels The active label table.

@@ -430,6 +430,7 @@ export { ClientViewSource, type ViewSource } from "./drive/source";
 export { singleOpenLibrary } from "./drive/library";
 export { MemoryViewSource } from "./drive/memory-source";
 export {
+  CrossLibraryMoveError,
   DestinationUnavailableError,
   DriveActions,
   UnavailableActionError,
