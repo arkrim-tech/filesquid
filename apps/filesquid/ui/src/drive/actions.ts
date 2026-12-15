@@ -59,6 +59,14 @@ export class DestinationUnavailableError extends Error {
   }
 }
 
+/** Raised when a move destination belongs to a different library than the item being moved. */
+export class CrossLibraryMoveError extends Error {
+  constructor() {
+    super("FileSquid cannot move items across libraries");
+    this.name = "CrossLibraryMoveError";
+  }
+}
+
 /** What a remove leaves behind: the text for the toast and a way to undo it. */
 export interface RemovalReceipt {
   /** The removed file's display name. */
@@ -156,7 +164,7 @@ export class DriveActions {
       throw new DestinationUnavailableError(mode, rows.length);
     }
     if (rows.some((row) => row.libraryId !== destination.library_id)) {
-      throw new DestinationUnavailableError(mode, rows.length);
+      throw new CrossLibraryMoveError();
     }
     return this.moveFiles(rows, destination, move.bind(this.files), onRowMoved);
   }

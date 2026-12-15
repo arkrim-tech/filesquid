@@ -944,6 +944,7 @@ export const REQUIRED_LABEL_KEYS = [
   "fileMoveParentNotAllowed",
   "fileMoveParentCycle",
   "fileMoveParentTooDeep",
+  "fileMoveDifferentLibrary",
 ] as const;
 
 /** One required label key. */

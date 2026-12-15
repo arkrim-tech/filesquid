@@ -428,7 +428,7 @@ export class ClientFileSource implements FileSource {
    * @param fileId The file UUID.
    * @param destination The target collection and optional folder path inside it.
    * @param options The file object's head as last read, and abort signal.
-   * @returns The version published.
+   * @returns The file's new location (`CollectionMove`) or the committed version (`FileCommit`).
    * @throws ApiError when the API refuses (including `parent_not_found`, `parent_not_allowed`,
    *   `parent_cycle`, `parent_too_deep`, and `conflict`).
    */

@@ -14,7 +14,11 @@ import {
   ClientAggregateDeletionSource,
   parseDeletionPreview,
 } from "../../src/drive/deletion-source";
-import { DestinationUnavailableError, DriveActions } from "../../src/drive/actions";
+import {
+  CrossLibraryMoveError,
+  DestinationUnavailableError,
+  DriveActions,
+} from "../../src/drive/actions";
 import { parseResolvedDestination } from "../../src/imports/destination-source";
 import { moveFailureText } from "../../src/files/ops";
 import { ClientFileSource } from "../../src/files/source";
@@ -226,7 +230,7 @@ describe("ClientAggregateDeletionSource (API-S-039)", () => {
     );
   });
 
-  it("rejects malformed deletion previews with negative, fractional, NaN, or inconsistent counts", () => {
+  it("rejects malformed deletion previews in parseDeletionPreview and ClientAggregateDeletionSource.preview", async () => {
     const base = {
       library_id: "lib-1",
       aggregate_id: "agg-1",
@@ -241,11 +245,27 @@ describe("ClientAggregateDeletionSource (API-S-039)", () => {
       TypeError,
     );
     expect(() => parseDeletionPreview({ ...base, other_aggregates_total: 0 })).toThrow(TypeError);
+    const overCap = Array.from({ length: 1001 }, (_, i) => ({
+      aggregate_id: `vc-${i}`,
+      title: `VC ${i}`,
+      kind: "virtual-collection",
+    }));
+    expect(() =>
+      parseDeletionPreview({ ...base, other_aggregates: overCap, other_aggregates_total: 1001 }),
+    ).toThrow(TypeError);
+
+    const badClient = {
+      request: vi.fn().mockResolvedValue({ ...base, file_count: -1 }),
+      command: vi.fn(),
+    };
+    await expect(
+      new ClientAggregateDeletionSource(badClient).preview("lib-1", "agg-1"),
+    ).rejects.toThrow(TypeError);
   });
 });
 
 describe("cross-library move guard and destination parsing", () => {
-  it("refuses a move whose resolved destination belongs to another library before sending", () => {
+  it("refuses a move whose resolved destination belongs to another library with CrossLibraryMoveError", () => {
     const collectionMove = vi.fn();
     const actions = new DriveActions({
       list: vi.fn(),
@@ -269,7 +289,10 @@ describe("cross-library move guard and destination parsing", () => {
         "move",
         { library_id: "lib-2", collection_id: "col-9", folder: null },
       ),
-    ).toThrow(DestinationUnavailableError);
+    ).toThrow(CrossLibraryMoveError);
+    expect(moveFailureText(new CrossLibraryMoveError(), LABELS)).toBe(
+      LABELS.fileMoveDifferentLibrary,
+    );
     expect(collectionMove).not.toHaveBeenCalled();
   });
 

@@ -84,9 +84,10 @@ function button(
   return out;
 }
 
-/** The focusable controls of a dialog, in order. */
+/** The focusable controls of a dialog, in order, excluding hidden controls. */
 function focusables(dialog: HTMLElement): HTMLElement[] {
-  const selector = "button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])";
+  const selector =
+    "button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex='-1']):not([hidden])";
   return [...dialog.querySelectorAll<HTMLElement>(selector)];
 }
 
@@ -611,6 +612,7 @@ export function deleteAggregateDialog(options: DeleteAggregateDialogOptions): Op
   let abort = new AbortController();
   const open = showDialog(options.layer, dialog, options.opener, cancel, () => abort.abort());
   const startPreview = () => {
+    cancel.focus();
     abort.abort();
     abort = new AbortController();
     retry.hidden = true;

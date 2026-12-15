@@ -24,7 +24,7 @@ Implemented Task `UI-F2.24` in `apps/filesquid/ui/` (plus matching white-label k
    - Wired destination resolution (`GET /api/v1/navigation/destination`, refusing empty/non-string `folder` values), cross-library destination guard in `DriveActions.moveOrCopy`, partial-commit view refresh on multi-row move failure, and `collectionMove` in `<fs-drive-view>` with per-object `expected_revision` on `POST /api/v1/files/moves`.
 
 5. **White-label label tables and BDD features (`src/theme/labels.ts`, `src/theme/labels.en.json`, `apps/imagesquid/src/theme/labels.en.json`, `tests/features/*.feature`):**
-   - Added all 15 new label keys to `REQUIRED_LABEL_KEYS`, FileSquid's default `labels.en.json`, and ImageSquid's `labels.en.json` (no new CSS tokens required; `tests/unit/distribution-tables.test.ts` passes).
+   - Added all 16 new label keys to `REQUIRED_LABEL_KEYS`, FileSquid's default `labels.en.json`, and ImageSquid's `labels.en.json` (no new CSS tokens required; `tests/unit/distribution-tables.test.ts` passes).
    - Added Gherkin scenarios to `tests/features/independent_local_library_and_ownership_F-001.feature` and `tests/features/albums_folders_and_navigation_F-004.feature`.
 
 ## UI-S-029 Recently deleted, collection deletion, restore, duplicate names, write refusals and their settings

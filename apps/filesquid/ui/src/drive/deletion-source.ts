@@ -96,7 +96,8 @@ export function parseDeletionPreview(value: unknown): DeletionPreview {
     !Array.isArray(value.other_aggregates) ||
     !value.other_aggregates.every(isOtherAggregate) ||
     !isCount(value.other_aggregates_total) ||
-    value.other_aggregates.length > value.other_aggregates_total
+    value.other_aggregates.length > value.other_aggregates_total ||
+    value.other_aggregates.length > DELETION_PREVIEW_OTHERS_CAP
   ) {
     throw new TypeError(`${PREVIEW_PATH} answered a value that breaks the contract`);
   }

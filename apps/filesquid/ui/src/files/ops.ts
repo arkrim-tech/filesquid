@@ -324,6 +324,9 @@ export function renameFailureText(error: unknown, labels: LabelTable): string {
  * @returns The text to show in the move dialog.
  */
 export function moveFailureText(error: unknown, labels: LabelTable): string {
+  if (error instanceof Error && error.name === "CrossLibraryMoveError") {
+    return labels.fileMoveDifferentLibrary;
+  }
   if (error instanceof Error && error.name === "DestinationUnavailableError") {
     return labels.fileMoveCopyUnavailable;
   }
