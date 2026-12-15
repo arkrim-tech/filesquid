@@ -44,13 +44,15 @@ export interface DriveRow {
   readonly node?: string;
   /** A folder's kind: collection or virtual collection. */
   readonly nodeKind?: components["schemas"]["ViewFolderKind"];
+  /** A folder or collection's aggregate UUID, when the host reports it (`collection_id`). */
+  readonly aggregateId?: string;
   /** Files inside a folder, when the host says how many. */
   readonly fileCount?: number;
   /** A file's id. */
   readonly fileId?: string;
   /** A file's own object, `urn:uuid:<file-id>`. */
   readonly objectId?: string;
-  /** The library holding the file, when the host says so (API gap: not in the view rows yet). */
+  /** The library holding the file or folder, when the host reports a single open library (API gap: not in the view rows yet). */
   readonly libraryId?: string;
   /** The media type of the original. */
   readonly mediaType?: string;
@@ -113,12 +115,15 @@ export interface DriveSummary {
  */
 export function driveRow(row: ViewRow, libraryId?: string): DriveRow {
   if (row.kind === "folder") {
+    const aggregateId = typeof row.collection_id === "string" ? row.collection_id : undefined;
     return {
       key: row.node,
       kind: "folder",
       name: row.name,
       node: row.node,
       nodeKind: row.node_kind,
+      ...(aggregateId ? { aggregateId } : {}),
+      ...(libraryId ? { libraryId } : {}),
     };
   }
   return {

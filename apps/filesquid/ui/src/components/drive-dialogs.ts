@@ -9,11 +9,13 @@
  * The builders only build and wire the DOM. What a submit does (the write, the refusal text)
  * is the view's decision, passed in as a callback that resolves or rejects.
  */
+import { newOperationId } from "../api/commands";
 import { MAX_DISPLAY_NAME_BYTES, formatSize, validateName, type NameProblem } from "../files/model";
-import { problemText, renameFailureText } from "../files/ops";
+import { moveFailureText, problemText, renameFailureText } from "../files/ops";
 import { formatLabel, type LabelTable } from "../theme/labels";
+import { DELETION_PREVIEW_OTHERS_CAP, type DeletionPreview } from "../drive/deletion-source";
 import type { DriveRow, ZipCheck } from "../drive/model";
-import { driveSummary, fileCountText } from "../drive/model";
+import { driveSummary, fileCountText, folderCountText } from "../drive/model";
 import type { TransferMode } from "../drive/actions";
 import { DestinationUnavailableError } from "../drive/actions";
 import type { FsDestinationPicker } from "./fs-destination-picker";
@@ -25,6 +27,9 @@ export const STYLE = `
   .dialog.rename { inline-size: min(35rem, 100%); min-block-size: 15.625rem; }
   .dialog.zip { inline-size: min(40rem, 100%); block-size: 32.5rem; }
   .dialog.move { inline-size: min(37.5rem, 100%); block-size: 40rem; grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto; }
+  .dialog.delete-aggregate { inline-size: min(37.5rem, 100%); }
+  .preview-body { display: grid; gap: var(--fs-space-2); }
+  .preview-others { display: grid; gap: var(--fs-space-1); max-block-size: 12rem; overflow-y: auto; margin: 0; padding-inline-start: var(--fs-space-4); font-size: var(--fs-font-size-small); color: var(--fs-on-surface); }
   .dialog.rename .dialog-title { font-size: var(--fs-font-size-title); }
   .dialog label { display: grid; gap: var(--fs-space-1); font-size: var(--fs-font-size-small); font-weight: 600; color: var(--fs-on-surface-variant); }
   .dialog .note, .dialog .names { margin: 0; font-size: var(--fs-font-size-small); color: var(--fs-on-surface-variant); }
@@ -72,16 +77,17 @@ function node<K extends keyof HTMLElementTagNameMap>(
 function button(
   className: string,
   text: string,
-  kind: "primary" | "secondary" | "ghost" = "secondary",
+  kind: "primary" | "secondary" | "ghost" | "destructive" = "secondary",
 ): HTMLButtonElement {
   const out = node("button", `${className} button large ${kind}`, text);
   out.type = "button";
   return out;
 }
 
-/** The focusable controls of a dialog, in order. */
+/** The focusable controls of a dialog, in order, excluding hidden controls. */
 function focusables(dialog: HTMLElement): HTMLElement[] {
-  const selector = "button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])";
+  const selector =
+    "button:not([disabled]):not([hidden]), input:not([disabled]):not([hidden]), [tabindex]:not([tabindex='-1']):not([hidden])";
   return [...dialog.querySelectorAll<HTMLElement>(selector)];
 }
 
@@ -118,6 +124,7 @@ export function showDialog(
   dialog: HTMLElement,
   opener: HTMLElement | null,
   initial?: HTMLElement,
+  onClose?: () => void,
 ): OpenDialog {
   const scrim = node("div", "scrim");
   scrim.append(dialog);
@@ -126,6 +133,7 @@ export function showDialog(
   const close = () => {
     if (closed) return;
     closed = true;
+    onClose?.();
     scrim.remove();
     opener?.focus();
   };
@@ -509,10 +517,162 @@ async function runMove(parts: MoveParts): Promise<void> {
   } catch (failure) {
     const unavailable = failure instanceof DestinationUnavailableError;
     if (!unavailable) console.warn("FileSquid could not move or copy", failure);
-    const { labels } = parts.options;
-    parts.error.textContent = unavailable
-      ? labels.fileMoveCopyUnavailable
-      : labels.fileActionFailed;
+    parts.error.textContent = moveFailureText(failure, parts.options.labels);
+  }
+}
+
+/** What the aggregate deletion confirmation dialog needs (UI-F2.24, API-S-039). */
+export interface DeleteAggregateDialogOptions {
+  /** The active label table. */
+  readonly labels: LabelTable;
+  /** The folder or collection row being deleted. */
+  readonly row: DriveRow;
+  /** BCP 47 tag for numbers. */
+  readonly locale: string;
+  /** The control that opened the dialog. */
+  readonly opener: HTMLElement | null;
+  /** Where the dialog is shown. */
+  readonly layer: HTMLElement;
+  /** Reads the deletion preview; aborted when the dialog closes. */
+  readonly loadPreview: (signal: AbortSignal) => Promise<DeletionPreview>;
+  /** Sends the confirmed deletion command with a stable idempotency key; resolves when done. */
+  readonly confirm: (operationId: string) => Promise<void>;
+}
+
+/** Render the loaded deletion preview into `container`. */
+function renderDeletionPreview(
+  container: HTMLElement,
+  preview: DeletionPreview,
+  name: string,
+  labels: LabelTable,
+  locale: string,
+): void {
+  const counts = node(
+    "p",
+    "note",
+    formatLabel(labels.fileDeletePreviewCounts, {
+      files: fileCountText(preview.file_count, labels, locale),
+      folders: folderCountText(preview.aggregate_count, labels, locale),
+      name,
+    }),
+  );
+  const parts: HTMLElement[] = [counts];
+  if (preview.other_aggregates.length > 0) {
+    parts.push(node("p", "section-label", labels.fileDeletePreviewOthersTitle));
+    const list = node("ul", "preview-others");
+    for (const ref of preview.other_aggregates) {
+      list.append(node("li", "", ref.title));
+    }
+    parts.push(list);
+  } else {
+    parts.push(node("p", "note", labels.fileDeletePreviewOthersNone));
+  }
+  const truncated =
+    preview.other_aggregates_total > DELETION_PREVIEW_OTHERS_CAP ||
+    preview.other_aggregates_total > preview.other_aggregates.length;
+  if (truncated) {
+    parts.push(
+      node(
+        "p",
+        "note",
+        formatLabel(labels.fileDeletePreviewOthersTruncated, {
+          total: preview.other_aggregates_total.toLocaleString(locale),
+        }),
+      ),
+    );
+  }
+  container.replaceChildren(...parts);
+}
+
+/**
+ * Open the aggregate deletion warning dialog (UI-F2.24, API-S-039, ADR 042 Decision 8):
+ * shows the counts of affected files and folders and lists every other aggregate (virtual
+ * collection) those files are members of, stating when cut at 1,000 with the total. Delete
+ * stays disabled until the preview loads; Cancel sends no delete and aborts any in-flight preview.
+ *
+ * @param options Labels, row, locale, opener, layer, preview loader and confirm callback.
+ * @returns The open dialog.
+ */
+export function deleteAggregateDialog(options: DeleteAggregateDialogOptions): OpenDialog {
+  const { labels, row } = options;
+  const title = formatLabel(labels.fileDeleteAggregateTitle, { name: row.name });
+  const { dialog } = frame("delete-aggregate", title);
+  const body = node("div", "preview-body");
+  const error = node("p", "form-error");
+  error.setAttribute("role", "alert");
+  const cancel = button("cancel", labels.fileCancel);
+  const retry = button("retry-preview", labels.stateRetry);
+  retry.hidden = true;
+  const confirm = button("confirm-delete", labels.fileDeleteConfirm, "destructive");
+  confirm.setAttribute("disabled", "");
+  const actions = node("div", "dialog-actions");
+  actions.append(cancel, retry, confirm);
+  dialog.append(body, error, actions);
+  const operationId = newOperationId();
+  let abort = new AbortController();
+  const open = showDialog(options.layer, dialog, options.opener, cancel, () => abort.abort());
+  const startPreview = () => {
+    cancel.focus();
+    abort.abort();
+    abort = new AbortController();
+    retry.hidden = true;
+    error.textContent = "";
+    confirm.setAttribute("disabled", "");
+    body.replaceChildren(node("p", "note", labels.fileDeletePreviewLoading));
+    void loadAggregatePreview(options, abort.signal, body, error, confirm, retry);
+  };
+  cancel.addEventListener("click", () => open.close());
+  retry.addEventListener("click", startPreview);
+  confirm.addEventListener(
+    "click",
+    () => void runDeleteAggregate(confirm, error, options, operationId, open),
+  );
+  startPreview();
+  return open;
+}
+
+/** Fetch the preview and update the dialog unless aborted. */
+async function loadAggregatePreview(
+  options: DeleteAggregateDialogOptions,
+  signal: AbortSignal,
+  body: HTMLElement,
+  error: HTMLElement,
+  confirm: HTMLButtonElement,
+  retry: HTMLButtonElement,
+): Promise<void> {
+  try {
+    const preview = await options.loadPreview(signal);
+    if (signal.aborted) return;
+    renderDeletionPreview(body, preview, options.row.name, options.labels, options.locale);
+    retry.hidden = true;
+    confirm.removeAttribute("disabled");
+  } catch (failure) {
+    if (signal.aborted) return;
+    console.warn("FileSquid could not load deletion preview", failure);
+    body.replaceChildren();
+    error.textContent = options.labels.fileDeletePreviewFailed;
+    retry.hidden = false;
+  }
+}
+
+/** Submit the confirmed aggregate deletion; keep the dialog open on failure. */
+async function runDeleteAggregate(
+  confirm: HTMLButtonElement,
+  error: HTMLElement,
+  options: DeleteAggregateDialogOptions,
+  operationId: string,
+  open: OpenDialog,
+): Promise<void> {
+  if (confirm.hasAttribute("disabled")) return;
+  confirm.setAttribute("disabled", "");
+  error.textContent = "";
+  try {
+    await options.confirm(operationId);
+    open.close();
+  } catch (failure) {
+    console.warn("FileSquid could not delete the aggregate", failure);
+    error.textContent = options.labels.fileActionFailed;
+    confirm.removeAttribute("disabled");
   }
 }
 

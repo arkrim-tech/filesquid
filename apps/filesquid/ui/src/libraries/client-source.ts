@@ -76,7 +76,12 @@ const HTTP_CONFLICT = 409;
  * @throws TypeError for any other outcome than `kind`, or one without a result.
  */
 function resultOf(answer: CommandAnswer, path: string, kind: "committed" | "pending"): unknown {
-  if (answer.kind === "conflict") throw new ApiError(HTTP_CONFLICT, path, { code: "conflict" });
+  if (answer.kind === "conflict") {
+    throw new ApiError(HTTP_CONFLICT, path, {
+      code: "conflict",
+      ...(answer.sub_code ? { sub_code: answer.sub_code } : {}),
+    });
+  }
   if (answer.kind !== kind || answer.result === undefined || answer.result === null) {
     throw new TypeError(`${path} answered ${answer.kind}, not a ${kind} result`);
   }

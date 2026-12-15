@@ -923,5 +923,21 @@
   "jobsRefused": "The job did not accept that. Nothing was changed.",
   "jobsFooter": "Uploading · {done} of {total}",
   "jobsDetailJobFailed": "{done} of {total} photos · failed",
-  "jobsDetailJobFailedCode": "{done} of {total} photos · failed: {error_code}"
+  "jobsDetailJobFailedCode": "{done} of {total} photos · failed: {error_code}",
+  "libraryLayoutUnsupported": "This library was made by a development build of ImageSquid. It cannot be opened by this version and must be created again. Nothing in the folder was changed.",
+  "libraryChooseAnotherFolder": "Choose another folder",
+  "fileDeleteAggregateTitle": "Delete {name}?",
+  "fileDeleteConfirm": "Delete",
+  "fileDeletePreviewLoading": "Checking what will be deleted…",
+  "fileDeletePreviewCounts": "{files} and {folders} will be deleted with {name}.",
+  "fileDeletePreviewOthersTitle": "Also listed in these galleries:",
+  "fileDeletePreviewOthersNone": "No other galleries list these photos.",
+  "fileDeletePreviewOthersTruncated": "The list is cut at 1,000. {total} galleries list these photos.",
+  "fileDeletePreviewFailed": "Could not check what will be deleted. Nothing was changed.",
+  "fileDeletedAggregate": "{name} deleted.",
+  "fileMoveParentNotFound": "The destination folder or album is no longer in this library. Nothing was changed. Choose another and try again.",
+  "fileMoveParentNotAllowed": "Items cannot be moved into that destination. Choose an album or a folder inside one. Nothing was changed.",
+  "fileMoveParentCycle": "A folder cannot be moved into itself or one of its own subfolders. Nothing was changed.",
+  "fileMoveParentTooDeep": "Folders can be nested at most 16 levels deep. Nothing was changed. Choose a shallower destination.",
+  "fileMoveDifferentLibrary": "Items can only be moved within the same library. Nothing was changed. Choose a destination in this library."
 }

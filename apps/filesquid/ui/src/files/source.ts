@@ -13,6 +13,10 @@
  */
 import { ApiError, type ContentHandleRequest, type FileSquidClient } from "../api/client";
 import { commandEnvelope, type ByteRange, type CommandAnswer } from "../api/commands";
+import type { components } from "../api/schema";
+
+/** Result of `POST /api/v1/files/moves` (`FileCommit` or `CollectionMove`). */
+export type FileMoveResult = NonNullable<components["schemas"]["FileMoveOutcome"]["result"]>;
 import type {
   FileCommit,
   FileDetails,
@@ -100,6 +104,13 @@ export interface FileSource {
   createFolder(object: ObjectRef, path: string, options: WriteOptions): Promise<FolderAnswer>;
   /** Move one file or folder, or rename a folder; commits one version. Writes. */
   move(object: ObjectRef, from: string, to: string, options: WriteOptions): Promise<FileCommit>;
+  /** Move a file into another collection or folder (API-S-011, API-S-039). Writes. */
+  collectionMove?(
+    library: LibraryRef,
+    fileId: string,
+    destination: { readonly collection_id: string; readonly folder?: string | null },
+    options: WriteOptions,
+  ): Promise<FileMoveResult>;
   /** Set a file's display name and nothing else; commits one version of its record. Writes. */
   rename(
     library: LibraryRef,
@@ -150,7 +161,12 @@ const UPLOAD_PATH = "/api/v1/files/upload";
  * @throws TypeError for any other outcome, or a committed one without a result.
  */
 function committedResult<T>(answer: CommandAnswer<T>, path: string): T {
-  if (answer.kind === "conflict") throw new ApiError(409, path, { code: "conflict" });
+  if (answer.kind === "conflict") {
+    throw new ApiError(409, path, {
+      code: "conflict",
+      ...(answer.sub_code ? { sub_code: answer.sub_code } : {}),
+    });
+  }
   if (answer.kind !== "committed" || answer.result === undefined || answer.result === null) {
     throw new TypeError(`${path} answered ${answer.kind}, not a committed result`);
   }
@@ -401,6 +417,34 @@ export class ClientFileSource implements FileSource {
    */
   move(object: ObjectRef, from: string, to: string, options: WriteOptions): Promise<FileCommit> {
     return this.send<FileCommit>("moves", { ...bodyOf(object), from, to }, options);
+  }
+
+  /**
+   * Move a file into another collection or folder with `POST /api/v1/files/moves`
+   * (API-S-011 Destination, API-S-039 Parent links), carrying the moved file object's head
+   * version as `expected_revision`. Network I/O; commits one version of the file's record.
+   *
+   * @param library The library.
+   * @param fileId The file UUID.
+   * @param destination The target collection and optional folder path inside it.
+   * @param options The file object's head as last read, and abort signal.
+   * @returns The file's new location (`CollectionMove`) or the committed version (`FileCommit`).
+   * @throws ApiError when the API refuses (including `parent_not_found`, `parent_not_allowed`,
+   *   `parent_cycle`, `parent_too_deep`, and `conflict`).
+   */
+  collectionMove(
+    library: LibraryRef,
+    fileId: string,
+    destination: { readonly collection_id: string; readonly folder?: string | null },
+    options: WriteOptions,
+  ): Promise<FileMoveResult> {
+    const body = {
+      library_id: library.library_id,
+      file_id: fileId,
+      collection_id: destination.collection_id,
+      ...(destination.folder ? { folder: destination.folder } : {}),
+    };
+    return this.send<FileMoveResult>("moves", body, options);
   }
 
   /**

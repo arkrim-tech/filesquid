@@ -88,7 +88,13 @@ export const LIBRARY_ID = "lib-1";
 /** A contract `ViewRow` for a row of the fixture. */
 export function viewRow(row: DriveRow): Record<string, unknown> {
   if (row.kind === "folder") {
-    return { kind: "folder", node: row.node, node_kind: row.nodeKind, name: row.name };
+    return {
+      kind: "folder",
+      node: row.node,
+      node_kind: row.nodeKind,
+      name: row.name,
+      collection_id: row.aggregateId ?? null,
+    };
   }
   return {
     kind: "file",

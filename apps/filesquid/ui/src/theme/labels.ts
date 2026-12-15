@@ -929,6 +929,22 @@ export const REQUIRED_LABEL_KEYS = [
   "jobsFooter",
   "jobsDetailJobFailed",
   "jobsDetailJobFailedCode",
+  "libraryLayoutUnsupported",
+  "libraryChooseAnotherFolder",
+  "fileDeleteAggregateTitle",
+  "fileDeleteConfirm",
+  "fileDeletePreviewLoading",
+  "fileDeletePreviewCounts",
+  "fileDeletePreviewOthersTitle",
+  "fileDeletePreviewOthersNone",
+  "fileDeletePreviewOthersTruncated",
+  "fileDeletePreviewFailed",
+  "fileDeletedAggregate",
+  "fileMoveParentNotFound",
+  "fileMoveParentNotAllowed",
+  "fileMoveParentCycle",
+  "fileMoveParentTooDeep",
+  "fileMoveDifferentLibrary",
 ] as const;
 
 /** One required label key. */

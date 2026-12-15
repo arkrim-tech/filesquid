@@ -341,7 +341,23 @@ export class FsLibraryStart extends HTMLElement {
     const reason = tagged ? error.reason : error;
     console.warn(`FileSquid library step ${action} did not finish`, reason);
     const online = (options.online ?? browserOnline)();
-    this.feedback?.fail(libraryFailure(reason, action, options.labels, online));
+    const failure = libraryFailure(reason, action, options.labels, online);
+    if (failure.kind === "unsupported-layout") {
+      const retryFlow: Flow = this.progress?.flow === "recover" ? "recover" : "open";
+      this.progress = undefined;
+      this.feedback?.fail(failure, {
+        onCreate: () => {
+          this.feedback?.clear();
+          void this.press("create");
+        },
+        onChooseAnother: () => {
+          this.feedback?.clear();
+          void this.run(retryFlow);
+        },
+      });
+      return;
+    }
+    this.feedback?.fail(failure);
   }
 }
 

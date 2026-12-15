@@ -22,12 +22,16 @@ export type CommandOutcome = components["schemas"]["CommandOutcome"];
 export type CommandOutcomeKind = components["schemas"]["CommandOutcomeKind"];
 /** Module error carried by an `error` outcome, generated from the API contract. */
 export type PortError = components["schemas"]["PortError"];
+/** Rule sub-code of a refusal, generated from the API contract. */
+export type CommandSubCode = components["schemas"]["ErrorSubCode"];
 /**
  * A command answer: the outcome and, on routes that answer one (the file write routes of
- * API-F2.13), `result`, what a `committed` command made. `result` is absent when the answer
- * carries none.
+ * API-F2.13), `result`, what a `committed` command made, or `sub_code` on a 409 conflict refusal.
  */
-export type CommandAnswer<T = unknown> = CommandOutcome & { readonly result?: T | null };
+export type CommandAnswer<T = unknown> = CommandOutcome & {
+  readonly result?: T | null;
+  readonly sub_code?: CommandSubCode;
+};
 
 /** What a caller supplies to build a {@link CommandEnvelope}. */
 export interface EnvelopeInput {
@@ -168,11 +172,20 @@ export function commandOutcome(value: unknown, operationId: string): CommandAnsw
  * The outcome for a command the API refused with HTTP 409 `conflict`. Pure.
  *
  * @param operationId The id the command was sent with.
+ * @param subCode The rule sub-code carried by the 409 body, when the route named one.
  * @returns A `conflict` outcome; the caller rereads and decides again.
  */
-export function conflictOutcome(operationId: string): CommandOutcome {
+export function conflictOutcome<T = never>(
+  operationId: string,
+  subCode?: CommandSubCode,
+): CommandAnswer<T> {
   requireText("operation_id", operationId);
-  return { operation_id: operationId, kind: "conflict", error: null };
+  return {
+    operation_id: operationId,
+    kind: "conflict",
+    error: null,
+    ...(subCode ? { sub_code: subCode } : {}),
+  };
 }
 
 /**
