@@ -737,6 +737,7 @@ export class FsDriveView extends HTMLElement {
   /** Whether a folder or collection row can be deleted through the aggregate deletion preview. */
   private canRemoveFolder(row: DriveRow): boolean {
     return (
+      this.actions !== undefined &&
       this.options?.deletions !== undefined &&
       row.kind === "folder" &&
       row.nodeKind !== "virtual_collection" &&
@@ -931,7 +932,8 @@ export class FsDriveView extends HTMLElement {
   private removeFolder(row: DriveRow, opener: HTMLElement | null): void {
     const options = this.options as DriveViewOptions;
     const deletions = options.deletions;
-    if (!deletions || !this.canRemoveFolder(row)) return;
+    const actions = this.actions;
+    if (!deletions || !actions || !this.canRemoveFolder(row)) return;
     const libraryId = row.libraryId as string;
     const aggregateId = row.aggregateId as string;
     const kind = row.nodeKind === "collection" ? "collection" : "folder";
@@ -943,11 +945,9 @@ export class FsDriveView extends HTMLElement {
       opener: opener ?? this.activeControl(),
       layer: this.piece(".layer"),
       loadPreview: (signal) => deletions.preview(libraryId, aggregateId, { signal }),
-      confirm: async () => {
-        const revision = this.actions
-          ? await this.actions.aggregateHead(libraryId, aggregateId)
-          : "v1";
-        await deletions.deleteAggregate(libraryId, aggregateId, revision, { kind });
+      confirm: async (operationId) => {
+        const revision = await actions.aggregateHead(libraryId, aggregateId);
+        await deletions.deleteAggregate(libraryId, aggregateId, revision, { kind, operationId });
         this.showDeletedAggregateToast(row.name);
         await this.afterWrite();
       },
@@ -991,8 +991,14 @@ export class FsDriveView extends HTMLElement {
               folder: lookup.folder ?? null,
             }
           : undefined;
-        await actions.moveOrCopy(rows, mode, resolved);
-        await this.afterWrite();
+        let movedAny = false;
+        try {
+          await actions.moveOrCopy(rows, mode, resolved, () => {
+            movedAny = true;
+          });
+        } finally {
+          if (movedAny) await this.afterWrite();
+        }
       },
     });
   }

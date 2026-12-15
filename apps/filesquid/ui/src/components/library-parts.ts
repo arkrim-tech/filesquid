@@ -251,13 +251,23 @@ export class Feedback {
     this.root.append(this.states, this.status, this.alert, this.alertActions);
   }
 
-  /** Empty every region. */
+  /** Empty every region; preserve focus on the feedback container if an alert action had focus. */
   clear(): void {
+    const rootNode = this.root.getRootNode();
+    const active =
+      rootNode instanceof ShadowRoot || rootNode instanceof Document
+        ? rootNode.activeElement
+        : null;
+    const actionHadFocus = active !== null && this.alertActions.contains(active);
     this.states.hidden = true;
     this.status.textContent = "";
     this.alert.textContent = "";
     this.alertActions.replaceChildren();
     this.alertActions.hidden = true;
+    if (actionHadFocus) {
+      this.root.tabIndex = -1;
+      focusElement(this.root);
+    }
   }
 
   /**
@@ -316,6 +326,7 @@ export class Feedback {
         choose.addEventListener("click", () => actions.onChooseAnother());
         this.alertActions.replaceChildren(create, choose);
         this.alertActions.hidden = false;
+        focusElement(create);
       }
       return;
     }

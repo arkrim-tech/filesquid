@@ -52,7 +52,7 @@ export interface DriveRow {
   readonly fileId?: string;
   /** A file's own object, `urn:uuid:<file-id>`. */
   readonly objectId?: string;
-  /** The library holding the file, when the host says so (API gap: not in the view rows yet). */
+  /** The library holding the file or folder, when the host reports a single open library (API gap: not in the view rows yet). */
   readonly libraryId?: string;
   /** The media type of the original. */
   readonly mediaType?: string;

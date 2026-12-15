@@ -385,9 +385,9 @@ export function errorBody(value: unknown): Partial<ApiErrorBody> {
  * @returns The contract fields found.
  */
 async function readErrorBody(response: Response): Promise<Partial<ApiErrorBody>> {
-  const text = await response.text();
-  if (text.trim() === "") return {};
   try {
+    const text = await response.text();
+    if (text.trim() === "") return {};
     return errorBody(JSON.parse(text));
   } catch (error) {
     // The parser's message can quote the body, so only its kind and the status are logged.

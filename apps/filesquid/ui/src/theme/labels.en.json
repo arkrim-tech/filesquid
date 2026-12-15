@@ -934,8 +934,6 @@
   "fileDeletePreviewOthersTruncated": "The list is cut at 1,000. {total} virtual collections list these files.",
   "fileDeletePreviewFailed": "Could not check what will be deleted. Nothing was changed.",
   "fileDeletedAggregate": "{name} deleted.",
-  "fileFolderCountOne": "{count} folder",
-  "fileFolderCountOther": "{count} folders",
   "fileMoveParentNotFound": "The destination folder or collection is no longer in this library. Nothing was changed. Choose another and try again.",
   "fileMoveParentNotAllowed": "Items cannot be moved into that destination. Choose a collection or a folder inside one. Nothing was changed.",
   "fileMoveParentCycle": "A folder cannot be moved into itself or one of its own subfolders. Nothing was changed.",

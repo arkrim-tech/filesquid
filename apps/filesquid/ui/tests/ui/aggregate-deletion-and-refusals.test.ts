@@ -96,6 +96,7 @@ describe("<fs-library-start> unsupported-layout refusal (library_layout_unsuppor
     );
     expect(createAction.textContent).toBe(LABELS.libraryCreate);
     expect(chooseAction.textContent).toBe(LABELS.libraryChooseAnotherFolder);
+    expect(page.shadowRoot?.activeElement).toBe(createAction);
     expect(one<HTMLElement>(page, "fs-states").hasAttribute("hidden")).toBe(true);
 
     choose.mockResolvedValueOnce({ outcome: "cancelled" });
@@ -104,6 +105,63 @@ describe("<fs-library-start> unsupported-layout refusal (library_layout_unsuppor
     expect(choose).toHaveBeenCalledTimes(2);
     expect(choose).toHaveBeenLastCalledWith("open");
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses recover with library_layout_unsupported and restarts recover with rebuild on Choose another folder", async () => {
+    const source = new FakeLibrarySource();
+    source.recent = vi.fn().mockResolvedValue({
+      libraries: [
+        {
+          library_id: "lib-existing",
+          name: "Existing",
+          last_opened_at: "2026-12-10T00:00:00Z",
+          free_bytes: 1000,
+          free_bytes_reason: null,
+          open: true,
+        },
+      ],
+    });
+    const choose = vi
+      .fn()
+      .mockResolvedValueOnce({ outcome: "chosen", location_id: "loc-old" })
+      .mockResolvedValueOnce({ outcome: "chosen", location_id: "loc-new" });
+    source.chooseLocation = choose;
+    const open = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError(409, "/api/v1/libraries/openings", {
+          code: "conflict",
+          sub_code: "library_layout_unsupported",
+        }),
+      )
+      .mockResolvedValueOnce({
+        library_id: "lib-recovered",
+        ocfl_version: "1.1",
+        object_count: 3,
+        revision: "v1",
+      });
+    source.open = open;
+    const rebuild = vi.fn().mockResolvedValue({ job_id: "job-1", started: true });
+    source.rebuild = rebuild;
+    const navigate = vi.fn();
+
+    const page = document.createElement("fs-library-start") as FsLibraryStart;
+    page.configure({ labels: LABELS, source, registry: new LibraryRegistry(), navigate });
+    document.body.append(page);
+    await flush();
+
+    one<HTMLButtonElement>(page, 'button[data-action="recover"]').click();
+    await flush();
+    await flush();
+
+    one<HTMLButtonElement>(page, 'button[data-action="choose-another-folder"]').click();
+    await flush();
+    await flush();
+    await flush();
+
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(rebuild).toHaveBeenCalledWith("lib-recovered", "v1");
+    expect(navigate).toHaveBeenCalledWith("#/library/lib-recovered/recover/job-1");
   });
 
   it("Create library button starts the create flow", async () => {
@@ -226,7 +284,9 @@ describe("<fs-drive-view> deletion warning on built remove control (UI-F2.8, API
     await flush();
 
     const dialog = one<HTMLElement>(view, '[role="dialog"]');
+    const cancelBtn = one<HTMLButtonElement>(view, '[role="dialog"] button.cancel');
     const confirmBtn = one<HTMLButtonElement>(view, '[role="dialog"] button.confirm-delete');
+    expect(view.shadowRoot?.activeElement).toBe(cancelBtn);
     expect(confirmBtn.disabled).toBe(true);
     expect(dialog.textContent).toContain(LABELS.fileDeletePreviewLoading);
 
@@ -307,13 +367,22 @@ describe("<fs-drive-view> deletion warning on built remove control (UI-F2.8, API
     expect(view.shadowRoot?.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it("keeps Delete disabled and shows an error when the preview fails", async () => {
+  it("keeps Delete disabled on preview failure, offers Try again, and recovers when retry succeeds", async () => {
+    const preview = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError(503, "/api/v1/recently-deleted/deletion-preview", { code: "unavailable" }),
+      )
+      .mockResolvedValueOnce({
+        library_id: "lib-1",
+        aggregate_id: "col-uuid-1",
+        file_count: 2,
+        aggregate_count: 1,
+        other_aggregates: [],
+        other_aggregates_total: 0,
+      });
     const deletions: AggregateDeletionSource = {
-      preview: vi
-        .fn()
-        .mockRejectedValue(
-          new ApiError(503, "/api/v1/recently-deleted/deletion-preview", { code: "unavailable" }),
-        ),
+      preview,
       deleteAggregate: vi.fn(),
     };
     const files = {
@@ -331,13 +400,113 @@ describe("<fs-drive-view> deletion warning on built remove control (UI-F2.8, API
     await flush();
     await flush();
 
-    expect(one<HTMLButtonElement>(view, '[role="dialog"] button.confirm-delete').disabled).toBe(
-      true,
-    );
+    const confirmBtn = one<HTMLButtonElement>(view, '[role="dialog"] button.confirm-delete');
+    const retryBtn = one<HTMLButtonElement>(view, '[role="dialog"] button.retry-preview');
+    expect(confirmBtn.disabled).toBe(true);
+    expect(retryBtn.hidden).toBe(false);
     expect(one<HTMLElement>(view, '[role="dialog"] .form-error').textContent).toBe(
       LABELS.fileDeletePreviewFailed,
     );
+
+    retryBtn.click();
+    await flush();
+    await flush();
+    expect(confirmBtn.disabled).toBe(false);
+    expect(retryBtn.hidden).toBe(true);
     expect(deletions.deleteAggregate).not.toHaveBeenCalled();
+  });
+
+  it("keeps dialog open on confirmed-delete failure, re-enables Delete, and reuses operationId on retry", async () => {
+    const deleteAggregate = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError(409, "/api/v1/recently-deleted/commands", { code: "conflict" }),
+      )
+      .mockResolvedValueOnce({ operation_id: "op-ok", kind: "committed", error: null });
+    const deletions: AggregateDeletionSource = {
+      preview: vi.fn().mockResolvedValue({
+        library_id: "lib-1",
+        aggregate_id: "col-uuid-1",
+        file_count: 1,
+        aggregate_count: 0,
+        other_aggregates: [],
+        other_aggregates_total: 0,
+      }),
+      deleteAggregate,
+    };
+    const files = {
+      list: vi.fn().mockResolvedValue({ version: "v5", entries: [], next_cursor: null }),
+      rename: vi.fn(),
+      remove: vi.fn(),
+      restore: vi.fn(),
+    };
+    const view = makeDriveView({ rows: [folderRow], deletions, files });
+    await flush();
+
+    one<HTMLButtonElement>(view, ".row button.actions").click();
+    await flush();
+    menuItem(view, LABELS.fileRemove).click();
+    await flush();
+    await flush();
+
+    const confirmBtn = one<HTMLButtonElement>(view, '[role="dialog"] button.confirm-delete');
+    confirmBtn.click();
+    await flush();
+    await flush();
+
+    expect(view.shadowRoot?.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(one<HTMLElement>(view, '[role="dialog"] .form-error').textContent).toBe(
+      LABELS.fileActionFailed,
+    );
+    expect(confirmBtn.disabled).toBe(false);
+
+    confirmBtn.click();
+    await flush();
+    await flush();
+
+    expect(deleteAggregate).toHaveBeenCalledTimes(2);
+    const firstOp = (deleteAggregate.mock.calls[0]?.[3] as { operationId?: string } | undefined)
+      ?.operationId;
+    const secondOp = (deleteAggregate.mock.calls[1]?.[3] as { operationId?: string } | undefined)
+      ?.operationId;
+    expect(typeof firstOp).toBe("string");
+    expect(secondOp).toBe(firstOp);
+    expect(view.shadowRoot?.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it("aborts an in-flight preview request on Escape and on disconnect", async () => {
+    const signals: AbortSignal[] = [];
+    const deletions: AggregateDeletionSource = {
+      preview: vi.fn((_lib, _agg, opts) => {
+        if (opts?.signal) signals.push(opts.signal);
+        return new Promise<DeletionPreview>(() => undefined);
+      }),
+      deleteAggregate: vi.fn(),
+    };
+    const files = {
+      list: vi.fn(),
+      rename: vi.fn(),
+      remove: vi.fn(),
+      restore: vi.fn(),
+    };
+    const view = makeDriveView({ rows: [folderRow], deletions, files });
+    await flush();
+
+    one<HTMLButtonElement>(view, ".row button.actions").click();
+    await flush();
+    menuItem(view, LABELS.fileRemove).click();
+    await flush();
+
+    const dialog = one<HTMLElement>(view, '[role="dialog"]');
+    dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(signals[0]?.aborted).toBe(true);
+
+    one<HTMLButtonElement>(view, ".row button.actions").click();
+    await flush();
+    menuItem(view, LABELS.fileRemove).click();
+    await flush();
+    view.remove();
+    expect(signals[1]?.aborted).toBe(true);
   });
 });
 

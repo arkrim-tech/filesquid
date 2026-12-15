@@ -93,7 +93,7 @@ export function viewRow(row: DriveRow): Record<string, unknown> {
       node: row.node,
       node_kind: row.nodeKind,
       name: row.name,
-      ...(row.aggregateId ? { collection_id: row.aggregateId } : {}),
+      collection_id: row.aggregateId ?? null,
     };
   }
   return {

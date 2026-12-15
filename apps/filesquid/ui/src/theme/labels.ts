@@ -940,8 +940,6 @@ export const REQUIRED_LABEL_KEYS = [
   "fileDeletePreviewOthersTruncated",
   "fileDeletePreviewFailed",
   "fileDeletedAggregate",
-  "fileFolderCountOne",
-  "fileFolderCountOther",
   "fileMoveParentNotFound",
   "fileMoveParentNotAllowed",
   "fileMoveParentCycle",

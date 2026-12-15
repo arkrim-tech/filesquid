@@ -149,12 +149,16 @@ export class DriveActions {
     rows: readonly DriveRow[],
     mode: TransferMode,
     destination?: MoveDestination,
+    onRowMoved?: () => void,
   ): Promise<void> {
     const move = this.files.collectionMove;
     if (mode !== "move" || !destination || !move) {
       throw new DestinationUnavailableError(mode, rows.length);
     }
-    return this.moveFiles(rows, destination, move.bind(this.files));
+    if (rows.some((row) => row.libraryId !== destination.library_id)) {
+      throw new DestinationUnavailableError(mode, rows.length);
+    }
+    return this.moveFiles(rows, destination, move.bind(this.files), onRowMoved);
   }
 
   /** Move each file to `destination`, sending its own object's head version as expected_revision. */
@@ -162,6 +166,7 @@ export class DriveActions {
     rows: readonly DriveRow[],
     destination: MoveDestination,
     move: NonNullable<DriveFiles["collectionMove"]>,
+    onRowMoved?: () => void,
   ): Promise<void> {
     for (const row of rows) {
       const target = objectOf(row);
@@ -172,6 +177,7 @@ export class DriveActions {
         { collection_id: destination.collection_id, folder: destination.folder },
         { revision: head.version },
       );
+      onRowMoved?.();
     }
   }
 

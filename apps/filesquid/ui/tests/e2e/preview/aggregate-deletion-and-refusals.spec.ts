@@ -133,10 +133,14 @@ for (const scheme of SCHEMES) {
       expect(errors).toEqual([]);
     });
 
-    test("deletion warning dialog on built remove control: preview, truncation over 1,000, Cancel and confirmed delete", async ({
+    test("deletion warning dialog on built remove control: preview, truncation over 1,000, failure recovery, Cancel and confirmed delete", async ({
       page,
     }) => {
-      const errors = trackErrors(page);
+      const errors = trackErrors(
+        page,
+        (text, url) =>
+          /status of 500/.test(text) && url.includes("/api/v1/recently-deleted/deletion-preview"),
+      );
       await page.clock.setFixedTime(NOW);
       await serveShell(page);
       await serveNavigation(page);
@@ -148,6 +152,23 @@ for (const scheme of SCHEMES) {
           row.key === "c-contracts" ? { ...row, aggregateId: "col-contracts-uuid" } : row,
         ),
       );
+      await page.route("**/api/v1/files/listing*", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.searchParams.get("object_id") === "urn:uuid:col-contracts-uuid") {
+          await route.fulfill({
+            json: {
+              library_id: LIBRARY_ID,
+              object_id: "urn:uuid:col-contracts-uuid",
+              version: "v7",
+              prefix: "",
+              entries: [],
+              next_cursor: null,
+            },
+          });
+          return;
+        }
+        await route.fallback();
+      });
 
       let releasePreview!: () => void;
       const previewGate = new Promise<void>((resolve) => {
@@ -157,6 +178,13 @@ for (const scheme of SCHEMES) {
       await page.route("**/api/v1/recently-deleted/deletion-preview*", async (route) => {
         previewCalls += 1;
         if (previewCalls === 1) await previewGate;
+        if (previewCalls === 2) {
+          await route.fulfill({
+            status: 500,
+            json: { code: "internal", message: "Preview failed", retryable: true },
+          });
+          return;
+        }
         await route.fulfill({
           json: {
             library_id: LIBRARY_ID,
@@ -219,10 +247,15 @@ for (const scheme of SCHEMES) {
       await expect(dialog).toHaveCount(0);
       expect(deletedCommands).toEqual([]);
 
-      // Open again and confirm delete.
+      // Open again: second preview fails with 500 -> Delete stays disabled, Try again recovers, then confirm delete.
       await contractsRow.hover();
       await contractsRow.locator("button.actions").click();
       await view.getByRole("menuitem", { name: label(labels, "fileRemove") }).click();
+      await expect(dialog.locator(".form-error")).toHaveText(
+        label(labels, "fileDeletePreviewFailed"),
+      );
+      await expect(dialog.locator("button.confirm-delete")).toBeDisabled();
+      await dialog.locator("button.retry-preview").click();
       await expect(dialog.locator("button.confirm-delete")).toBeEnabled();
       await dialog.locator("button.confirm-delete").click();
       await expect(dialog).toHaveCount(0);
@@ -232,7 +265,7 @@ for (const scheme of SCHEMES) {
         envelope: {
           schema_version: 1,
           scope: `library:${LIBRARY_ID}`,
-          expected_revision: "v4",
+          expected_revision: "v7",
         },
         input: {
           command: "delete_collection",

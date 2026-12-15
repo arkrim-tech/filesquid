@@ -10,8 +10,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, FileSquidClient, errorBody } from "../../src/api/client";
 import { commandEnvelope } from "../../src/api/commands";
-import { ClientAggregateDeletionSource } from "../../src/drive/deletion-source";
-import { DestinationUnavailableError } from "../../src/drive/actions";
+import {
+  ClientAggregateDeletionSource,
+  parseDeletionPreview,
+} from "../../src/drive/deletion-source";
+import { DestinationUnavailableError, DriveActions } from "../../src/drive/actions";
+import { parseResolvedDestination } from "../../src/imports/destination-source";
 import { moveFailureText } from "../../src/files/ops";
 import { ClientFileSource } from "../../src/files/source";
 import { ClientLibrarySource } from "../../src/libraries/client-source";
@@ -200,11 +204,15 @@ describe("ClientAggregateDeletionSource (API-S-039)", () => {
       { signal: undefined },
     );
 
-    await source.deleteAggregate("lib-1", "fld-1", "v2", { kind: "folder" });
+    await source.deleteAggregate("lib-1", "fld-1", "v2", {
+      kind: "folder",
+      operationId: "op-keep",
+    });
     expect(command).toHaveBeenLastCalledWith(
       "/api/v1/recently-deleted/commands",
       expect.objectContaining({
         schema_version: 1,
+        operation_id: "op-keep",
         scope: "library:lib-1",
         expected_revision: "v2",
       }),
@@ -216,6 +224,68 @@ describe("ClientAggregateDeletionSource (API-S-039)", () => {
       },
       { signal: undefined },
     );
+  });
+
+  it("rejects malformed deletion previews with negative, fractional, NaN, or inconsistent counts", () => {
+    const base = {
+      library_id: "lib-1",
+      aggregate_id: "agg-1",
+      file_count: 1,
+      aggregate_count: 0,
+      other_aggregates: [{ aggregate_id: "vc-1", title: "A", kind: "virtual-collection" }],
+      other_aggregates_total: 1,
+    };
+    expect(() => parseDeletionPreview({ ...base, file_count: -1 })).toThrow(TypeError);
+    expect(() => parseDeletionPreview({ ...base, aggregate_count: 1.5 })).toThrow(TypeError);
+    expect(() => parseDeletionPreview({ ...base, other_aggregates_total: Number.NaN })).toThrow(
+      TypeError,
+    );
+    expect(() => parseDeletionPreview({ ...base, other_aggregates_total: 0 })).toThrow(TypeError);
+  });
+});
+
+describe("cross-library move guard and destination parsing", () => {
+  it("refuses a move whose resolved destination belongs to another library before sending", () => {
+    const collectionMove = vi.fn();
+    const actions = new DriveActions({
+      list: vi.fn(),
+      rename: vi.fn(),
+      remove: vi.fn(),
+      restore: vi.fn(),
+      collectionMove,
+    });
+    expect(() =>
+      actions.moveOrCopy(
+        [
+          {
+            key: "f-1",
+            kind: "file",
+            name: "a.pdf",
+            fileId: "f-1",
+            objectId: "urn:uuid:f-1",
+            libraryId: "lib-1",
+          },
+        ],
+        "move",
+        { library_id: "lib-2", collection_id: "col-9", folder: null },
+      ),
+    ).toThrow(DestinationUnavailableError);
+    expect(collectionMove).not.toHaveBeenCalled();
+  });
+
+  it("refuses a destination answer with an empty or non-string folder field", () => {
+    expect(
+      parseResolvedDestination({ library_id: "lib-1", collection_id: "col-1", folder: "" }),
+    ).toBeUndefined();
+    expect(
+      parseResolvedDestination({ library_id: "lib-1", collection_id: "col-1", folder: 42 }),
+    ).toBeUndefined();
+    expect(
+      parseResolvedDestination({ library_id: "lib-1", collection_id: "col-1", folder: null }),
+    ).toEqual({ libraryId: "lib-1", collectionId: "col-1" });
+    expect(
+      parseResolvedDestination({ library_id: "lib-1", collection_id: "col-1", folder: "Trips" }),
+    ).toEqual({ libraryId: "lib-1", collectionId: "col-1", folder: "Trips" });
   });
 });
 

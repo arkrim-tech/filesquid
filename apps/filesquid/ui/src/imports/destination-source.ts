@@ -41,6 +41,7 @@ export function parseResolvedDestination(value: unknown): ResolvedDestination | 
     folder,
   } = value as Record<string, unknown>;
   if (!isText(libraryId) || !isText(collectionId)) return undefined;
+  if (folder !== undefined && folder !== null && !isText(folder)) return undefined;
   return isText(folder) ? { libraryId, collectionId, folder } : { libraryId, collectionId };
 }
 

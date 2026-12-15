@@ -13,6 +13,10 @@
  */
 import { ApiError, type ContentHandleRequest, type FileSquidClient } from "../api/client";
 import { commandEnvelope, type ByteRange, type CommandAnswer } from "../api/commands";
+import type { components } from "../api/schema";
+
+/** Result of `POST /api/v1/files/moves` (`FileCommit` or `CollectionMove`). */
+export type FileMoveResult = NonNullable<components["schemas"]["FileMoveOutcome"]["result"]>;
 import type {
   FileCommit,
   FileDetails,
@@ -106,7 +110,7 @@ export interface FileSource {
     fileId: string,
     destination: { readonly collection_id: string; readonly folder?: string | null },
     options: WriteOptions,
-  ): Promise<FileCommit>;
+  ): Promise<FileMoveResult>;
   /** Set a file's display name and nothing else; commits one version of its record. Writes. */
   rename(
     library: LibraryRef,
@@ -433,14 +437,14 @@ export class ClientFileSource implements FileSource {
     fileId: string,
     destination: { readonly collection_id: string; readonly folder?: string | null },
     options: WriteOptions,
-  ): Promise<FileCommit> {
+  ): Promise<FileMoveResult> {
     const body = {
       library_id: library.library_id,
       file_id: fileId,
       collection_id: destination.collection_id,
       ...(destination.folder ? { folder: destination.folder } : {}),
     };
-    return this.send<FileCommit>("moves", body, options);
+    return this.send<FileMoveResult>("moves", body, options);
   }
 
   /**

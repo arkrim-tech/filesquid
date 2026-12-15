@@ -9,12 +9,13 @@
  * The builders only build and wire the DOM. What a submit does (the write, the refusal text)
  * is the view's decision, passed in as a callback that resolves or rejects.
  */
+import { newOperationId } from "../api/commands";
 import { MAX_DISPLAY_NAME_BYTES, formatSize, validateName, type NameProblem } from "../files/model";
 import { moveFailureText, problemText, renameFailureText } from "../files/ops";
 import { formatLabel, type LabelTable } from "../theme/labels";
 import { DELETION_PREVIEW_OTHERS_CAP, type DeletionPreview } from "../drive/deletion-source";
 import type { DriveRow, ZipCheck } from "../drive/model";
-import { driveSummary, fileCountText } from "../drive/model";
+import { driveSummary, fileCountText, folderCountText } from "../drive/model";
 import type { TransferMode } from "../drive/actions";
 import { DestinationUnavailableError } from "../drive/actions";
 import type { FsDestinationPicker } from "./fs-destination-picker";
@@ -533,14 +534,8 @@ export interface DeleteAggregateDialogOptions {
   readonly layer: HTMLElement;
   /** Reads the deletion preview; aborted when the dialog closes. */
   readonly loadPreview: (signal: AbortSignal) => Promise<DeletionPreview>;
-  /** Sends the confirmed deletion command; resolves when done. */
-  readonly confirm: () => Promise<void>;
-}
-
-/** Counted folder text ("1 folder" or "3 folders") from the label table. Pure. */
-function folderCountText(count: number, labels: LabelTable, locale: string): string {
-  const template = count === 1 ? labels.fileFolderCountOne : labels.fileFolderCountOther;
-  return formatLabel(template, { count: count.toLocaleString(locale) });
+  /** Sends the confirmed deletion command with a stable idempotency key; resolves when done. */
+  readonly confirm: (operationId: string) => Promise<void>;
 }
 
 /** Render the loaded deletion preview into `container`. */
@@ -602,20 +597,35 @@ export function deleteAggregateDialog(options: DeleteAggregateDialogOptions): Op
   const title = formatLabel(labels.fileDeleteAggregateTitle, { name: row.name });
   const { dialog } = frame("delete-aggregate", title);
   const body = node("div", "preview-body");
-  body.append(node("p", "note", labels.fileDeletePreviewLoading));
   const error = node("p", "form-error");
   error.setAttribute("role", "alert");
   const cancel = button("cancel", labels.fileCancel);
+  const retry = button("retry-preview", labels.stateRetry);
+  retry.hidden = true;
   const confirm = button("confirm-delete", labels.fileDeleteConfirm, "destructive");
   confirm.setAttribute("disabled", "");
   const actions = node("div", "dialog-actions");
-  actions.append(cancel, confirm);
+  actions.append(cancel, retry, confirm);
   dialog.append(body, error, actions);
-  const abort = new AbortController();
+  const operationId = newOperationId();
+  let abort = new AbortController();
   const open = showDialog(options.layer, dialog, options.opener, cancel, () => abort.abort());
+  const startPreview = () => {
+    abort.abort();
+    abort = new AbortController();
+    retry.hidden = true;
+    error.textContent = "";
+    confirm.setAttribute("disabled", "");
+    body.replaceChildren(node("p", "note", labels.fileDeletePreviewLoading));
+    void loadAggregatePreview(options, abort.signal, body, error, confirm, retry);
+  };
   cancel.addEventListener("click", () => open.close());
-  confirm.addEventListener("click", () => void runDeleteAggregate(confirm, error, options, open));
-  void loadAggregatePreview(options, abort.signal, body, error, confirm);
+  retry.addEventListener("click", startPreview);
+  confirm.addEventListener(
+    "click",
+    () => void runDeleteAggregate(confirm, error, options, operationId, open),
+  );
+  startPreview();
   return open;
 }
 
@@ -626,17 +636,20 @@ async function loadAggregatePreview(
   body: HTMLElement,
   error: HTMLElement,
   confirm: HTMLButtonElement,
+  retry: HTMLButtonElement,
 ): Promise<void> {
   try {
     const preview = await options.loadPreview(signal);
     if (signal.aborted) return;
     renderDeletionPreview(body, preview, options.row.name, options.labels, options.locale);
+    retry.hidden = true;
     confirm.removeAttribute("disabled");
   } catch (failure) {
     if (signal.aborted) return;
     console.warn("FileSquid could not load deletion preview", failure);
     body.replaceChildren();
     error.textContent = options.labels.fileDeletePreviewFailed;
+    retry.hidden = false;
   }
 }
 
@@ -645,13 +658,14 @@ async function runDeleteAggregate(
   confirm: HTMLButtonElement,
   error: HTMLElement,
   options: DeleteAggregateDialogOptions,
+  operationId: string,
   open: OpenDialog,
 ): Promise<void> {
   if (confirm.hasAttribute("disabled")) return;
   confirm.setAttribute("disabled", "");
   error.textContent = "";
   try {
-    await options.confirm();
+    await options.confirm(operationId);
     open.close();
   } catch (failure) {
     console.warn("FileSquid could not delete the aggregate", failure);

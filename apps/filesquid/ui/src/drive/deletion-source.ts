@@ -30,6 +30,8 @@ export interface DeletionPreviewOptions {
 export interface DeleteAggregateOptions {
   /** Whether the target is a collection (`delete_collection`) or another aggregate (`delete_aggregate`). */
   readonly kind?: "collection" | "folder";
+  /** Operation id to reuse when retrying; a new one is generated when omitted. */
+  readonly operationId?: string;
   /** Cancels the command request. */
   readonly signal?: AbortSignal;
 }
@@ -72,6 +74,11 @@ function isOtherAggregate(value: unknown): value is OtherAggregateRef {
   );
 }
 
+/** True for a non-negative safe integer count. */
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
 /**
  * Validate a deletion preview payload against the API contract. Pure.
  *
@@ -84,11 +91,12 @@ export function parseDeletionPreview(value: unknown): DeletionPreview {
     !isRecord(value) ||
     typeof value.library_id !== "string" ||
     typeof value.aggregate_id !== "string" ||
-    typeof value.file_count !== "number" ||
-    typeof value.aggregate_count !== "number" ||
+    !isCount(value.file_count) ||
+    !isCount(value.aggregate_count) ||
     !Array.isArray(value.other_aggregates) ||
     !value.other_aggregates.every(isOtherAggregate) ||
-    typeof value.other_aggregates_total !== "number"
+    !isCount(value.other_aggregates_total) ||
+    value.other_aggregates.length > value.other_aggregates_total
   ) {
     throw new TypeError(`${PREVIEW_PATH} answered a value that breaks the contract`);
   }
@@ -143,6 +151,7 @@ export class ClientAggregateDeletionSource implements AggregateDeletionSource {
     const envelope = commandEnvelope({
       scope: `library:${libraryId}`,
       expectedRevision,
+      operationId: options.operationId,
     });
     const input =
       options.kind === "collection"

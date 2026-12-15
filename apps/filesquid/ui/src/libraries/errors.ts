@@ -1,9 +1,11 @@
 /**
- * How the library flow shows a failure (UI-1.1, API-S-034, API-S-025): a 503 `unavailable` is
- * the unavailable state (with its reason when the folder chooser answered it), an authorisation
- * denial is the denied state, and a conflict, a missing location or library and an invalid
- * request are messages in the active label table that say nothing was changed. Any other status
- * answer is a generic message, and a failure with no answer is offline or an error. Pure.
+ * How the library flow shows a failure (UI-1.1, API-S-034, API-S-025, API-S-039): a 503
+ * `unavailable` is the unavailable state (with its reason when the folder chooser answered it),
+ * an authorisation denial is the denied state, a 409 `library_layout_unsupported` on `open` is
+ * an `unsupported-layout` refusal with its own actions, and any other conflict, missing location
+ * or library, or invalid request is a message in the active label table that says nothing was
+ * changed. Any other status answer is a generic message, and a failure with no answer is offline
+ * or an error. Pure.
  */
 import { ApiError } from "../api/client";
 import type { ViewState } from "../components/view-state";

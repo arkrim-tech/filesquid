@@ -64,12 +64,14 @@ export function sortEntries(labels: LabelTable, chosen: SortChoice): MenuEntry[]
 /**
  * The item menu of a row (the actions button and the right click): for a file Open, Details,
  * Rename (↩), Move or copy…, Download and Remove in the error colour, with dividers as mockup 10
- * draws them; for a folder Open only. A write the host cannot address yet (no library named for
- * the file) is shown disabled with the reason in its tooltip.
+ * draws them; for a folder Open, plus Remove in the error colour when `canRemoveFolder` is true.
+ * A write the host cannot address yet (no library named for the file) is shown disabled with the
+ * reason in its tooltip.
  *
  * @param labels The active label table.
  * @param row The row.
  * @param canDownload Whether this host can download a single file now.
+ * @param canRemoveFolder Whether this folder/collection row can be deleted via the deletion preview.
  * @returns The entries.
  */
 export function itemEntries(
