@@ -629,6 +629,7 @@ fn deleting_a_collection_deletes_its_files_in_place_in_one_version() {
         LibraryCommand::DeleteCollection {
             library_id: lib.clone(),
             collection_id: trips.clone(),
+            confirmed: true,
         },
     );
     let deletion = deleted.deletion.expect("a newly deleted file");
@@ -1037,6 +1038,7 @@ fn files_deleted_with_their_collection_are_deleted_not_unfiled() {
         LibraryCommand::DeleteCollection {
             library_id: lib.clone(),
             collection_id: trips,
+            confirmed: true,
         },
     );
     let listed = |scope: FileScope, visibility: VisibilityFilter| -> Vec<FileId> {

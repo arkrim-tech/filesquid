@@ -179,17 +179,43 @@ pub enum SubCode {
     /// A destination folder or logical path is not valid inside a collection
     /// (`invalid_request`).
     InvalidPath,
+    /// Deleting or permanently deleting an aggregate requires explicit confirmation
+    /// (`invalid_request`, API-S-039).
+    ConfirmationRequired,
+    /// Permanently deleting a deleted aggregate was refused because a live file or
+    /// aggregate still names it as parent (`conflict`, API-S-039).
+    AggregateNotEmpty,
+    /// Opening a storage root that holds an OCFL object at `snapshot/` was refused
+    /// (`conflict`, API-S-039 **No migration**).
+    LibraryLayoutUnsupported,
+    /// A parent link names a missing aggregate (`invalid_request`, API-S-039).
+    ParentNotFound,
+    /// A parent link names an aggregate that cannot hold this item (`invalid_request`,
+    /// API-S-039).
+    ParentNotAllowed,
+    /// A parent link would create a cycle (`invalid_request`, API-S-039).
+    ParentCycle,
+    /// A parent link would create a chain of more than 16 parents (`invalid_request`,
+    /// API-S-039).
+    ParentTooDeep,
 }
 
 impl SubCode {
     /// Every sub-code, in contract order.
-    pub const ALL: [SubCode; 6] = [
+    pub const ALL: [SubCode; 13] = [
         SubCode::DestinationRequired,
         SubCode::CollectionNotFound,
         SubCode::PathSuffixExhausted,
         SubCode::RestoreNameExhausted,
         SubCode::NameTooLong,
         SubCode::InvalidPath,
+        SubCode::ConfirmationRequired,
+        SubCode::AggregateNotEmpty,
+        SubCode::LibraryLayoutUnsupported,
+        SubCode::ParentNotFound,
+        SubCode::ParentNotAllowed,
+        SubCode::ParentCycle,
+        SubCode::ParentTooDeep,
     ];
 
     /// Wire name: the rule code the journal records.
@@ -201,6 +227,13 @@ impl SubCode {
             SubCode::RestoreNameExhausted => "restore_name_exhausted",
             SubCode::NameTooLong => "name_too_long",
             SubCode::InvalidPath => "invalid_path",
+            SubCode::ConfirmationRequired => "confirmation_required",
+            SubCode::AggregateNotEmpty => "aggregate_not_empty",
+            SubCode::LibraryLayoutUnsupported => "library_layout_unsupported",
+            SubCode::ParentNotFound => "parent_not_found",
+            SubCode::ParentNotAllowed => "parent_not_allowed",
+            SubCode::ParentCycle => "parent_cycle",
+            SubCode::ParentTooDeep => "parent_too_deep",
         }
     }
 

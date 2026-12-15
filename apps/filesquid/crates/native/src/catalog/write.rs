@@ -376,14 +376,7 @@ fn apply_change(
         CatalogChange::RehomeFile {
             file_id,
             collection_id,
-        } => tx
-            .execute(
-                "UPDATE files SET home_collection_id = ?2, removed_home_title = NULL
-                 WHERE id = ?1",
-                params![file_id.as_str(), collection_id.as_str()],
-            )
-            .map(drop)
-            .map_err(sql),
+        } => rehome_file(tx, file_id.as_str(), collection_id.as_str()),
         CatalogChange::SetRetention(days) => set_retention(tx, *days),
         CatalogChange::PutVirtualCollection(v) => {
             same_library(library_id, v.library_id())?;
@@ -398,19 +391,42 @@ fn apply_change(
         CatalogChange::RemoveVirtualMember {
             virtual_collection_id,
             file_id,
-        } => tx
-            .execute(
-                "DELETE FROM virtual_members WHERE virtual_collection_id = ?1 AND file_id = ?2",
-                params![virtual_collection_id.as_str(), file_id.as_str()],
-            )
-            .map(drop)
-            .map_err(sql),
+        } => remove_member(tx, virtual_collection_id.as_str(), file_id.as_str()),
         CatalogChange::SetFileState { file_id, state } => {
             set_file_state(tx, file_id.as_str(), state)
         }
         CatalogChange::PurgeFile(id) => exec(tx, "DELETE FROM files WHERE id = ?1", id.as_str()),
         CatalogChange::ExpireFile { .. } => Err(failed("an expiry is applied with its commit")),
+        CatalogChange::DeleteAggregate { .. }
+        | CatalogChange::PurgeAggregate(_)
+        | CatalogChange::ReorderItem { .. } => Err(failed(
+            "aggregate-layout change is not supported by the SQLite catalog",
+        )),
     }
+}
+
+/// Move a restored file into `collection_id` and clear its removed home title. Database I/O.
+fn rehome_file(
+    tx: &Transaction<'_>,
+    file_id: &str,
+    collection_id: &str,
+) -> Result<(), CatalogError> {
+    tx.execute(
+        "UPDATE files SET home_collection_id = ?2, removed_home_title = NULL WHERE id = ?1",
+        params![file_id, collection_id],
+    )
+    .map(drop)
+    .map_err(sql)
+}
+
+/// Remove one virtual-collection membership row. Database I/O.
+fn remove_member(tx: &Transaction<'_>, vc_id: &str, file_id: &str) -> Result<(), CatalogError> {
+    tx.execute(
+        "DELETE FROM virtual_members WHERE virtual_collection_id = ?1 AND file_id = ?2",
+        params![vc_id, file_id],
+    )
+    .map(drop)
+    .map_err(sql)
 }
 
 /// Remove the expired `file_id` and its memberships, and record its object work under

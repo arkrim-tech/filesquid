@@ -77,7 +77,7 @@ impl Planner<'_> {
             return create_library(expected, repository_id, name);
         }
         let library_id = command.library_id().ok_or(LibraryError::Internal)?;
-        let retention = self.check_revision(library_id, expected)?;
+        let retention = self.check_expected(library_id, command, expected)?;
         if let LibraryCommand::SetLibraryRetention { retention_days, .. } = command {
             let changes = (*retention_days != retention)
                 .then_some(CatalogChange::SetRetention(*retention_days))
@@ -97,21 +97,126 @@ impl Planner<'_> {
         Ok(planned)
     }
 
-    /// The library must exist at revision `expected`; answers its own retention period, if
-    /// it set one.
-    fn check_revision(
+    /// Check `expected` against the library (legacy catalogs) or against each object the
+    /// command creates or changes (aggregate layout, API-S-039 **Expected revision**);
+    /// answers the library's own retention period, if set.
+    fn check_expected(
         &self,
         library_id: &LibraryId,
+        command: &LibraryCommand,
         expected: &str,
     ) -> Result<Option<u32>, LibraryError> {
         let state = self
             .catalog
             .library(library_id)?
             .ok_or(LibraryError::NotFound("library"))?;
-        if state.revision != expected {
+        if !self.catalog.aggregate_mode() {
+            if state.revision != expected {
+                return Err(LibraryError::Conflict);
+            }
+            return Ok(state.retention_days);
+        }
+        self.check_object_revisions(library_id, &state.revision, command, expected)?;
+        Ok(state.retention_days)
+    }
+
+    /// Enforce per-object expected revision rules of API-S-039 **Expected revision**:
+    /// `"0"` for newly created objects, the library aggregate's head for library-level
+    /// commands, and each changed object's head version otherwise.
+    fn check_object_revisions(
+        &self,
+        lib: &LibraryId,
+        lib_revision: &str,
+        command: &LibraryCommand,
+        expected: &str,
+    ) -> Result<(), LibraryError> {
+        use LibraryCommand as C;
+        match command {
+            C::CreateCollection { .. } | C::CreateVirtualCollection { .. } => {
+                if expected != NEW_LIBRARY_REVISION {
+                    return Err(LibraryError::Conflict);
+                }
+            }
+            C::SetLibraryRetention { .. } => {
+                if expected != lib_revision {
+                    return Err(LibraryError::Conflict);
+                }
+            }
+            C::RenameCollection { collection_id, .. }
+            | C::DeleteCollection { collection_id, .. } => {
+                self.expect_object_rev(lib, collection_id.as_str(), "collection", expected)?;
+            }
+            C::DeleteAggregate { aggregate_id, .. } | C::PurgeAggregate { aggregate_id, .. } => {
+                self.expect_object_rev(lib, aggregate_id, "aggregate", expected)?;
+            }
+            C::ReorderItem { item_id, .. } => {
+                self.expect_object_rev(lib, item_id, "item", expected)?;
+            }
+            _ => self.check_virtual_or_file_revisions(lib, command, expected)?,
+        }
+        Ok(())
+    }
+
+    /// Enforce per-object expected revision for virtual-collection and file commands.
+    fn check_virtual_or_file_revisions(
+        &self,
+        lib: &LibraryId,
+        command: &LibraryCommand,
+        expected: &str,
+    ) -> Result<(), LibraryError> {
+        use LibraryCommand as C;
+        match command {
+            C::RenameVirtualCollection {
+                virtual_collection_id,
+                ..
+            }
+            | C::DeleteVirtualCollection {
+                virtual_collection_id,
+                ..
+            }
+            | C::AddToVirtualCollection {
+                virtual_collection_id,
+                ..
+            }
+            | C::RemoveFromVirtualCollection {
+                virtual_collection_id,
+                ..
+            } => self.expect_object_rev(
+                lib,
+                virtual_collection_id.as_str(),
+                "virtual_collection",
+                expected,
+            ),
+            C::HideFiles { file_ids, .. }
+            | C::UnhideFiles { file_ids, .. }
+            | C::DeleteFiles { file_ids, .. }
+            | C::RestoreFiles { file_ids, .. }
+            | C::PurgeFiles { file_ids, .. } => {
+                for fid in file_ids {
+                    self.expect_object_rev(lib, fid.as_str(), "file", expected)?;
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Check that `object_id` in `lib` exists and has head version `expected`.
+    fn expect_object_rev(
+        &self,
+        lib: &LibraryId,
+        object_id: &str,
+        kind: &'static str,
+        expected: &str,
+    ) -> Result<(), LibraryError> {
+        let rev = self
+            .catalog
+            .object_revision(lib, object_id)?
+            .ok_or(LibraryError::NotFound(kind))?;
+        if rev != expected {
             return Err(LibraryError::Conflict);
         }
-        Ok(state.retention_days)
+        Ok(())
     }
 
     /// Plan a command of an existing library whose deleted files stay recoverable as `policy`
@@ -138,6 +243,19 @@ impl Planner<'_> {
             C::DeleteCollection { collection_id, .. } => {
                 self.delete_collection(lib, collection_id, policy)
             }
+            C::DeleteAggregate { aggregate_id, .. } => {
+                self.delete_aggregate(lib, aggregate_id, policy)
+            }
+            C::PurgeAggregate { aggregate_id, .. } => self.purge_aggregate(lib, aggregate_id),
+            C::ReorderItem {
+                item_id, order_key, ..
+            } => Ok(planned(
+                vec![CatalogChange::ReorderItem {
+                    item_id: item_id.clone(),
+                    order_key: order_key.clone(),
+                }],
+                [item_id.as_str()],
+            )),
             C::CreateVirtualCollection {
                 title, expression, ..
             } => create_virtual(lib, title, expression.as_deref()),
@@ -272,6 +390,24 @@ impl Planner<'_> {
     ) -> Result<Planned, LibraryError> {
         let collection = self.collection_in(lib, id)?;
         let deletion = policy.deletion_at(self.now_ms).with_collection();
+        if self.catalog.aggregate_mode() {
+            let already = self
+                .catalog
+                .is_aggregate_deleted(lib, id.as_str())?
+                .unwrap_or(false);
+            if already {
+                return Ok(planned(Vec::new(), [id.as_str()]));
+            }
+            let mut out = planned(
+                vec![CatalogChange::DeleteAggregate {
+                    aggregate_id: id.as_str().to_string(),
+                    deletion,
+                }],
+                [id.as_str()],
+            );
+            out.deletion = Some(deletion);
+            return Ok(out);
+        }
         let holds = self.holds(
             lib,
             id,
@@ -290,6 +426,76 @@ impl Planner<'_> {
         let mut out = planned(changes, [id.as_str()]);
         out.deletion = holds.then_some(deletion);
         Ok(out)
+    }
+
+    /// Delete a non-library aggregate (collection or folder) in `lib`: writes the deleted
+    /// state on that aggregate only; every descendant reads as deleted (ADR 042 Decision 8).
+    fn delete_aggregate(
+        &self,
+        lib: &LibraryId,
+        aggregate_id: &str,
+        policy: DeletionPolicy,
+    ) -> Result<Planned, LibraryError> {
+        if let Ok(vc_id) = VirtualCollectionId::new(aggregate_id) {
+            if self
+                .catalog
+                .virtual_collection(&vc_id)?
+                .is_some_and(|vc| vc.library_id() == lib)
+            {
+                return Err(LibraryError::invalid(
+                    "invalid_aggregate",
+                    "Use delete_virtual_collection to remove a virtual collection.",
+                ));
+            }
+        }
+        let state = self
+            .catalog
+            .is_aggregate_deleted(lib, aggregate_id)?
+            .ok_or(LibraryError::NotFound("aggregate"))?;
+        if state {
+            return Ok(planned(Vec::new(), [aggregate_id]));
+        }
+        let deletion = policy.deletion_at(self.now_ms).with_collection();
+        let mut out = planned(
+            vec![CatalogChange::DeleteAggregate {
+                aggregate_id: aggregate_id.to_string(),
+                deletion,
+            }],
+            [aggregate_id],
+        );
+        out.deletion = Some(deletion);
+        Ok(out)
+    }
+
+    /// Permanently delete a deleted non-library aggregate in `lib`, refusing as `conflict`
+    /// (`aggregate_not_empty`) while any unexpired, non-permanently-deleted child names it
+    /// as parent (API-S-039 **Aggregates do not expire**).
+    fn purge_aggregate(
+        &self,
+        lib: &LibraryId,
+        aggregate_id: &str,
+    ) -> Result<Planned, LibraryError> {
+        let deleted = self
+            .catalog
+            .is_aggregate_deleted(lib, aggregate_id)?
+            .ok_or(LibraryError::NotFound("aggregate"))?;
+        if !deleted {
+            return Err(LibraryError::invalid(
+                "not_deleted",
+                "Only a deleted folder or collection can be permanently deleted.",
+            ));
+        }
+        if self.catalog.has_live_children(lib, aggregate_id)? {
+            return Err(LibraryError::Refused {
+                code: "aggregate_not_empty",
+                message:
+                    "This folder or collection still has items in it and cannot be permanently deleted.",
+            });
+        }
+        Ok(planned(
+            vec![CatalogChange::PurgeAggregate(aggregate_id.to_string())],
+            [aggregate_id],
+        ))
     }
 
     /// Whether the collection `id` of `lib` holds a file in one of `views`: one bounded page
@@ -329,11 +535,15 @@ impl Planner<'_> {
                 continue;
             }
             let home = entry.file.home_collection_id().clone();
-            let exists = self
+            let live_home = self
                 .catalog
                 .collection(&home)?
-                .is_some_and(|c| c.library_id() == lib);
-            if !exists {
+                .is_some_and(|c| c.library_id() == lib)
+                && !self
+                    .catalog
+                    .is_aggregate_deleted(lib, home.as_str())?
+                    .unwrap_or(false);
+            if !live_home {
                 let group = gone.entry(home.as_str().to_string()).or_default();
                 if group.is_empty() {
                     gone_order.push(home);

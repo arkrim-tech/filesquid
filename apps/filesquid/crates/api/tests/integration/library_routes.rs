@@ -233,15 +233,64 @@ async fn an_open_library_folder_under_a_second_location_id_is_refused_once() {
     assert_one_refusal(&rig, before, OPEN_OPERATION, "location_in_use");
 }
 
+/// Write a `library` aggregate object (`aggregates/<lib_id>`) into `location` of `rig`.
+async fn write_library_aggregate(rig: &LibraryRig, location: &str, lib_id: &str) {
+    use filesquid_api::canonical::aggregate::{
+        aggregate_object_id, aggregate_object_root, aggregate_record_path,
+    };
+    use filesquid_api::local_library::LibraryLocations;
+    use filesquid_metadata::aggregate::{AggregateRecord, Creation};
+    use filesquid_ocfl::change::{ChangeModel, StagingArea, VersionMeta};
+    use filesquid_ocfl::storage::MemoryBackend;
+    use filesquid_ocfl::write::{LeaseConfig, LeaseStore, SystemClock};
+    let root = rig
+        .locations
+        .location(location)
+        .expect("registered location");
+    let creation = Creation {
+        created_at: "2026-12-14T00:00:00Z".into(),
+        filesquid_version: "0.1.0".into(),
+        filesquid_build: "test".into(),
+        distribution: "filesquid".into(),
+    };
+    let record = AggregateRecord::library(lib_id, "Named library", creation).expect("lib");
+    let agg_root = aggregate_object_root(lib_id).expect("root");
+    let rec_path = aggregate_record_path(lib_id).expect("path");
+    let staging = MemoryBackend::new();
+    let area = StagingArea::new(&staging, "agg").expect("area");
+    let leases = LeaseStore::new(
+        MemoryBackend::new(),
+        "leases",
+        SystemClock,
+        LeaseConfig::default(),
+    )
+    .expect("leases");
+    let model = ChangeModel::new(
+        root.backend.as_ref(),
+        &leases,
+        "test",
+        &agg_root,
+        aggregate_object_id(lib_id),
+        area,
+    );
+    model
+        .stage_bytes(&rec_path, record.to_markdown().as_bytes())
+        .await
+        .expect("stage");
+    model
+        .commit(VersionMeta::new("2026-12-14T00:00:00Z"))
+        .await
+        .expect("commit");
+}
+
 #[tokio::test]
-async fn opening_a_folder_answers_the_library_its_snapshot_names() {
+async fn opening_a_folder_answers_the_library_its_aggregate_names() {
     let rig = LibraryRig::new(Mount::Desktop);
     let (_, location) = rig.create("named").await;
-    let snapshot = format!("urn:uuid:{LIBRARY}");
     let mine = LibraryRig::new(Mount::Desktop);
     let copy = mine.locations.register("named");
     std::fs::remove_dir_all(mine.locations.folder(&copy)).expect("clear");
-    rig.object(&location, "snapshot", &snapshot).await;
+    write_library_aggregate(&rig, &location, LIBRARY).await;
     copy_dir(
         &rig.locations.folder(&location),
         &mine.locations.folder(&copy),
@@ -258,15 +307,56 @@ async fn opening_a_folder_answers_the_library_its_snapshot_names() {
 }
 
 #[tokio::test]
-async fn opening_a_folder_under_another_library_id_than_its_snapshot_s_is_refused_once() {
+async fn opening_a_folder_with_a_snapshot_object_is_refused_as_library_layout_unsupported() {
+    let rig = LibraryRig::new(Mount::Desktop);
+    let location = rig.locations.register("legacy");
+    std::fs::remove_dir_all(rig.locations.folder(&location)).expect("clear");
+    let source = LibraryRig::new(Mount::Desktop);
+    let (_, origin) = source.create("legacy").await;
+    source
+        .object(&origin, "snapshot", &format!("urn:uuid:{LIBRARY}"))
+        .await;
+    copy_dir(
+        &source.locations.folder(&origin),
+        &rig.locations.folder(&location),
+    );
+    let before = failures(&rig).len();
+    let answer = rig
+        .post("/api/v1/libraries/openings", bind_body(&location, None))
+        .await;
+    assert_error(&answer, 409, "conflict");
+    assert_one_refusal(&rig, before, OPEN_OPERATION, "library_layout_unsupported");
+}
+
+#[tokio::test]
+async fn opening_a_legacy_snapshot_folder_succeeds_when_legacy_bridge_is_enabled() {
+    let rig = LibraryRig::with_legacy_snapshot_open(Mount::Desktop);
+    let location = rig.locations.register("legacy-bridge");
+    std::fs::remove_dir_all(rig.locations.folder(&location)).expect("clear");
+    let source = LibraryRig::new(Mount::Desktop);
+    let (_, origin) = source.create("legacy-bridge").await;
+    source
+        .object(&origin, "snapshot", &format!("urn:uuid:{LIBRARY}"))
+        .await;
+    copy_dir(
+        &source.locations.folder(&origin),
+        &rig.locations.folder(&location),
+    );
+    let answer = rig
+        .post("/api/v1/libraries/openings", bind_body(&location, None))
+        .await;
+    assert_eq!(answer.status, StatusCode::OK, "{:?}", answer.json());
+    assert_eq!(answer.json()["result"]["library_id"], LIBRARY);
+}
+
+#[tokio::test]
+async fn opening_a_folder_under_another_library_id_than_its_aggregate_s_is_refused_once() {
     let rig = LibraryRig::new(Mount::Desktop);
     let location = rig.locations.register("named");
     std::fs::remove_dir_all(rig.locations.folder(&location)).expect("clear");
     let source = LibraryRig::new(Mount::Desktop);
     let (_, origin) = source.create("named").await;
-    source
-        .object(&origin, "snapshot", &format!("urn:uuid:{LIBRARY}"))
-        .await;
+    write_library_aggregate(&source, &origin, LIBRARY).await;
     copy_dir(
         &source.locations.folder(&origin),
         &rig.locations.folder(&location),
@@ -284,15 +374,13 @@ async fn opening_a_folder_under_another_library_id_than_its_snapshot_s_is_refuse
 }
 
 #[tokio::test]
-async fn opening_a_folder_whose_snapshot_cannot_be_read_is_refused_once() {
+async fn opening_a_folder_whose_aggregate_cannot_be_read_is_refused_once() {
     let rig = LibraryRig::new(Mount::Desktop);
     let location = rig.locations.register("damaged");
     std::fs::remove_dir_all(rig.locations.folder(&location)).expect("clear");
     let source = LibraryRig::new(Mount::Desktop);
     let (_, origin) = source.create("damaged").await;
-    source
-        .object(&origin, "snapshot", &format!("urn:uuid:{LIBRARY}"))
-        .await;
+    write_library_aggregate(&source, &origin, LIBRARY).await;
     copy_dir(
         &source.locations.folder(&origin),
         &rig.locations.folder(&location),
@@ -300,9 +388,10 @@ async fn opening_a_folder_whose_snapshot_cannot_be_read_is_refused_once() {
     let inventory = rig
         .locations
         .folder(&location)
-        .join("snapshot")
+        .join("aggregates")
+        .join(LIBRARY)
         .join("inventory.json");
-    std::fs::write(&inventory, b"{ not an inventory").expect("damage the snapshot");
+    std::fs::write(&inventory, b"{ not an inventory").expect("damage the library aggregate");
     let before = failures(&rig).len();
     let answer = rig
         .post("/api/v1/libraries/openings", bind_body(&location, None))
@@ -318,8 +407,7 @@ async fn a_second_folder_of_an_open_library_is_refused_once() {
     let body = bind_body(&first, Some(LIBRARY));
     let created = rig.post("/api/v1/libraries", body).await;
     assert_eq!(created.status, StatusCode::OK, "{}", created.text());
-    rig.object(&first, "snapshot", &format!("urn:uuid:{LIBRARY}"))
-        .await;
+    write_library_aggregate(&rig, &first, LIBRARY).await;
     let second = rig.locations.register("second");
     std::fs::remove_dir_all(rig.locations.folder(&second)).expect("clear");
     copy_dir(

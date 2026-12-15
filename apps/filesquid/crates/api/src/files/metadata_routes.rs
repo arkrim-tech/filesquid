@@ -128,20 +128,31 @@ async fn remove_statement(
     edit_answer(&state, METADATA_REMOVE_OPERATION, &principal, outcome).await
 }
 
-/// `POST /api/v1/files/metadata/registrations`: register a namespace as the owner.
+/// `POST /api/v1/files/metadata/registrations`: register a namespace as the owner, as a
+/// command ([`super::command`]) whose expected revision is the library aggregate's head
+/// version (API-S-035, API-S-039, ADR 042 Decision 9).
 async fn register_namespace(
     State(state): State<ApiState>,
     Extension(principal): Extension<Principal>,
-    request: Result<Json<RegisterNamespaceRequest>, JsonRejection>,
+    request: Result<Json<FileCommand<RegisterNamespaceRequest>>, JsonRejection>,
 ) -> Response {
-    let caller = Caller::new(principal.actor());
-    let outcome = async {
-        files(&state)?
-            .register_namespace(body(request)?, caller)
-            .await
-    }
-    .await;
-    edit_answer(&state, NAMESPACE_OPERATION, &principal, outcome).await
+    let command = body(request).and_then(|c| command::check(c.envelope, c.input));
+    let (state, principal) = (&state, &principal);
+    command::run(
+        state,
+        principal,
+        NAMESPACE_OPERATION,
+        command,
+        |files, c, actor| async move {
+            let caller = Caller::new(actor).with_operation(c.operation_id);
+            Ok(recorded(
+                files
+                    .register_namespace(c.input, caller, c.expected)
+                    .await?,
+            ))
+        },
+    )
+    .await
 }
 
 /// `POST /api/v1/files/renames`: change a file's display name only, as a command

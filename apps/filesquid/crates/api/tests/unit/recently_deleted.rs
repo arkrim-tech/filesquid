@@ -35,6 +35,7 @@ fn delete_collection(fx: &Fixture, id: &CollectionId) {
     fx.run(LibraryCommand::DeleteCollection {
         library_id: fx.library(),
         collection_id: id.clone(),
+        confirmed: true,
     });
 }
 
@@ -85,6 +86,7 @@ fn deleting_a_collection_deletes_its_files_with_it_and_keeps_its_title() {
     let result = fx.run(LibraryCommand::DeleteCollection {
         library_id: fx.library(),
         collection_id: visits.clone(),
+        confirmed: true,
     });
     assert_eq!(fx.catalog.commit_count(), commits + 1, "one version");
     let answered = result.deletion.expect("deletion answered");

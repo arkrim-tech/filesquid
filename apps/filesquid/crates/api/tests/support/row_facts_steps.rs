@@ -249,7 +249,7 @@ async fn untitled_taken(w: &mut MonitorWorld, title: String) {
         .with_settings(Arc::new(MemorySettings::new()));
     assert!(rig.state.install_library_service(Arc::new(service)));
     let deleted = json!({
-        "command": "delete_collection", "library_id": LIBRARY, "collection_id": COLLECTION
+        "command": "delete_collection", "library_id": LIBRARY, "collection_id": COLLECTION, "confirmed": true
     });
     let answer = trash_command(w, deleted).await;
     assert_eq!(answer.status.as_u16(), 200, "{:?}", answer.json());

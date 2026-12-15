@@ -460,6 +460,58 @@ impl FilesRig {
         Self::with_authoriser(authoriser, token.secret().to_string()).await
     }
 
+    /// Seed the library aggregate object (`aggregates/<LIBRARY>`, `v1`) in this rig's root if
+    /// absent, so namespace registration and aggregate-layout routes can commit to it.
+    pub async fn seed_library_aggregate(&self) {
+        use filesquid_api::canonical::aggregate::{
+            aggregate_object_id, aggregate_object_root, aggregate_record_path,
+        };
+        use filesquid_metadata::aggregate::{AggregateRecord, Creation};
+        use filesquid_ocfl::change::{ChangeModel, StagingArea, VersionMeta};
+        use filesquid_ocfl::read::Object;
+        let agg_root = aggregate_object_root(LIBRARY).expect("agg root");
+        if Object::open(self.root.as_ref(), &agg_root).await.is_ok() {
+            return;
+        }
+        let creation = Creation {
+            created_at: "2026-12-14T00:00:00Z".into(),
+            filesquid_version: "0.1.0".into(),
+            filesquid_build: "test".into(),
+            distribution: "filesquid".into(),
+        };
+        let record = AggregateRecord::library(LIBRARY, "Fixture library", creation).expect("lib");
+        let rec_path = aggregate_record_path(LIBRARY).expect("rec path");
+        let staging_dir = self.dir.join("agg-staging");
+        let staging_scratch = self.dir.join("agg-staging-scratch");
+        let staging = FsBackend::new(staging_dir, staging_scratch).expect("staging");
+        let area = StagingArea::new(&staging, "lib-agg").expect("area");
+        let leases = LeaseStore::new(
+            FsBackend::new(
+                self.dir.join("agg-leases"),
+                self.dir.join("agg-leases-scratch"),
+            )
+            .expect("leases"),
+            "leases",
+            self.clock.clone(),
+            LeaseConfig::default(),
+        )
+        .expect("lease store");
+        let model = ChangeModel::new(
+            self.root.as_ref(),
+            &leases,
+            "test",
+            &agg_root,
+            aggregate_object_id(LIBRARY),
+            area,
+        );
+        let bytes = record.to_markdown().into_bytes();
+        model.stage_bytes(&rec_path, &bytes).await.expect("stage");
+        model
+            .commit(VersionMeta::new("2026-12-14T00:00:00Z"))
+            .await
+            .expect("commit library aggregate");
+    }
+
     /// An empty root served through `authoriser`, whose caller presents `token`.
     pub async fn with_authoriser(authoriser: Authoriser, token: String) -> Self {
         Self::build(authoriser, token, None).await

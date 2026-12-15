@@ -284,6 +284,13 @@ fn a_rule_refusal_carries_its_sub_code_beside_status_and_code() {
         ("restore_name_exhausted", ErrorCode::Conflict, 409),
         ("name_too_long", ErrorCode::InvalidRequest, 400),
         ("invalid_path", ErrorCode::InvalidRequest, 400),
+        ("confirmation_required", ErrorCode::InvalidRequest, 400),
+        ("aggregate_not_empty", ErrorCode::Conflict, 409),
+        ("library_layout_unsupported", ErrorCode::Conflict, 409),
+        ("parent_not_found", ErrorCode::InvalidRequest, 400),
+        ("parent_not_allowed", ErrorCode::InvalidRequest, 400),
+        ("parent_cycle", ErrorCode::InvalidRequest, 400),
+        ("parent_too_deep", ErrorCode::InvalidRequest, 400),
     ];
     assert_eq!(cases.len(), SubCode::ALL.len(), "every sub-code is covered");
     for (rule, code, status) in cases {

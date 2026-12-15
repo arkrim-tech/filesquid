@@ -120,6 +120,7 @@ fn delete_collection(w: &mut MonitorWorld, title: String) {
     w.fx().run(LibraryCommand::DeleteCollection {
         library_id: w.fx().library(),
         collection_id: w.collection(&title),
+        confirmed: true,
     });
 }
 

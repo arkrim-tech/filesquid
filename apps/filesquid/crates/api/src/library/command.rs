@@ -73,12 +73,51 @@ pub enum LibraryCommand {
         title: String,
     },
     /// Delete a collection. Its files that are not deleted yet are deleted with it, in place
-    /// (ADR 041 Decision 8).
+    /// (ADR 041 Decision 8, ADR 042 Decision 8). Refused as `confirmation_required` unless
+    /// `confirmed` is `true`.
     DeleteCollection {
         /// Owning library.
         library_id: LibraryId,
         /// Collection to delete.
         collection_id: CollectionId,
+        /// Explicit confirmation after reviewing the deletion preview.
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Delete a non-library aggregate (collection or folder). Writes the deleted state on
+    /// that aggregate only; every item beneath it reads as deleted (ADR 042 Decision 8).
+    /// Refused as `confirmation_required` unless `confirmed` is `true`.
+    DeleteAggregate {
+        /// Owning library.
+        library_id: LibraryId,
+        /// Aggregate UUID to delete.
+        aggregate_id: String,
+        /// Explicit confirmation after reviewing the deletion preview.
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Permanently delete a deleted non-library aggregate after explicit confirmation
+    /// (API-S-039 **Aggregates do not expire**). Refused as `confirmation_required` without
+    /// confirmation, and as `conflict` (`aggregate_not_empty`) while any unexpired,
+    /// non-permanently-deleted file or aggregate names it as parent.
+    PurgeAggregate {
+        /// Owning library.
+        library_id: LibraryId,
+        /// Deleted aggregate UUID to remove permanently.
+        aggregate_id: String,
+        /// Explicit confirmation of permanent deletion.
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Set or clear the listing order key of one file or aggregate (API-S-039, MD-S-015).
+    ReorderItem {
+        /// Owning library.
+        library_id: LibraryId,
+        /// File or aggregate UUID to reorder.
+        item_id: String,
+        /// New fractional order key, or `None` to clear.
+        #[serde(default)]
+        order_key: Option<String>,
     },
     /// Create a virtual collection: rule-based with `expression`, hand-picked without.
     CreateVirtualCollection {
@@ -183,6 +222,9 @@ impl LibraryCommand {
             Self::CreateCollection { .. } => "library.collection.create",
             Self::RenameCollection { .. } => "library.collection.rename",
             Self::DeleteCollection { .. } => "library.collection.delete",
+            Self::DeleteAggregate { .. } => "library.aggregate.delete",
+            Self::PurgeAggregate { .. } => "library.aggregate.purge",
+            Self::ReorderItem { .. } => "library.item.reorder",
             Self::CreateVirtualCollection { .. } => "library.virtual_collection.create",
             Self::RenameVirtualCollection { .. } => "library.virtual_collection.rename",
             Self::DeleteVirtualCollection { .. } => "library.virtual_collection.delete",
@@ -204,6 +246,9 @@ impl LibraryCommand {
             Self::CreateCollection { library_id, .. }
             | Self::RenameCollection { library_id, .. }
             | Self::DeleteCollection { library_id, .. }
+            | Self::DeleteAggregate { library_id, .. }
+            | Self::PurgeAggregate { library_id, .. }
+            | Self::ReorderItem { library_id, .. }
             | Self::CreateVirtualCollection { library_id, .. }
             | Self::RenameVirtualCollection { library_id, .. }
             | Self::DeleteVirtualCollection { library_id, .. }
@@ -232,7 +277,29 @@ impl LibraryCommand {
             Self::CreateVirtualCollection {
                 title, expression, ..
             } => check_name(title).and_then(|()| check_expression(expression.as_deref())),
-            Self::DeleteCollection { .. } | Self::DeleteVirtualCollection { .. } => Ok(()),
+            Self::DeleteCollection { confirmed, .. } => check_confirmed(*confirmed),
+            Self::DeleteAggregate {
+                aggregate_id,
+                confirmed,
+                ..
+            }
+            | Self::PurgeAggregate {
+                aggregate_id,
+                confirmed,
+                ..
+            } => check_aggregate_id(aggregate_id).and_then(|()| check_confirmed(*confirmed)),
+            Self::ReorderItem {
+                item_id, order_key, ..
+            } => check_aggregate_id(item_id).and_then(|()| match order_key.as_deref() {
+                Some(key) if !filesquid_metadata::item::is_order_key(key) => {
+                    Err(LibraryError::invalid(
+                        "invalid_order_key",
+                        "An order key must be a valid fractional-indexing key.",
+                    ))
+                }
+                _ => Ok(()),
+            }),
+            Self::DeleteVirtualCollection { .. } => Ok(()),
             Self::AddToVirtualCollection { file_ids, .. }
             | Self::RemoveFromVirtualCollection { file_ids, .. }
             | Self::HideFiles { file_ids, .. }
@@ -258,6 +325,9 @@ impl LibraryCommand {
             | Self::CreateCollection { .. }
             | Self::RenameCollection { .. }
             | Self::DeleteCollection { .. }
+            | Self::DeleteAggregate { .. }
+            | Self::PurgeAggregate { .. }
+            | Self::ReorderItem { .. }
             | Self::CreateVirtualCollection { .. }
             | Self::RenameVirtualCollection { .. }
             | Self::DeleteVirtualCollection { .. }
@@ -311,6 +381,28 @@ fn check_files(file_ids: &[FileId]) -> Result<(), LibraryError> {
         return Err(LibraryError::invalid(
             "duplicate_file",
             "A file is named more than once.",
+        ));
+    }
+    Ok(())
+}
+
+/// Deleting or permanently deleting an aggregate requires explicit confirmation (API-S-039).
+fn check_confirmed(confirmed: bool) -> Result<(), LibraryError> {
+    if !confirmed {
+        return Err(LibraryError::invalid(
+            "confirmation_required",
+            "Confirm this deletion after reviewing the affected items.",
+        ));
+    }
+    Ok(())
+}
+
+/// An aggregate or item identifier must be a canonical UUID v4.
+fn check_aggregate_id(id: &str) -> Result<(), LibraryError> {
+    if !super::ids::is_uuid_v4(id) {
+        return Err(LibraryError::invalid(
+            "invalid_identifier",
+            "The identifier is not a valid UUID v4.",
         ));
     }
     Ok(())

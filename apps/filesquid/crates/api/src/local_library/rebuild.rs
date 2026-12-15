@@ -6,8 +6,10 @@
 //! as a digest mismatch left by an external edit, are reported per object and never adopted
 //! or repaired; an object whose head has no version inventory (W010) is flagged as a repair
 //! candidate, not repaired. An object that cannot be opened, resolved or validated is
-//! reported by its error code only, and the rebuild goes on. Nothing is written to the
-//! storage root; the journal half (`journal_rebuild`) writes only to the journal store.
+//! reported by its error code only, and the rebuild goes on. No OCFL object is written;
+//! [`super::LocalLibraryService`] rebuilds the derived snapshot under
+//! `extensions/filesquid-snapshot/` when the root holds a library aggregate (API-S-039),
+//! and the journal half (`journal_rebuild`) writes only to the journal store.
 //!
 //! A rebuild may start after a cursor, the root of the last object a durable job checkpointed
 //! (`rebuild_job`, API-S-025 **Rebuild as a job**), so a resumed job reads no completed object

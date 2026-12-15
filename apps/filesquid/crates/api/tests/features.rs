@@ -134,6 +134,8 @@ mod expiry_interval_steps;
 #[path = "support/aggregate_fixture.rs"]
 mod aggregate_fixture;
 
+#[path = "support/aggregate_route_steps.rs"]
+mod aggregate_route_steps;
 #[path = "support/aggregate_steps.rs"]
 mod aggregate_steps;
 #[path = "support/global_logs.rs"]
@@ -264,6 +266,7 @@ struct MonitorWorld {
     own_journal: own_journal_steps::OwnJournalWorld,
     collections: create_collection_steps::CollectionWorld,
     aggregates: aggregate_steps::AggregateWorld,
+    aggregate_route: Option<aggregate_route_steps::AggregateRouteRig>,
 }
 
 impl std::fmt::Debug for MonitorWorld {

@@ -182,11 +182,11 @@ impl LibraryService {
         request: CommandRequest,
     ) -> Result<CommandResult, LibraryError> {
         check_schema(request.envelope.schema_version())?;
-        request.command.validate()?;
         let operation_id = request.envelope.operation_id().clone();
         if let Some(receipt) = self.catalog.receipt(&operation_id)? {
             return Ok(committed(&operation_id, receipt));
         }
+        request.command.validate()?;
         let policy = DeletionPolicy {
             recoverable_days: self.installation_settings()?.default_retention_days,
         };
@@ -248,6 +248,23 @@ impl LibraryService {
     /// Hand `entry` to the bounded failure journal queue.
     pub(super) fn send_failure(&self, entry: JournalEntry) {
         self.failures.send(entry);
+    }
+
+    /// Read-only deletion preview of `aggregate_id` in `library_id` (API-S-039 **Deleting
+    /// an aggregate**): counts files and aggregates beneath it and lists every virtual
+    /// collection that lists an affected file, capped at 1,000 with total count.
+    ///
+    /// # Errors
+    /// `not_found` when the library or aggregate does not exist; `unavailable` or `internal`
+    /// on catalog failure.
+    pub fn deletion_preview(
+        &self,
+        library_id: &LibraryId,
+        aggregate_id: &str,
+    ) -> Result<crate::canonical::hierarchy::DeletionPreview, LibraryError> {
+        self.catalog
+            .deletion_preview(library_id, aggregate_id)?
+            .ok_or(LibraryError::NotFound("aggregate"))
     }
 
     /// Announce that files may have left any view, so clients reread their trees.

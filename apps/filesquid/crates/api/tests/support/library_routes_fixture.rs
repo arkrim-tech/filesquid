@@ -283,12 +283,17 @@ impl LibraryRig {
     /// A rig on `mount` with no location registered, whose job service runs rebuilds and
     /// whose commands keep a registry of the libraries they open (API-S-038).
     pub fn new(mount: Mount) -> Self {
-        Self::with_rebuild_runner(Self::build(mount, true))
+        Self::with_rebuild_runner(Self::build(mount, true, false))
+    }
+
+    /// A rig on `mount` with the temporary Wave-4 `DE-1.10` legacy `snapshot/` bridge enabled.
+    pub fn with_legacy_snapshot_open(mount: Mount) -> Self {
+        Self::with_rebuild_runner(Self::build(mount, true, true))
     }
 
     /// A rig on `mount` whose commands keep no registry, as a host that installs none.
     pub fn without_registry(mount: Mount) -> Self {
-        Self::with_rebuild_runner(Self::build(mount, false))
+        Self::with_rebuild_runner(Self::build(mount, false, false))
     }
 
     /// `rig` with a runner for rebuilds installed in its job service.
@@ -308,11 +313,12 @@ impl LibraryRig {
     /// A rig on `mount` with a job service but no runner for rebuilds: a submitted rebuild
     /// stays pending.
     pub fn without_rebuild_runner(mount: Mount) -> Self {
-        Self::build(mount, true)
+        Self::build(mount, true, false)
     }
 
-    /// A rig on `mount` with a job service, with or without a library registry.
-    fn build(mount: Mount, with_registry: bool) -> Self {
+    /// A rig on `mount` with a job service, with or without a library registry and legacy
+    /// `snapshot/` open bridge.
+    fn build(mount: Mount, with_registry: bool, allow_legacy_snapshot: bool) -> Self {
         let (authoriser, token) = match mount {
             Mount::Desktop => {
                 let token = LaunchToken::generate().expect("random token");
@@ -363,7 +369,8 @@ impl LibraryRig {
             }),
             Mount::Server => registry,
         });
-        let commands = LibraryCommands::new(service, locations.clone());
+        let commands = LibraryCommands::new(service, locations.clone())
+            .with_legacy_snapshot_open(allow_legacy_snapshot);
         let commands = Arc::new(match with_registry {
             true => commands.with_registry(registry.clone()),
             false => commands,

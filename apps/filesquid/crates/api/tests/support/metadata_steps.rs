@@ -252,14 +252,29 @@ fn metadata_error(w: &mut MonitorWorld, code: String) {
 
 /// Register `prefix` with `term` in the rig's library.
 async fn register(w: &mut MetadataWorld, prefix: &str, term: &str) {
-    let body = json!({
-        "library_id": LIBRARY,
-        "prefix": prefix,
-        "iri": format!("https://example.org/{prefix}#"),
-        "kind": "extension",
-        "terms": [term],
-    });
     let rig = w.rig().await;
+    rig.seed_library_aggregate().await;
+    let agg_root = format!("aggregates/{LIBRARY}");
+    let head = filesquid_ocfl::read::Object::open(rig.root.as_ref(), &agg_root)
+        .await
+        .expect("library aggregate")
+        .head()
+        .to_string();
+    let body = json!({
+        "envelope": {
+            "schema_version": 1,
+            "operation_id": format!("op-bdd-reg-{prefix}"),
+            "expected_revision": head,
+            "scope": format!("library:{LIBRARY}"),
+        },
+        "input": {
+            "library_id": LIBRARY,
+            "prefix": prefix,
+            "iri": format!("https://example.org/{prefix}#"),
+            "kind": "extension",
+            "terms": [term],
+        },
+    });
     let answer = rig.post("/api/v1/files/metadata/registrations", body).await;
     assert_eq!(answer.status.as_u16(), 200, "{:?}", answer.json());
 }

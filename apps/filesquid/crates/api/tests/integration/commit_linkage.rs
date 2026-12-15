@@ -47,13 +47,13 @@ fn with_provenance(rig: &FilesRig) {
     assert!(rig.service.install_provenance(context, rig.journal.clone()));
 }
 
-/// The storage-root path of `object_id`: the rig's object, the library's snapshot object
-/// (`snapshot`), or a file object `files/<id>`.
+/// The storage-root path of `object_id`: the rig's object, the library's aggregate object
+/// (`aggregates/<id>`), or a file object `files/<id>`.
 fn object_root(object_id: &str) -> String {
     let id = object_id.trim_start_matches("urn:uuid:");
     match (object_id == OBJECT, id == LIBRARY) {
         (true, _) => OBJECT_ROOT.to_string(),
-        (false, true) => filesquid_api::canonical::SNAPSHOT_ROOT.to_string(),
+        (false, true) => format!("aggregates/{LIBRARY}"),
         (false, false) => format!("files/{id}"),
     }
 }
@@ -358,16 +358,26 @@ async fn metadata_edits_carry_the_structured_message_the_user_and_a_metadata_edi
     assert_eq!(removed.status, StatusCode::OK, "{:?}", removed.json());
     let remove_op = operation_of_version(&rig, &removed.json());
     assert_linked(&rig, &removed.json(), &remove_op, "metadata.edit").await;
+    rig.seed_library_aggregate().await;
     let registration = json!({
-        "library_id": LIBRARY, "prefix": "fam", "iri": "https://example.org/fam#",
-        "kind": "custom", "terms": null
+        "envelope": {
+            "schema_version": 1,
+            "operation_id": "op-linkage-reg-ns",
+            "expected_revision": "v1",
+            "scope": format!("library:{LIBRARY}"),
+        },
+        "input": {
+            "library_id": LIBRARY, "prefix": "fam", "iri": "https://example.org/fam#",
+            "kind": "custom", "terms": null
+        }
     });
     let registered = rig
         .post("/api/v1/files/metadata/registrations", registration)
         .await;
     assert_eq!(registered.status, StatusCode::OK, "{:?}", registered.json());
-    let register_op = operation_of_version(&rig, &registered.json());
-    assert_linked(&rig, &registered.json(), &register_op, "metadata.edit").await;
+    let reg_result = registered.json()["result"].clone();
+    let register_op = operation_of_version(&rig, &reg_result);
+    assert_linked(&rig, &reg_result, &register_op, "metadata.edit").await;
     let edits = rig.journaled("metadata.edit");
     let ops: Vec<_> = edits
         .iter()
