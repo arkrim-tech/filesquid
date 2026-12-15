@@ -16,29 +16,29 @@ All seven module rows of `Task FS-2.12` were implemented under TDD in dependency
 | 6 | `DE-1.10` | `filesquid-native` SQLite catalog schema v6, aggregate-backed reconcile and crash resume, strict `library_layout_unsupported` refusal before migration (removing the temporary legacy bridge in `filesquid-desktop`), and non-expiring aggregate expiry rules | [Task-DE-1.10-Walkthrough.md](../../../desktop/resources/tasks/Task-DE-1.10-Walkthrough.md) |
 | 7 | `UI-F2.24` | `FileSquidClient` `ErrorSubCode` and HTTP 409 conflict preservation, unsupported-layout refusal on open/recover without retry loop, deletion-preview confirmation dialog on the built remove control, all four parent-refusal messages in move dialogs, and matching FileSquid/ImageSquid label keys | [Task-UI-F2.24-Walkthrough.md](../../../../ui/resources/tasks/Task-UI-F2.24-Walkthrough.md) |
 
-## F-004: Collections, folders and navigation
+## SRS-F-004: Collections, folders and navigation
 
 - Covered by [SRS-F-004](../../../../../../resources/srs.md#srs-f-004-collections-folders-and-navigation), [API-S-039](../srs.md), [MD-S-015](../../../metadata/resources/srs.md), and [UI-S-029](../../../../ui/resources/srs.md).
 - Every library, collection, folder, and virtual collection is an aggregate OCFL object at `aggregates/<aggregate-id>`; every file and aggregate stores its single `parent_id` in its own record (depth limit 16), and virtual collections hold an ordered member reference list without becoming parents.
 - Moving or renaming a file or folder writes one OCFL version of the moved object only.
 
-## F-042: OCFL preservation and portable recovery
+## SRS-F-042: OCFL preservation and portable recovery
 
 - Covered by [SRS-F-042](../../../../../../resources/srs.md#srs-f-042-ocfl-preservation-and-portable-recovery), [RC-010](../../../../../../resources/prd.md#rc-010-complete-ocfl-preservation-and-independent-recovery), [NFR-001](../../../../../../resources/prd.md#nfr-001-preservation-and-transactional-integrity), [OCFL-S-004](../../../ocfl/resources/srs.md), [API-S-026](../srs.md), [API-S-039](../srs.md), [DE-S-009](../../../desktop/resources/srs.md), and [DE-S-010](../../../desktop/resources/srs.md).
 - The derived snapshot under `extensions/filesquid-snapshot/` holds no independent state: deleting it from an ordinary copy of the storage root rebuilds both the derived snapshot and the SQLite catalog index identically from `files/<id>` and `aggregates/<id>` objects alone, and the storage root validates as OCFL 1.1 before and after.
 - Legacy snapshot-only storage roots (`snapshot/` OCFL object) are refused with `409 conflict` (`library_layout_unsupported`) before any migration and left byte-for-byte unchanged.
 
-## F-008: Deletion, hidden files and duplicate review
+## SRS-F-008: Deletion, hidden files and duplicate review
 
-- Covered by [API-S-039](../srs.md), [API-S-026](../srs.md), [DE-S-009](../../../desktop/resources/srs.md), and [UI-S-029](../../../../ui/resources/srs.md).
-- Deleting a collection or folder marks that aggregate only, counts descendants as effectively deleted, requires confirmation after `GET /api/v1/recently-deleted/deletion-preview` (listing other aggregates up to the 1,000 cap with total), never expires aggregates automatically, and requires confirmed permanent deletion of empty deleted aggregates.
+- Covered by [PRD F-008](../../../../../../resources/prd.md#f-008-deletion-hidden-files-and-duplicate-review), [API-S-039](../srs.md), [API-S-026](../srs.md), [DE-S-009](../../../desktop/resources/srs.md), and [UI-S-029](../../../../ui/resources/srs.md).
+- Deleting a collection or folder marks that aggregate only, counts descendants as effectively deleted, requires confirmation after `GET /api/v1/recently-deleted/deletion-preview` (listing other aggregates up to the 1,000 cap with total), and never expires aggregates automatically. Permanent deletion (`PurgeAggregate`) requires confirmation and is permitted for any aggregate that is deleted (either directly or effectively through a deleted ancestor) and has no live children, refusing non-empty aggregates with `409 conflict` (`aggregate_not_empty`).
 
-## F-052: Metadata module
+## SRS-F-052: Metadata module
 
 - Covered by [MD-S-015](../../../metadata/resources/srs.md), [MD-S-008](../../../metadata/resources/srs.md), [MD-S-012](../../../metadata/resources/srs.md), and [API-S-035](../srs.md).
 - `filesquid.original.v2` and `filesquid.aggregate.v1` store item state and descriptive statements with byte-for-byte round-trip fidelity, `OriginalName` scrubbing on outgoing copies, and `metadata/namespaces.md` persisted on the library aggregate (`aggregates/<library-id>`).
 
-## F-067: PROV-O history of every version and change
+## SRS-F-067: PROV-O history of every version and change
 
 - Covered by [API-S-028](../srs.md) and [ADR 040](../../../../../../resources/architecture/040-prov-o-history.md).
 - Every committed file or aggregate object version writes its PROV-O record (`provenance/vN.jsonld`) in the same OCFL version; no-op and refused commands write zero object versions and zero PROV-O records.
@@ -61,8 +61,8 @@ All seven measurements passed in `API-F2.39` with **zero refusals**, **zero stal
 
 ## Workspace Verification
 
-Verified on macOS `26.7.3` (`arm64`) at `origin/main` (`a81f4cec`) as part of [Task-FS-3.9-Walkthrough.md](../../../../../../resources/tasks/Task-FS-3.9-Walkthrough.md):
+Baseline verification on macOS `26.7.3` (`arm64`) against `origin/main` (`a81f4cec`, which holds all source code unchanged by this documentation-only PR) as recorded in [Task-FS-3.9-Walkthrough.md](../../../../../../resources/tasks/Task-FS-3.9-Walkthrough.md):
 
 - `cargo test --workspace --locked`: 241 test suites, `3,209 passed`, `0 failed`, `3 ignored`.
 - `npm test` (`apps/filesquid/ui`): `133` test files, `3,009 passed`.
-- `FULL=1 bash scripts/pre-commit.sh`: `✅ All Pre-Commit Hooks Passed! Test scope: full`.
+- Head-commit gate (`FULL=1 bash scripts/pre-commit.sh`, recorded in the PR description): `✅ All Pre-Commit Hooks Passed! Test scope: full`.

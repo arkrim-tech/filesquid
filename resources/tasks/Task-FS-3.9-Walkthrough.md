@@ -2,20 +2,22 @@
 
 Branch `feat/fs-3.9-mvp-gate-macos`, branched from `origin/main` (`a81f4cec`), which contains all 7 module rows of [Task FS-2.12](../implementation-plan.md#task-fs-2.12) and all 5 module rows of [Task FS-3.1](../implementation-plan.md#task-fs-3.1). Executed on macOS `26.7.3` (`Build 25G342`, `arm64`, stock `/bin/bash` `3.2.57(1)-release`) on 2026-12-15 (UTC).
 
+**Status:** Automated macOS MVP gate evidence complete; pending owner manual checks (ADR 011 licence/patent sign-off, WKWebView video preview hand check, clean macOS account install walkthrough) and owner merge before external distribution. This branch changes only documentation files (`resources/implementation-plan.md` and the two walkthroughs), so the workspace, UI, DMG, and WKWebView runs below are baseline runs against `origin/main` (`a81f4cec`), and the PR head commit is verified by `FULL=1 bash scripts/pre-commit.sh` (`Test scope: full`, recorded in the PR description).
+
 ## Scope of the MVP Gate
 
-This walkthrough closes the cut-down FileSquid MVP (Release `0.1.0`, unsigned early-access macOS desktop DMG with `libvips` bundled; owner decisions 2026-12-10 and 2026-12-11, [C-056](../product-vision.md#release-sequence), [ADR 035](../architecture/035-macos-first-desktop-mvp.md), [ADR 042](../architecture/042-aggregate-objects-and-parent-links.md)) and records the close-out of global [Task FS-2.12](../../apps/filesquid/crates/api/resources/tasks/Task-FS-2.12-Walkthrough.md).
+This walkthrough prepares the close-out of the cut-down FileSquid MVP (Release `0.1.0`, unsigned early-access macOS desktop DMG with `libvips` bundled; owner decisions 2026-12-10 and 2026-12-11, [C-056](../product-vision.md#release-sequence), [ADR 035](../architecture/035-macos-first-desktop-mvp.md), [ADR 042](../architecture/042-aggregate-objects-and-parent-links.md)) and records the close-out of global [Task FS-2.12](../../apps/filesquid/crates/api/resources/tasks/Task-FS-2.12-Walkthrough.md).
 
 No paid-service claim, no `filesquid-server` claim, no Linux or Windows claim, and no C2PA or Content Credentials claim is made ([ADR 037](../architecture/037-c2pa-in-release-2.md)).
 
-## F-050: FileSquid platform and distributions
+## SRS-F-050: FileSquid platform and distributions
 
 - Covered by [PRD F-050](../prd.md#f-050-filesquid-platform-and-distributions), [SRS-F-050](../srs.md#srs-f-050-filesquid-platform-and-distributions), [C-056](../product-vision.md#release-sequence), and [ADR 035](../architecture/035-macos-first-desktop-mvp.md).
 - Default FileSquid distribution built from the single desktop binary using the `filesquid` Tauri config overlay (`tauri.filesquid.json`), the brand-free macOS DMG overlay (`tauri.bundle.macos-dmg.json`), and the generated `libvips` staging overlay (`tauri.bundle.libvips.json`).
 - Distribution label-table and WCAG 2.2 AA token completeness verified across `@filesquid/ui` and `apps/imagesquid` by `tests/unit/distribution-tables.test.ts` inside `npm test`.
 - No C2PA or Content Credentials panel is shipped in the MVP ([ADR 037](../architecture/037-c2pa-in-release-2.md)).
 
-## F-057: Desktop and server hosts
+## SRS-F-057: Desktop and server hosts
 
 - Covered by [PRD F-057](../prd.md#f-057-desktop-and-server-hosts), [SRS-F-057](../srs.md#srs-f-057-desktop-and-server-hosts), and [ADR 035](../architecture/035-macos-first-desktop-mvp.md).
 - Final MVP unsigned early-access macOS disk image `FileSquid_0.1.0_aarch64.dmg` (`22.65 MiB`, SHA-256 `83e2bd279b06741df2aee903956e6e5851cc7d06aff6b045c355143765a19178`) built from `origin/main` (`a81f4cec`) with all Task FS-2.12 aggregate-layout and Shadow DOM CSP fixes.
@@ -54,7 +56,7 @@ No paid-service claim, no `filesquid-server` claim, no Linux or Windows claim, a
 - Covered by [PRD RC-013](../prd.md#rc-013-metadata-fidelity-and-configurable-sharing-privacy) and [ADR 038](../architecture/038-import-file-record.md).
 - `filesquid-metadata` (`filesquid.original.v2` and `filesquid.aggregate.v1`) round-trips statements byte-for-byte, persists `dcterms:`, `schema:`, and registered namespaces (stored in `metadata/namespaces.md` on the library aggregate), and scrubs location and identity classes (`OriginalName` included) on outgoing copies.
 
-## F-067: PROV-O history of every version and change
+## SRS-F-067: PROV-O history of every version and change
 
 - Covered by [PRD F-067](../prd.md#f-067-prov-o-history-of-every-version-and-change), [SRS-F-067](../srs.md#srs-f-067-prov-o-history-of-every-version-and-change), and [ADR 040](../architecture/040-prov-o-history.md).
 - Every covered operation writes its PROV-O record (`provenance/vN.jsonld`) in the same OCFL version as the change, readable with a standard JSON parser from an ordinary copy of the storage root; no-op and refused calls write zero versions and zero PROV-O records.
@@ -77,6 +79,8 @@ BDD summaries:
 - filesquid-native:   3 features,  17 scenarios (17 passed),                 95 steps (95 passed) [catalog_features]
 - filesquid-native:   3 features,  14 scenarios (14 passed),                 43 steps (43 passed) [features]
 - filesquid-ocfl:    19 features, 177 scenarios (174 passed, 3 skipped),    842 steps (839 passed, 3 skipped)
+- filesquid-desktop:  9 features,  81 scenarios (81 passed),                 374 steps (374 passed) [--features test-webdriver, via FULL=1 pre-commit]
+- filesquid-desktop:  integration_aggregate_reconcile: 2 passed, 0 failed [via FULL=1 pre-commit]
 - filesquid-prov:     1 feature,   18 scenarios (18 passed),                 81 steps (81 passed)
 - filesquid-server:   1 feature,    5 scenarios (5 passed),                  26 steps (26 passed)
 Doc-tests: filesquid_prov 3 passed; all other workspace crates 0 failed.
@@ -164,6 +168,12 @@ dyld_bundled_count=67
 ### 4. macOS WKWebView packaged-window branding E2E (`branding.e2e.mjs`)
 
 ```text
+$ cd apps/filesquid/ui && npm run desktop:build -- --debug --no-bundle --config tauri.filesquid.json --features test-webdriver
+> @filesquid/ui@0.1.0 desktop:build
+> cd ../crates/desktop && tauri build --debug --no-bundle --config tauri.filesquid.json --features test-webdriver
+    Finished `dev` profile [unoptimized] target(s) in 32.13s
+       Built application at: <target>/debug/filesquid-desktop
+
 $ cd apps/filesquid/crates/desktop/tests/e2e && npx wdio run ./wdio.conf.mjs --spec specs/branding.e2e.mjs
 [webkit 605.1.15 macos #0-0] Running: webkit (v605.1.15) on macos
 [webkit 605.1.15 macos #0-0] » specs/branding.e2e.mjs
@@ -214,7 +224,7 @@ Test scope: full
 
 ## Coverage
 
-No Rust or Vitest coverage report is produced by the local hook yet: adding coverage reports to the hook is deferred to [Task FS-2.11](../implementation-plan.md#task-fs-2.11) (Release `0.4.0`).
+No Rust or Vitest coverage report is produced by the local hook yet: per owner decision 2026-12-10 recorded in [Task FS-2.11](../implementation-plan.md#task-fs-2.11) ("Coverage reports in the hook (Release 0.4.0)"), coverage tooling selection and hook integration are deferred to Release `0.4.0`, no ADR names a Rust or Vitest coverage tool yet, `scripts/verify_tests.sh` runs none, and neither `cargo llvm-cov` nor `@vitest/coverage-*` is installed in this environment.
 
 ## Deferred Scope
 
