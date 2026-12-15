@@ -89,7 +89,7 @@ Ran `FULL=1 bash scripts/pre-commit.sh` on the head tree:
 ✅ Documentation validation passed.
 ✅ Change scope validation passed (181 assertions).
 ✅ Clippy passed.
-✅ Workspace tests passed (unit_aggregate_catalog: 6 passed; unit_canonical_commit: 18 passed; catalog_features: 17 scenarios / 94 steps passed; features: 14 scenarios / 43 steps passed; unit_import_job: 28 passed).
+✅ Workspace tests passed (unit_aggregate_catalog: 6 passed; unit_canonical_commit: 18 passed; catalog_features: 17 scenarios / 95 steps passed; features: 14 scenarios / 43 steps passed; unit_import_job: 28 passed).
 ✅ Rustdoc passed (5s).
 ✅ Clippy (desktop, test-instrumented) passed (6s).
 ✅ Desktop tests (test-instrumented) passed (88s; features: 9 features, 81 scenarios, 374 steps passed; integration_aggregate_reconcile: 2 passed).

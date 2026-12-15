@@ -121,7 +121,14 @@ fn load_library_entry(conn: &Connection, index: &mut LibraryIndex) -> Result<(),
         distribution: "filesquid".to_string(),
     };
     let retention_days = retention
-        .map(|d| u32::try_from(d).map_err(|_| super::failed("invalid stored retention_days")))
+        .map(|d| {
+            let days =
+                u32::try_from(d).map_err(|_| super::failed("invalid stored retention_days"))?;
+            if !(1..=3_650).contains(&days) {
+                return Err(super::failed("stored retention_days out of range"));
+            }
+            Ok(days)
+        })
         .transpose()?;
     index.apply(Entry {
         id,

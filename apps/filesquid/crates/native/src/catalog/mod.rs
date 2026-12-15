@@ -475,11 +475,14 @@ impl SqliteCatalog {
                 continue;
             }
             let mut rec = match library.canonical.read_aggregate(folder.id().as_str())? {
-                Some(mut existing) => {
+                Some(mut existing) if existing.kind() == TYPE_FOLDER => {
                     existing
                         .set_title(folder.name())
                         .map_err(|_| failed("invalid folder title"))?;
                     existing
+                }
+                Some(_) => {
+                    return Err(failed("aggregate ID belongs to a non-folder aggregate"));
                 }
                 None => AggregateRecord::new(folder.id().as_str(), TYPE_FOLDER, folder.name())
                     .map_err(|_| failed("invalid folder aggregate"))?,

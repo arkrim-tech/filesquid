@@ -356,7 +356,7 @@ fn ensure_folder_chain(
             let live = canonical.read_objects()?;
             for entry in live.index.entries() {
                 if entry.kind.is_type(TYPE_FOLDER) && index.get(&entry.id).is_none() {
-                    index.apply(entry.clone());
+                    changed.extend(index.apply(entry.clone()));
                 }
             }
             if let Some(found) = find_live_folder(index, &parent, segment) {

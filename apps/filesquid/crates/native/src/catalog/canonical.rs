@@ -475,9 +475,13 @@ async fn collect_history_targets<B: StorageBackend>(
         };
         targets.insert(entry.id.clone(), obj_root);
     }
+    let mut discovery = StorageRoot::discover(backend)
+        .await
+        .map_err(|e| CatalogError::from(filesquid_api::canonical::CanonicalError::from(e)))?;
     let mut cursor: Option<String> = None;
     for _ in 0..MAX_DISCOVERY_PAGES {
-        let page = StorageRoot::discover_objects_page(backend, cursor.as_deref(), 1_000)
+        let page = discovery
+            .next_page(cursor.as_deref())
             .await
             .map_err(|e| CatalogError::from(filesquid_api::canonical::CanonicalError::from(e)))?;
         for obj_root in page.roots {
@@ -485,10 +489,13 @@ async fn collect_history_targets<B: StorageBackend>(
                 targets.entry(id.to_string()).or_insert(obj_root);
             }
         }
-        if page.next.is_none() {
+        cursor = page.next;
+        if cursor.is_none() {
             break;
         }
-        cursor = page.next;
+    }
+    if cursor.is_some() {
+        return Err(failed("object discovery exceeded page limit"));
     }
     Ok(targets)
 }

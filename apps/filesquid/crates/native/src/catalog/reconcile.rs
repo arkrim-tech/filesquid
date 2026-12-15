@@ -50,11 +50,25 @@ pub(crate) fn load_object_versions(
     Ok(versions)
 }
 
+/// Load all `file_id`s currently awaiting physical purge in `pending_purges`. Database I/O.
+fn load_pending_purge_ids(conn: &Connection) -> Result<BTreeSet<String>, CatalogError> {
+    let mut stmt = conn
+        .prepare("SELECT file_id FROM pending_purges")
+        .map_err(sql)?;
+    let rows = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(sql)?;
+    let mut ids = BTreeSet::new();
+    for row in rows {
+        ids.insert(row.map_err(sql)?);
+    }
+    Ok(ids)
+}
+
 /// Whether the catalog's stored object versions match every placeable object in `read`.
 /// Database I/O.
 pub(crate) fn index_matches(conn: &Connection, read: &ObjectsRead) -> Result<bool, CatalogError> {
     let stored = load_object_versions(conn)?;
-    let expected = expected_versions(&read.index);
+    let pending = load_pending_purge_ids(conn)?;
+    let expected = expected_versions(&read.index, &pending);
     Ok(stored == expected)
 }
 
@@ -74,13 +88,19 @@ fn is_placeable_file(index: &LibraryIndex, entry: &Entry) -> bool {
 }
 
 /// Expected `(id -> version)` map of every object in `index` that belongs in the catalog
-/// (the library aggregate, every other aggregate, and every placeable file). Pure.
-fn expected_versions(index: &LibraryIndex) -> BTreeMap<String, String> {
+/// (the library aggregate, every other aggregate, and every placeable file not awaiting purge).
+/// Pure.
+fn expected_versions(
+    index: &LibraryIndex,
+    pending_purges: &BTreeSet<String>,
+) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for entry in index.entries() {
         let include = match &entry.kind {
             EntryKind::Aggregate(_) => true,
-            EntryKind::File => is_placeable_file(index, entry),
+            EntryKind::File => {
+                !pending_purges.contains(&entry.id) && is_placeable_file(index, entry)
+            }
         };
         if include {
             out.insert(entry.id.clone(), entry.version.clone());
@@ -230,9 +250,10 @@ fn insert_files(
     tx: &Transaction<'_>,
     index: &LibraryIndex,
 ) -> Result<(BTreeSet<String>, u64), CatalogError> {
+    let pending_purges = load_pending_purge_ids(tx)?;
     let mut files: Vec<&Entry> = index
         .entries()
-        .filter(|e| matches!(e.kind, EntryKind::File))
+        .filter(|e| matches!(e.kind, EntryKind::File) && !pending_purges.contains(&e.id))
         .collect();
     files.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
     let mut placed = BTreeSet::new();
