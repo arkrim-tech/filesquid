@@ -438,32 +438,13 @@ impl SqliteCatalog {
         res
     }
 
-    /// Commit `folders` into `library`'s OCFL storage, sync derived snapshot, and update SQLite.
-    fn index_folders_in(
-        &self,
-        library: &mut OpenLibrary,
-        library_id: &LibraryId,
+    /// Validate and build every changed folder's [`AggregateRecord`] before any OCFL commit.
+    fn prepare_folder_records(
+        canonical: &canonical::CanonicalRoot,
+        index: &LibraryIndex,
         folders: &[Folder],
-        journal: &JournalEntry,
-    ) -> Result<(), CatalogError> {
-        for folder in folders {
-            apply_aggregate::same_library(library_id, folder.library_id())?;
-        }
-        let mut index = index_db::load_library_index(&library.conn, library_id)?;
-        let op_id = op_id_of(journal)?;
-        let sink = attach::StoreRefusalSink(self.journal.as_ref());
-        let elsewhere = |_: &str| false;
-        let guard = Guard {
-            attempt: Attempt {
-                operation: &journal.operation,
-                operation_id: &op_id,
-                actor: &journal.actor,
-            },
-            journal: &sink,
-            elsewhere: &elsewhere,
-        };
-        let mut changed = BTreeSet::new();
-        let mut entries = Vec::new();
+    ) -> Result<Vec<(String, AggregateRecord)>, CatalogError> {
+        let mut prepared = Vec::new();
         for folder in folders {
             let parent = folder.parent_id().map(|p| p.as_str());
             let order_key =
@@ -474,7 +455,7 @@ impl SqliteCatalog {
             if already {
                 continue;
             }
-            let mut rec = match library.canonical.read_aggregate(folder.id().as_str())? {
+            let mut rec = match canonical.read_aggregate(folder.id().as_str())? {
                 Some(mut existing) if existing.kind() == TYPE_FOLDER => {
                     existing
                         .set_title(folder.name())
@@ -493,6 +474,42 @@ impl SqliteCatalog {
             rec.item_mut()
                 .set_order_key(order_key.as_deref())
                 .map_err(|_| failed("invalid folder order_key"))?;
+            prepared.push((folder.id().as_str().to_string(), rec));
+        }
+        Ok(prepared)
+    }
+
+    /// Commit `folders` into `library`'s OCFL storage, sync derived snapshot, and update SQLite.
+    fn index_folders_in(
+        &self,
+        library: &mut OpenLibrary,
+        library_id: &LibraryId,
+        folders: &[Folder],
+        journal: &JournalEntry,
+    ) -> Result<(), CatalogError> {
+        for folder in folders {
+            apply_aggregate::same_library(library_id, folder.library_id())?;
+        }
+        let mut index = index_db::load_library_index(&library.conn, library_id)?;
+        let prepared = Self::prepare_folder_records(&library.canonical, &index, folders)?;
+        if prepared.is_empty() {
+            return Ok(());
+        }
+        let op_id = op_id_of(journal)?;
+        let sink = attach::StoreRefusalSink(self.journal.as_ref());
+        let elsewhere = |_: &str| false;
+        let guard = Guard {
+            attempt: Attempt {
+                operation: &journal.operation,
+                operation_id: &op_id,
+                actor: &journal.actor,
+            },
+            journal: &sink,
+            elsewhere: &elsewhere,
+        };
+        let mut changed = BTreeSet::new();
+        let mut entries = Vec::new();
+        for (id, rec) in prepared {
             let item = ItemRecord::Aggregate(rec);
             self.commit_refresh_item(
                 library,
@@ -503,10 +520,7 @@ impl SqliteCatalog {
                 &guard,
                 &mut entries,
             )?;
-            changed.insert(folder.id().as_str().to_string());
-        }
-        if changed.is_empty() {
-            return Ok(());
+            changed.insert(id);
         }
         self.finish_refresh(
             library,
