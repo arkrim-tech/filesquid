@@ -122,10 +122,25 @@ impl SqliteCatalog {
         let refused = |err| self.journal_refused_refresh(library_id, &journal, err);
         let mut libraries = self.lock().map_err(refused)?;
         let library = super::open_library_mut(&mut libraries, library_id).map_err(refused)?;
+        let res = self.relocate_in_library(library, library_id, request, &journal);
+        if let Err(err) = &res {
+            super::journal_failed_refresh(&mut library.conn, library_id, &journal, err);
+        }
+        self.forward_logged(&library.conn);
+        res
+    }
+
+    /// Execute the relocation checks and canonical placement commit inside `library`.
+    fn relocate_in_library(
+        &self,
+        library: &mut super::OpenLibrary,
+        library_id: &LibraryId,
+        request: &HomeRequest,
+        journal: &JournalEntry,
+    ) -> Result<Placed, CatalogError> {
         let Some((home, current)) = home_of(&library.conn, &request.file_id)? else {
-            let entry = super::register::refused_entry(journal, "not_found");
+            let entry = super::register::refused_entry(journal.clone(), "not_found");
             super::journal_alone(&mut library.conn, &entry)?;
-            self.forward_logged(&library.conn);
             return Ok(Placed::Refused("not_found"));
         };
         let live_col = rows::collection(&library.conn, library_id, &request.collection_id)?
@@ -136,9 +151,8 @@ impl SqliteCatalog {
             )?
             .unwrap_or(false);
         if !live_col {
-            let entry = super::register::refused_entry(journal, "collection_not_found");
+            let entry = super::register::refused_entry(journal.clone(), "collection_not_found");
             super::journal_alone(&mut library.conn, &entry)?;
-            self.forward_logged(&library.conn);
             return Ok(Placed::Refused("collection_not_found"));
         }
         if home == request.collection_id && current == request.path {
@@ -155,29 +169,23 @@ impl SqliteCatalog {
             Ok(path) => path,
             Err(err) => {
                 let code = err.error_code();
-                let entry = super::register::refused_entry(journal, code);
+                let entry = super::register::refused_entry(journal.clone(), code);
                 super::journal_alone(&mut library.conn, &entry)?;
-                self.forward_logged(&library.conn);
                 return Ok(Placed::Refused(code));
             }
         };
         let history = self.history();
-        let placed = commit_file_placement(
+        commit_file_placement(
             &mut library.conn,
             &library.canonical,
             library_id,
             &request.file_id,
             &request.collection_id,
             &path,
-            &journal,
+            journal,
             history.as_ref(),
             self.journal.as_ref(),
-        );
-        if let Err(err) = &placed {
-            super::journal_failed_refresh(&mut library.conn, library_id, &journal, err);
-        }
-        self.forward_logged(&library.conn);
-        placed?;
+        )?;
         Ok(Placed::Registered { path })
     }
 

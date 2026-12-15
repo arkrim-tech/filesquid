@@ -693,7 +693,7 @@ fn pending_intent_is_recorded_and_cleared_by_its_commit() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-intent").expect("op"),
         operation: "library.collection.create".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
         objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
@@ -1158,7 +1158,7 @@ fn an_intent_recorded_after_its_commit_is_not_stored() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-done").expect("op"),
         operation: "library.collection.create".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
         objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
@@ -1182,7 +1182,7 @@ fn a_version_1_catalog_is_migrated_and_brought_to_its_objects() {
     let _ = std::fs::remove_file(file.with_extension("sqlite-wal"));
     let _ = std::fs::remove_file(file.with_extension("sqlite-shm"));
     let conn = rusqlite::Connection::open(&file).expect("open");
-    conn.execute_batch(
+    conn.execute_batch(&format!(
         "CREATE TABLE library (
             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
             id TEXT NOT NULL, repository_id TEXT NOT NULL, name TEXT NOT NULL,
@@ -1196,11 +1196,22 @@ fn a_version_1_catalog_is_migrated_and_brought_to_its_objects() {
          CREATE TABLE receipts (operation_id TEXT PRIMARY KEY, revision TEXT NOT NULL, created_id TEXT, deleted_at_ms INTEGER, purge_after_ms INTEGER);
          CREATE TABLE pending_intents (operation_id TEXT PRIMARY KEY, operation TEXT NOT NULL, expected_revision TEXT NOT NULL, recorded_at_ms INTEGER NOT NULL);
          CREATE TABLE journal_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, entry TEXT NOT NULL);
+         INSERT INTO library (singleton, id, repository_id, name, revision, created_order) VALUES (1, '{}', 'repo-1', 'Family archive', 2, 100);
+         INSERT INTO receipts (operation_id, revision, created_id) VALUES ('op-v1-kept', 'v1', 'c-1');
          PRAGMA user_version = 1;",
-    )
+        lib.as_str()
+    ))
     .expect("v1 schema");
     drop(conn);
     let again = Fixture::over(root, Arc::new(MemoryJournal::new("desktop")));
+    assert!(
+        again
+            .catalog
+            .receipt(&OperationId::new("op-v1-kept").expect("op"))
+            .expect("receipt")
+            .is_some(),
+        "v1->v6 migration preserves receipts"
+    );
     let conn = rusqlite::Connection::open(&file).expect("open");
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
@@ -1229,7 +1240,7 @@ fn a_recorded_intent_is_journaled_as_library_intent_recorded() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-journaled").expect("op"),
         operation: "library.collection.create".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
         objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
@@ -1305,7 +1316,7 @@ fn an_intent_recorded_before_its_commit_is_journaled_once() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-once").expect("op"),
         operation: "library.collection.create".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
         objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
@@ -1336,7 +1347,7 @@ fn an_unrelated_commit_holds_back_a_pending_intent_entry() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-later-no-op").expect("op"),
         operation: "library.collection.rename".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
         objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };

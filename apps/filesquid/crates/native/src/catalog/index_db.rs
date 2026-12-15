@@ -120,6 +120,9 @@ fn load_library_entry(conn: &Connection, index: &mut LibraryIndex) -> Result<(),
         filesquid_build: "desktop".to_string(),
         distribution: "filesquid".to_string(),
     };
+    let retention_days = retention
+        .map(|d| u32::try_from(d).map_err(|_| super::failed("invalid stored retention_days")))
+        .transpose()?;
     index.apply(Entry {
         id,
         kind: EntryKind::Aggregate(TYPE_LIBRARY.to_string()),
@@ -130,7 +133,7 @@ fn load_library_entry(conn: &Connection, index: &mut LibraryIndex) -> Result<(),
         order: None,
         members: Vec::new(),
         creation: Some(creation),
-        retention_days: retention.and_then(|d| u32::try_from(d).ok()),
+        retention_days,
         version,
     });
     Ok(())

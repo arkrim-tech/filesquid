@@ -258,17 +258,57 @@ fn copied_library_opens_through_scheme_without_derived_snapshot_and_validates_oc
         .expect("create col");
     let col_id = CollectionId::new(col_res.created_id.expect("col id")).expect("cid");
     let fid = FileId::new("88888888-8888-4888-8888-888888888888").expect("fid");
-    rig1.catalog
-        .register_file(
-            &lib,
-            &RegisterFile {
-                file_id: fid.clone(),
-                collection_id: col_id.clone(),
-                path: "2026/sample.jpg".to_string(),
+    let fid_hidden = FileId::new("88888888-8888-4888-8888-888888888889").expect("fid2");
+    let fid_deleted = FileId::new("88888888-8888-4888-8888-88888888888a").expect("fid3");
+    for (id, path) in [
+        (&fid, "2026/sample.jpg"),
+        (&fid_hidden, "2026/hidden.jpg"),
+        (&fid_deleted, "deleted.jpg"),
+    ] {
+        rig1.catalog
+            .register_file(
+                &lib,
+                &RegisterFile {
+                    file_id: id.clone(),
+                    collection_id: col_id.clone(),
+                    path: path.to_string(),
+                },
+                JournalEntry::new("import.register", Outcome::Succeeded),
+            )
+            .expect("register");
+    }
+    service
+        .execute(
+            "owner",
+            CommandRequest {
+                envelope: CommandEnvelope::new(
+                    OperationId::new("op-hide-f").expect("op"),
+                    ExpectedRevision::new("v1").expect("rev"),
+                    OperationScope::new("desktop").expect("scope"),
+                ),
+                command: LibraryCommand::HideFiles {
+                    library_id: lib.clone(),
+                    file_ids: vec![fid_hidden.clone()],
+                },
             },
-            JournalEntry::new("import.register", Outcome::Succeeded),
         )
-        .expect("register");
+        .expect("hide");
+    service
+        .execute(
+            "owner",
+            CommandRequest {
+                envelope: CommandEnvelope::new(
+                    OperationId::new("op-del-f").expect("op"),
+                    ExpectedRevision::new("v1").expect("rev"),
+                    OperationScope::new("desktop").expect("scope"),
+                ),
+                command: LibraryCommand::DeleteFiles {
+                    library_id: lib.clone(),
+                    file_ids: vec![fid_deleted.clone()],
+                },
+            },
+        )
+        .expect("delete");
     let (nav_status1, nav1) = rig1.get("/api/v1/navigation");
     assert_eq!(nav_status1, 200, "{nav1}");
     rig1.stop();
@@ -301,6 +341,35 @@ fn copied_library_opens_through_scheme_without_derived_snapshot_and_validates_oc
     let (nav_status2, nav2) = rig2.get("/api/v1/navigation");
     assert_eq!(nav_status2, 200, "{nav2}");
     assert_eq!(nav2["libraries"], nav1["libraries"]);
+    use filesquid_api::library::{FileListing, FileScope, LibraryCatalog, VisibilityFilter};
+    for (vis, expected_id) in [
+        (VisibilityFilter::Ordinary, &fid),
+        (VisibilityFilter::Hidden, &fid_hidden),
+        (VisibilityFilter::Deleted, &fid_deleted),
+    ] {
+        let listed = rig2
+            .catalog
+            .files(
+                &FileListing {
+                    library_id: lib.clone(),
+                    scope: FileScope::Collection {
+                        collection_id: col_id.clone(),
+                    },
+                    visibility: vis,
+                },
+                None,
+                10,
+            )
+            .expect("list");
+        assert_eq!(listed.len(), 1, "{vis:?}");
+        assert_eq!(listed[0].item.file.id(), expected_id);
+    }
+    assert_eq!(
+        rig2.catalog
+            .subfolders(&col_id, "", None, 10)
+            .expect("subfolders"),
+        ["2026"]
+    );
     rig2.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }

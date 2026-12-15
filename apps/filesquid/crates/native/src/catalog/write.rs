@@ -175,6 +175,13 @@ fn execute_commit(
             .root
             .sync_snapshot(index, &applied.changed, &guard, commit.journal.time_ms)
             .map_err(Stopped::keep)?;
+    } else if !commit.changes.is_empty() {
+        let fresh = canonical.root.read_objects().map_err(Stopped::keep)?;
+        *index = fresh.index;
+        canonical
+            .root
+            .rebuild_snapshot(&guard, commit.journal.time_ms)
+            .map_err(Stopped::keep)?;
     }
     canonical.probe.after_snapshot(op).map_err(Stopped::keep)?;
     let revision = applied
@@ -314,59 +321,66 @@ fn sync_files(
                 .is_some()
         });
     for (pos, entry) in files.iter().enumerate() {
-        let (Some(parent_id), Some(home_id), Some(path)) = (
-            entry.parent_id.as_deref(),
-            index.home_collection(&entry.id),
-            index.logical_path(&entry.id),
-        ) else {
-            continue;
-        };
-        let Ok(fid) = FileId::new(&entry.id) else {
-            continue;
-        };
-        let (dir_key, name) = placement::split(&path);
-        let (own_del, own_purge) = deleted_ms(entry.deleted.as_ref());
-        let eff = index.effective_deleted(&entry.id);
-        let (eff_del, eff_purge) = deleted_ms(eff.as_ref());
-        let cause = match (entry.deleted.is_some(), eff.is_some()) {
-            (false, true) => Some(DeletionCause::WithCollection.as_str()),
-            _ => None,
-        };
-        let removed_home_title = index
-            .effective_deleted(home_id)
-            .and_then(|_| index.get(home_id).map(|h| h.name.as_str()));
-        let list_order = if all_numeric {
-            entry
-                .order
-                .as_deref()
-                .and_then(|s| s.parse::<i64>().ok())
-                .unwrap_or_else(|| i64::try_from(pos + 1).unwrap_or(i64::MAX))
-        } else {
-            i64::try_from(pos + 1).unwrap_or(i64::MAX)
-        };
-        stmt.execute(params![
-            entry.id,
-            parent_id,
-            home_id,
-            path,
-            dir_key,
-            name,
-            file_object_id(&fid),
-            list_order,
-            entry.order,
-            i64::from(entry.hidden),
-            own_del,
-            own_purge,
-            eff_del,
-            eff_purge,
-            cause,
-            removed_home_title,
-            entry.version,
-        ])
-        .map_err(sql)?;
-        placed.insert(entry.id.clone());
+        if sync_file_row(&mut stmt, index, entry, pos, all_numeric)? {
+            placed.insert(entry.id.clone());
+        }
     }
     Ok(placed)
+}
+
+/// Insert one placeable file row into `stmt`, returning `false` when unplaceable. Database I/O.
+fn sync_file_row(
+    stmt: &mut rusqlite::Statement<'_>,
+    index: &LibraryIndex,
+    entry: &filesquid_api::canonical::hierarchy::Entry,
+    pos: usize,
+    all_numeric: bool,
+) -> Result<bool, CatalogError> {
+    let (Some(parent_id), Some(home_id), Some(path), Ok(fid)) = (
+        entry.parent_id.as_deref(),
+        index.home_collection(&entry.id),
+        index.logical_path(&entry.id),
+        FileId::new(&entry.id),
+    ) else {
+        return Ok(false);
+    };
+    let (dir_key, name) = placement::split(&path);
+    let (own_del, own_purge) = deleted_ms(entry.deleted.as_ref());
+    let eff = index.effective_deleted(&entry.id);
+    let (eff_del, eff_purge) = deleted_ms(eff.as_ref());
+    let cause = match (entry.deleted.is_some(), eff.is_some()) {
+        (false, true) => Some(DeletionCause::WithCollection.as_str()),
+        _ => None,
+    };
+    let removed_home_title = index
+        .effective_deleted(home_id)
+        .and_then(|_| index.get(home_id).map(|h| h.name.as_str()));
+    let list_order = if all_numeric {
+        super::reconcile::list_order_of(entry.order.as_deref(), pos)
+    } else {
+        i64::try_from(pos + 1).unwrap_or(i64::MAX)
+    };
+    stmt.execute(params![
+        entry.id,
+        parent_id,
+        home_id,
+        path,
+        dir_key,
+        name,
+        file_object_id(&fid),
+        list_order,
+        entry.order,
+        i64::from(entry.hidden),
+        own_del,
+        own_purge,
+        eff_del,
+        eff_purge,
+        cause,
+        removed_home_title,
+        entry.version,
+    ])
+    .map_err(sql)?;
+    Ok(true)
 }
 
 /// Insert existing virtual-collection memberships in listed order. Database I/O.

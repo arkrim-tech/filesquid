@@ -248,16 +248,51 @@ pub(crate) fn commit_file_placement(
         journal.time_ms,
         &mut changed,
     )?;
-    let mut rec = load_or_init_file_record(canonical, &index, file_id)?;
+    let entries = commit_placed_file(
+        canonical,
+        &mut index,
+        file_id,
+        &parent_id,
+        file_name,
+        &op_id,
+        journal,
+        history,
+        &guard,
+        &mut changed,
+    )?;
+    canonical.sync_snapshot(&index, &changed, &guard, journal.time_ms)?;
+    let tx = conn.transaction().map_err(sql)?;
+    write::sync_index_tables(&tx, library_id, &index)?;
+    for entry in &entries {
+        outbox::push(&tx, entry)?;
+    }
+    tx.commit().map_err(sql)
+}
+
+/// Commit one new version of `file_id`'s record under `parent_id` with `file_name`.
+#[allow(clippy::too_many_arguments)]
+fn commit_placed_file(
+    canonical: &CanonicalRoot,
+    index: &mut LibraryIndex,
+    file_id: &FileId,
+    parent_id: &str,
+    file_name: &str,
+    op_id: &str,
+    journal: &JournalEntry,
+    history: Option<&History<'_>>,
+    guard: &Guard<'_>,
+    changed: &mut BTreeSet<String>,
+) -> Result<Vec<JournalEntry>, CatalogError> {
+    let mut rec = load_or_init_file_record(canonical, index, file_id)?;
     rec.set_display_name(file_name)
         .map_err(|_| failed("invalid file name"))?;
     rec.item_mut()
-        .set_parent_id(Some(&parent_id))
+        .set_parent_id(Some(parent_id))
         .map_err(|_| failed("invalid parent_id"))?;
     let op_rec = OperationRecord {
-        operation_id: op_id.clone(),
+        operation_id: op_id.to_string(),
         kind: Some(operation_kind(&journal.operation).as_str().to_string()),
-        revision: "v1".to_string(),
+        revision: super::apply_aggregate::next_version_label(index, file_id.as_str()),
         created_id: None,
         deletion: None,
     };
@@ -272,22 +307,28 @@ pub(crate) fn commit_file_placement(
         id: file_id.as_str().to_string(),
         record: rec,
     };
-    let receipt = canonical.commit_item(&mut index, &item, &options, &guard, journal.time_ms)?;
+    let receipt = canonical.commit_item(index, &item, &options, guard, journal.time_ms)?;
     changed.insert(file_id.as_str().to_string());
-    canonical.sync_snapshot(&index, &changed, &guard, journal.time_ms)?;
-    let entries = match &receipt {
+    Ok(match &receipt {
         Some(r) => plan.published(r),
         None => plan.unpublished(),
-    };
-    let tx = conn.transaction().map_err(sql)?;
-    write::sync_index_tables(&tx, library_id, &index)?;
-    for entry in &entries {
-        outbox::push(&tx, entry)?;
-    }
-    tx.commit().map_err(sql)
+    })
 }
 
-/// Ensure each folder segment in `dir_part` exists as a `folder` aggregate object under
+/// Find a live (not effectively deleted) folder named `segment` under `parent`. Pure.
+fn find_live_folder(index: &LibraryIndex, parent: &str, segment: &str) -> Option<String> {
+    index
+        .ordered_children(Some(parent))
+        .into_iter()
+        .find(|e| {
+            e.kind.is_type(TYPE_FOLDER)
+                && e.name == segment
+                && index.effective_deleted(&e.id).is_none()
+        })
+        .map(|e| e.id.clone())
+}
+
+/// Ensure each folder segment in `dir_part` exists as a live `folder` aggregate object under
 /// `collection_id`, creating any missing ones and returning the leaf parent UUID.
 #[allow(clippy::too_many_arguments)]
 fn ensure_folder_chain(
@@ -304,15 +345,24 @@ fn ensure_folder_chain(
     let Some(dir) = dir_part else {
         return Ok(parent);
     };
+    let mut refreshed = false;
     for segment in dir.split('/').filter(|s| !s.is_empty()) {
-        let existing = index
-            .ordered_children(Some(&parent))
-            .into_iter()
-            .find(|e| e.kind.is_type(TYPE_FOLDER) && e.name == segment)
-            .map(|e| e.id.clone());
-        if let Some(found) = existing {
+        if let Some(found) = find_live_folder(index, &parent, segment) {
             parent = found;
             continue;
+        }
+        if !refreshed {
+            refreshed = true;
+            let live = canonical.read_objects()?;
+            for entry in live.index.entries() {
+                if entry.kind.is_type(TYPE_FOLDER) && index.get(&entry.id).is_none() {
+                    index.apply(entry.clone());
+                }
+            }
+            if let Some(found) = find_live_folder(index, &parent, segment) {
+                parent = found;
+                continue;
+            }
         }
         let folder_id = mint_uuid_v4()
             .map_err(|_| CatalogError::Unavailable("random source unavailable".into()))?;

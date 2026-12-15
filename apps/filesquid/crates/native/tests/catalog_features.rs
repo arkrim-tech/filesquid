@@ -425,7 +425,9 @@ fn crashing_directory(w: &mut CatalogWorld, operation: String, point: CrashPoint
     w.root = Some(root);
 }
 
-#[given(expr = "an empty catalog directory whose commits crash before the snapshot of {string}")]
+#[given(
+    expr = "an empty catalog directory whose commits crash before the object commit of {string}"
+)]
 fn crash_before(w: &mut CatalogWorld, operation: String) {
     crashing_directory(w, operation, CrashPoint::Before);
 }
@@ -486,7 +488,8 @@ fn catalog_deleted(w: &mut CatalogWorld) {
             Err(err) => panic!("remove a catalog sidecar: {err}"),
         }
     }
-    let _ = std::fs::remove_dir_all(ocfl.join(SNAPSHOT_EXTENSION_DIR));
+    std::fs::remove_dir_all(ocfl.join(SNAPSHOT_EXTENSION_DIR))
+        .expect("remove the derived snapshot");
     let root = w.root.clone().expect("root");
     w.fixture = Some(Fixture::over(root, Arc::new(MemoryJournal::new("desktop"))));
 }
@@ -519,6 +522,25 @@ fn file_object_version(w: &mut CatalogWorld, file_id: String, version: String) {
     );
 }
 
+#[then(expr = "the collection {string} OCFL aggregate should be at version {string}")]
+fn collection_aggregate_version(w: &mut CatalogWorld, title: String, version: String) {
+    let lib = w.library("Family archive");
+    let cols = w
+        .fx()
+        .catalog
+        .collections(&lib, None, 100)
+        .expect("collections");
+    let col = cols
+        .iter()
+        .find(|c| c.item.title() == title)
+        .expect("collection exists");
+    let obj_root = aggregate_object_root(col.item.id().as_str()).expect("agg root");
+    assert_eq!(
+        object_head(w.root.as_ref().expect("root"), &lib, &obj_root),
+        version
+    );
+}
+
 #[then(expr = "the derived snapshot should be complete")]
 fn derived_snapshot_is_complete(w: &mut CatalogWorld) {
     let lib = w.library("Family archive");
@@ -526,11 +548,40 @@ fn derived_snapshot_is_complete(w: &mut CatalogWorld) {
     let bytes = std::fs::read(ocfl.join(SNAPSHOT_MANIFEST_KEY)).expect("manifest");
     let json: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
     assert_eq!(json["state"].as_str(), Some("complete"), "{json}");
+    let shards_dir = ocfl.join(SNAPSHOT_EXTENSION_DIR).join("shards");
+    let all_shards: String = std::fs::read_dir(&shards_dir)
+        .expect("shards dir")
+        .flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .collect();
+    assert!(
+        all_shards.contains(lib.as_str()),
+        "derived snapshot shards must contain library aggregate"
+    );
+    for col in w
+        .fx()
+        .catalog
+        .collections(&lib, None, 100)
+        .expect("collections")
+    {
+        assert!(
+            all_shards.contains(col.item.id().as_str()),
+            "derived snapshot shards must contain collection {}",
+            col.item.id().as_str()
+        );
+    }
 }
 
 #[then(expr = "replaying {string} should answer its first result without a new version")]
 fn replay_answers(w: &mut CatalogWorld, operation: String) {
     let id = w.library("Family archive");
+    let before_cols = w
+        .fx()
+        .catalog
+        .collections(&id, None, 100)
+        .expect("collections");
+    assert_eq!(before_cols.len(), 1, "one original collection");
+    let original_id = before_cols[0].item.id().as_str().to_string();
     let command = LibraryCommand::CreateCollection {
         library_id: id.clone(),
         title: "Summer".into(),
@@ -539,8 +590,18 @@ fn replay_answers(w: &mut CatalogWorld, operation: String) {
     };
     let op = OperationId::new(operation).expect("op");
     let replay = w.fx().run_as(op, "0", command).expect("replay");
-    let col_id = replay.created_id.as_deref().expect("col id");
-    let obj_root = aggregate_object_root(col_id).expect("agg root");
+    assert_eq!(
+        replay.created_id.as_deref(),
+        Some(original_id.as_str()),
+        "replay must return the original collection ID"
+    );
+    let after_cols = w
+        .fx()
+        .catalog
+        .collections(&id, None, 100)
+        .expect("collections");
+    assert_eq!(after_cols.len(), 1, "no duplicate collection created");
+    let obj_root = aggregate_object_root(&original_id).expect("agg root");
     assert_eq!(
         object_head(w.root.as_ref().expect("root"), &id, &obj_root),
         "v1"

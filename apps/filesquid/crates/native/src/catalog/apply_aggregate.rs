@@ -43,60 +43,56 @@ pub(crate) fn intent_objects(
     let expected = commit.expected_revision.as_str();
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
-    let mut push = |id: &str, ver: &str| {
+    for change in &commit.changes {
+        let (id, ver) = expectation_of(index, &commit.library_id, change, expected);
         if seen.insert(id.to_string()) {
             out.push(ObjectExpectation {
                 object_id: id.to_string(),
                 expected_version: ver.to_string(),
             });
         }
-    };
-    for change in &commit.changes {
-        match change {
-            CatalogChange::CreateLibrary(_) => push(commit.library_id.as_str(), "0"),
-            CatalogChange::PutCollection(c) => {
-                let ver = index
-                    .get(c.id().as_str())
-                    .map(|e| e.version.as_str())
-                    .unwrap_or("0");
-                push(c.id().as_str(), ver);
-            }
-            CatalogChange::PutVirtualCollection(v) => {
-                let ver = index
-                    .get(v.id().as_str())
-                    .map(|e| e.version.as_str())
-                    .unwrap_or("0");
-                push(v.id().as_str(), ver);
-            }
-            CatalogChange::RemoveVirtualCollection(id) => push(id.as_str(), expected),
-            CatalogChange::AddVirtualMember(m) => {
-                push(m.virtual_collection_id().as_str(), expected);
-            }
-            CatalogChange::RemoveVirtualMember {
-                virtual_collection_id,
-                ..
-            } => push(virtual_collection_id.as_str(), expected),
-            CatalogChange::DeleteAggregate { aggregate_id, .. }
-            | CatalogChange::PurgeAggregate(aggregate_id) => push(aggregate_id, expected),
-            CatalogChange::SetRetention(_) => push(commit.library_id.as_str(), expected),
-            CatalogChange::SetFileState { file_id, .. }
-            | CatalogChange::RehomeFile { file_id, .. }
-            | CatalogChange::PurgeFile(file_id) => push(file_id.as_str(), expected),
-            CatalogChange::ExpireFile { file_id, .. } => {
-                let ver = index
-                    .get(file_id.as_str())
-                    .map(|e| e.version.as_str())
-                    .unwrap_or(expected);
-                push(file_id.as_str(), ver);
-            }
-            CatalogChange::ReorderItem { item_id, .. } => push(item_id, expected),
-            CatalogChange::RemoveCollection(id) => push(id.as_str(), expected),
-            CatalogChange::DeleteCollectionFiles { collection_id, .. } => {
-                push(collection_id.as_str(), expected);
-            }
-        }
     }
     out
+}
+
+/// The `(object_id, expected_version)` pair for one [`CatalogChange`]. Pure.
+fn expectation_of<'a>(
+    index: &'a LibraryIndex,
+    library_id: &'a LibraryId,
+    change: &'a CatalogChange,
+    expected: &'a str,
+) -> (&'a str, &'a str) {
+    let ver_or = |id: &str, fallback: &'a str| {
+        index
+            .get(id)
+            .map(|e| e.version.as_str())
+            .unwrap_or(fallback)
+    };
+    match change {
+        CatalogChange::CreateLibrary(_) => (library_id.as_str(), "0"),
+        CatalogChange::PutCollection(c) => (c.id().as_str(), ver_or(c.id().as_str(), "0")),
+        CatalogChange::PutVirtualCollection(v) => (v.id().as_str(), ver_or(v.id().as_str(), "0")),
+        CatalogChange::RemoveVirtualCollection(id) => (id.as_str(), expected),
+        CatalogChange::AddVirtualMember(m) => (m.virtual_collection_id().as_str(), expected),
+        CatalogChange::RemoveVirtualMember {
+            virtual_collection_id,
+            ..
+        } => (virtual_collection_id.as_str(), expected),
+        CatalogChange::DeleteAggregate { aggregate_id, .. }
+        | CatalogChange::PurgeAggregate(aggregate_id) => (aggregate_id.as_str(), expected),
+        CatalogChange::SetRetention(_) => (library_id.as_str(), expected),
+        CatalogChange::SetFileState { file_id, .. }
+        | CatalogChange::RehomeFile { file_id, .. }
+        | CatalogChange::PurgeFile(file_id) => (file_id.as_str(), expected),
+        CatalogChange::ExpireFile { file_id, .. } => {
+            (file_id.as_str(), ver_or(file_id.as_str(), expected))
+        }
+        CatalogChange::ReorderItem { item_id, .. } => (item_id.as_str(), expected),
+        CatalogChange::RemoveCollection(id) => (id.as_str(), expected),
+        CatalogChange::DeleteCollectionFiles { collection_id, .. } => {
+            (collection_id.as_str(), expected)
+        }
+    }
 }
 
 /// Check every change in `commit` against `index` using per-object expected revisions
@@ -107,62 +103,74 @@ pub(crate) fn check_expected_revisions(
     now_ms: i64,
 ) -> Result<(), CatalogError> {
     let expected = commit.expected_revision.as_str();
+    let lib = &commit.library_id;
+    if commit.changes.is_empty() {
+        if expected == "0" && index.get(library_aggregate_id(lib)).is_some() {
+            return Err(CatalogError::Conflict);
+        }
+        return Ok(());
+    }
     let has_rehome = commit
         .changes
         .iter()
         .any(|c| matches!(c, CatalogChange::RehomeFile { .. }));
     let now_rfc = format_rfc3339_ms(now_ms);
-    let head = |id: &str| index.get(id).map(|e| e.version.as_str());
-    let lib = &commit.library_id;
-    if commit.changes.is_empty() {
-        if expected == "0" && head(library_aggregate_id(lib)).is_some() {
-            return Err(CatalogError::Conflict);
-        }
-        return Ok(());
-    }
     for change in &commit.changes {
-        let ok = match change {
-            CatalogChange::PutCollection(c) => match head(c.id().as_str()) {
-                Some(v) => v == expected,
-                None => expected == "0" || has_rehome,
-            },
-            CatalogChange::PutVirtualCollection(v) => match head(v.id().as_str()) {
-                Some(ver) => ver == expected,
-                None => expected == "0",
-            },
-            CatalogChange::RemoveVirtualCollection(id) => head(id.as_str()) == Some(expected),
-            CatalogChange::AddVirtualMember(m) => {
-                let Some(vc_ver) = head(m.virtual_collection_id().as_str()) else {
-                    return Err(failed("virtual collection missing"));
-                };
-                if head(m.file_id().as_str()).is_none() {
-                    return Err(failed("virtual member file missing"));
-                }
-                vc_ver == expected
-            }
-            CatalogChange::RemoveVirtualMember {
-                virtual_collection_id,
-                ..
-            } => head(virtual_collection_id.as_str()) == Some(expected),
-            CatalogChange::DeleteAggregate { aggregate_id, .. }
-            | CatalogChange::PurgeAggregate(aggregate_id) => head(aggregate_id) == Some(expected),
-            CatalogChange::SetRetention(_) => head(library_aggregate_id(lib)) == Some(expected),
-            CatalogChange::SetFileState { file_id, .. }
-            | CatalogChange::RehomeFile { file_id, .. }
-            | CatalogChange::PurgeFile(file_id) => head(file_id.as_str()) == Some(expected),
-            CatalogChange::ReorderItem { item_id, .. } => head(item_id) == Some(expected),
-            CatalogChange::ExpireFile { file_id, .. } => index
-                .effective_deleted(file_id.as_str())
-                .is_some_and(|d| d.purge_after.as_str() <= now_rfc.as_str()),
-            CatalogChange::CreateLibrary(_)
-            | CatalogChange::RemoveCollection(_)
-            | CatalogChange::DeleteCollectionFiles { .. } => true,
-        };
-        if !ok {
+        if !check_change_revision(index, lib, change, expected, has_rehome, &now_rfc)? {
             return Err(CatalogError::Conflict);
         }
     }
     Ok(())
+}
+
+/// Check one [`CatalogChange`]'s expected revision against `index`. Pure.
+fn check_change_revision(
+    index: &LibraryIndex,
+    lib: &LibraryId,
+    change: &CatalogChange,
+    expected: &str,
+    has_rehome: bool,
+    now_rfc: &str,
+) -> Result<bool, CatalogError> {
+    let head = |id: &str| index.get(id).map(|e| e.version.as_str());
+    let ok = match change {
+        CatalogChange::PutCollection(c) => match head(c.id().as_str()) {
+            Some(v) => v == expected,
+            None => expected == "0" || has_rehome,
+        },
+        CatalogChange::PutVirtualCollection(v) => match head(v.id().as_str()) {
+            Some(ver) => ver == expected,
+            None => expected == "0",
+        },
+        CatalogChange::RemoveVirtualCollection(id) => head(id.as_str()) == Some(expected),
+        CatalogChange::AddVirtualMember(m) => {
+            let Some(vc_ver) = head(m.virtual_collection_id().as_str()) else {
+                return Err(failed("virtual collection missing"));
+            };
+            if head(m.file_id().as_str()).is_none() {
+                return Err(failed("virtual member file missing"));
+            }
+            vc_ver == expected
+        }
+        CatalogChange::RemoveVirtualMember {
+            virtual_collection_id,
+            ..
+        } => head(virtual_collection_id.as_str()) == Some(expected),
+        CatalogChange::DeleteAggregate { aggregate_id, .. }
+        | CatalogChange::PurgeAggregate(aggregate_id) => head(aggregate_id) == Some(expected),
+        CatalogChange::SetRetention(_) => head(library_aggregate_id(lib)) == Some(expected),
+        CatalogChange::SetFileState { file_id, .. }
+        | CatalogChange::RehomeFile { file_id, .. }
+        | CatalogChange::PurgeFile(file_id) => head(file_id.as_str()) == Some(expected),
+        CatalogChange::ReorderItem { item_id, .. } => head(item_id) == Some(expected),
+        CatalogChange::ExpireFile { file_id, .. } => index
+            .effective_deleted(file_id.as_str())
+            .is_some_and(|d| d.purge_after.as_str() <= now_rfc),
+        CatalogChange::CreateLibrary(_)
+        | CatalogChange::RemoveCollection(_)
+        | CatalogChange::DeleteCollectionFiles { .. } => true,
+    };
+    Ok(ok)
 }
 
 /// Commit every object version for `ctx.commit` into the OCFL storage root and update
@@ -252,7 +260,7 @@ fn commit_record(
 }
 
 /// Predict the next version string (`v1`, `v2`, ...) for `object_id` in `index`. Pure.
-fn next_version_label(index: &LibraryIndex, object_id: &str) -> String {
+pub(crate) fn next_version_label(index: &LibraryIndex, object_id: &str) -> String {
     let current = index
         .get(object_id)
         .and_then(|e| e.version.strip_prefix('v'))
@@ -270,48 +278,24 @@ fn apply_one(
     out: &mut AppliedObjects,
 ) -> Result<Option<String>, CatalogError> {
     match change {
-        CatalogChange::PutCollection(c) => {
-            let mut rec = match ctx.root.read_aggregate(c.id().as_str())? {
-                Some(mut existing) => {
-                    existing
-                        .set_title(c.title())
-                        .map_err(|_| failed("invalid collection title"))?;
-                    existing
-                }
-                None => AggregateRecord::new(c.id().as_str(), TYPE_COLLECTION, c.title())
-                    .map_err(|_| failed("invalid collection record"))?,
-            };
-            let _ = rec.item_mut().set_parent_id(None);
-            let ver = commit_record(
-                ctx,
-                index,
-                &ItemRecord::Aggregate(rec),
-                include_op_entry,
-                out,
-            )?;
-            Ok(Some(ver))
-        }
-        CatalogChange::PutVirtualCollection(vc) => {
-            let mut rec = match ctx.root.read_aggregate(vc.id().as_str())? {
-                Some(mut existing) => {
-                    existing
-                        .set_title(vc.title())
-                        .map_err(|_| failed("invalid virtual collection title"))?;
-                    existing
-                }
-                None => AggregateRecord::new(vc.id().as_str(), TYPE_VIRTUAL_COLLECTION, vc.title())
-                    .map_err(|_| failed("invalid virtual collection record"))?,
-            };
-            let _ = rec.item_mut().set_parent_id(None);
-            let ver = commit_record(
-                ctx,
-                index,
-                &ItemRecord::Aggregate(rec),
-                include_op_entry,
-                out,
-            )?;
-            Ok(Some(ver))
-        }
+        CatalogChange::PutCollection(c) => put_titled_aggregate(
+            ctx,
+            index,
+            c.id().as_str(),
+            TYPE_COLLECTION,
+            c.title(),
+            include_op_entry,
+            out,
+        ),
+        CatalogChange::PutVirtualCollection(vc) => put_titled_aggregate(
+            ctx,
+            index,
+            vc.id().as_str(),
+            TYPE_VIRTUAL_COLLECTION,
+            vc.title(),
+            include_op_entry,
+            out,
+        ),
         CatalogChange::RemoveVirtualCollection(id) => {
             let obj_root = aggregate_object_root(id.as_str()).map_err(CatalogError::from)?;
             super::canonical::drive(delete_object(ctx.root.backend().as_ref(), &obj_root))?
@@ -319,87 +303,31 @@ fn apply_one(
             out.changed.extend(index.remove(id.as_str()));
             Ok(None)
         }
-        CatalogChange::AddVirtualMember(m) => {
-            let vc_id = m.virtual_collection_id().as_str();
-            let mut rec = ctx
-                .root
-                .read_aggregate(vc_id)?
-                .ok_or_else(|| failed("virtual collection missing"))?;
-            let mut members: Vec<String> = index
-                .listed_members(vc_id)
-                .into_iter()
-                .map(str::to_string)
-                .collect();
-            let fid = m.file_id().as_str().to_string();
-            if !members.contains(&fid) {
-                members.push(fid);
-            }
-            rec.set_members(members)
-                .map_err(|_| failed("virtual collection member limit exceeded"))?;
-            let ver = commit_record(
-                ctx,
-                index,
-                &ItemRecord::Aggregate(rec),
-                include_op_entry,
-                out,
-            )?;
-            Ok(Some(ver))
-        }
+        CatalogChange::AddVirtualMember(m) => edit_virtual_members(
+            ctx,
+            index,
+            m.virtual_collection_id().as_str(),
+            Some(m.file_id().as_str()),
+            None,
+            include_op_entry,
+            out,
+        ),
         CatalogChange::RemoveVirtualMember {
             virtual_collection_id,
             file_id,
-        } => {
-            let vc_id = virtual_collection_id.as_str();
-            let mut rec = ctx
-                .root
-                .read_aggregate(vc_id)?
-                .ok_or_else(|| failed("virtual collection missing"))?;
-            let members: Vec<String> = index
-                .listed_members(vc_id)
-                .into_iter()
-                .filter(|id| *id != file_id.as_str())
-                .map(str::to_string)
-                .collect();
-            rec.set_members(members)
-                .map_err(|_| failed("virtual collection members invalid"))?;
-            let ver = commit_record(
-                ctx,
-                index,
-                &ItemRecord::Aggregate(rec),
-                include_op_entry,
-                out,
-            )?;
-            Ok(Some(ver))
-        }
+        } => edit_virtual_members(
+            ctx,
+            index,
+            virtual_collection_id.as_str(),
+            None,
+            Some(file_id.as_str()),
+            include_op_entry,
+            out,
+        ),
         CatalogChange::DeleteAggregate {
             aggregate_id,
             deletion,
-        } => {
-            let mut rec = ctx
-                .root
-                .read_aggregate(aggregate_id)?
-                .ok_or_else(|| failed("aggregate missing"))?;
-            rec.item_mut()
-                .set_deleted(
-                    &format_rfc3339_ms(deletion.deleted_at_ms),
-                    &format_rfc3339_ms(deletion.purge_after_ms),
-                )
-                .map_err(|_| failed("invalid deletion dates"))?;
-            let subtree: Vec<String> = index
-                .subtree(aggregate_id)
-                .into_iter()
-                .map(str::to_string)
-                .collect();
-            let ver = commit_record(
-                ctx,
-                index,
-                &ItemRecord::Aggregate(rec),
-                include_op_entry,
-                out,
-            )?;
-            out.changed.extend(subtree);
-            Ok(Some(ver))
-        }
+        } => apply_delete_aggregate(ctx, index, aggregate_id, *deletion, include_op_entry, out),
         CatalogChange::PurgeAggregate(aggregate_id) => {
             ctx.root
                 .delete_aggregate_permanently(index, aggregate_id, ctx.guard, ctx.now_ms)?;
@@ -407,22 +335,166 @@ fn apply_one(
             Ok(None)
         }
         CatalogChange::SetRetention(days) => {
-            let lib_id = library_aggregate_id(&ctx.commit.library_id);
-            let mut rec = ctx
-                .root
-                .read_aggregate(lib_id)?
-                .ok_or_else(|| failed("library aggregate missing"))?;
-            rec.set_retention_days(*days)
-                .map_err(|_| failed("invalid retention days"))?;
-            let ver = commit_record(
-                ctx,
-                index,
-                &ItemRecord::Aggregate(rec),
-                include_op_entry,
-                out,
-            )?;
-            Ok(Some(ver))
+            apply_set_retention(ctx, index, *days, include_op_entry, out)
         }
+        CatalogChange::SetFileState { .. }
+        | CatalogChange::RehomeFile { .. }
+        | CatalogChange::PurgeFile(_)
+        | CatalogChange::ExpireFile { .. } => {
+            apply_file_change(ctx, index, change, include_op_entry, out)
+        }
+        CatalogChange::ReorderItem { item_id, order_key } => apply_reorder(
+            ctx,
+            index,
+            item_id,
+            order_key.as_deref(),
+            include_op_entry,
+            out,
+        ),
+        CatalogChange::CreateLibrary(_)
+        | CatalogChange::RemoveCollection(_)
+        | CatalogChange::DeleteCollectionFiles { .. } => Ok(None),
+    }
+}
+
+/// Create or retitle a top-level collection or virtual-collection aggregate.
+fn put_titled_aggregate(
+    ctx: &ApplyCtx<'_>,
+    index: &mut LibraryIndex,
+    id: &str,
+    kind: &str,
+    title: &str,
+    include_op_entry: bool,
+    out: &mut AppliedObjects,
+) -> Result<Option<String>, CatalogError> {
+    let mut rec = match ctx.root.read_aggregate(id)? {
+        Some(mut existing) => {
+            existing
+                .set_title(title)
+                .map_err(|_| failed("invalid aggregate title"))?;
+            existing
+        }
+        None => {
+            AggregateRecord::new(id, kind, title).map_err(|_| failed("invalid aggregate record"))?
+        }
+    };
+    rec.item_mut()
+        .set_parent_id(None)
+        .map_err(|_| failed("invalid aggregate parent_id"))?;
+    let ver = commit_record(
+        ctx,
+        index,
+        &ItemRecord::Aggregate(rec),
+        include_op_entry,
+        out,
+    )?;
+    Ok(Some(ver))
+}
+
+/// Add or remove a member on a virtual collection starting from its canonical `rec.members()`.
+fn edit_virtual_members(
+    ctx: &ApplyCtx<'_>,
+    index: &mut LibraryIndex,
+    vc_id: &str,
+    add: Option<&str>,
+    remove: Option<&str>,
+    include_op_entry: bool,
+    out: &mut AppliedObjects,
+) -> Result<Option<String>, CatalogError> {
+    let mut rec = ctx
+        .root
+        .read_aggregate(vc_id)?
+        .ok_or_else(|| failed("virtual collection missing"))?;
+    let mut members: Vec<String> = rec.members().to_vec();
+    if let Some(fid) = add {
+        if !members.iter().any(|m| m == fid) {
+            members.push(fid.to_string());
+        }
+    }
+    if let Some(fid) = remove {
+        members.retain(|m| m != fid);
+    }
+    rec.set_members(members)
+        .map_err(|_| failed("virtual collection members invalid"))?;
+    let ver = commit_record(
+        ctx,
+        index,
+        &ItemRecord::Aggregate(rec),
+        include_op_entry,
+        out,
+    )?;
+    Ok(Some(ver))
+}
+
+/// Mark an aggregate deleted and mark its subtree as changed for snapshot sync.
+fn apply_delete_aggregate(
+    ctx: &ApplyCtx<'_>,
+    index: &mut LibraryIndex,
+    aggregate_id: &str,
+    deletion: filesquid_api::library::Deletion,
+    include_op_entry: bool,
+    out: &mut AppliedObjects,
+) -> Result<Option<String>, CatalogError> {
+    let mut rec = ctx
+        .root
+        .read_aggregate(aggregate_id)?
+        .ok_or_else(|| failed("aggregate missing"))?;
+    rec.item_mut()
+        .set_deleted(
+            &format_rfc3339_ms(deletion.deleted_at_ms),
+            &format_rfc3339_ms(deletion.purge_after_ms),
+        )
+        .map_err(|_| failed("invalid deletion dates"))?;
+    let subtree: Vec<String> = index
+        .subtree(aggregate_id)
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    let ver = commit_record(
+        ctx,
+        index,
+        &ItemRecord::Aggregate(rec),
+        include_op_entry,
+        out,
+    )?;
+    out.changed.extend(subtree);
+    Ok(Some(ver))
+}
+
+/// Update the library aggregate's retention days.
+fn apply_set_retention(
+    ctx: &ApplyCtx<'_>,
+    index: &mut LibraryIndex,
+    days: Option<u32>,
+    include_op_entry: bool,
+    out: &mut AppliedObjects,
+) -> Result<Option<String>, CatalogError> {
+    let lib_id = library_aggregate_id(&ctx.commit.library_id);
+    let mut rec = ctx
+        .root
+        .read_aggregate(lib_id)?
+        .ok_or_else(|| failed("library aggregate missing"))?;
+    rec.set_retention_days(days)
+        .map_err(|_| failed("invalid retention days"))?;
+    let ver = commit_record(
+        ctx,
+        index,
+        &ItemRecord::Aggregate(rec),
+        include_op_entry,
+        out,
+    )?;
+    Ok(Some(ver))
+}
+
+/// Apply file-targeted changes (`SetFileState`, `RehomeFile`, `PurgeFile`, `ExpireFile`).
+fn apply_file_change(
+    ctx: &ApplyCtx<'_>,
+    index: &mut LibraryIndex,
+    change: &CatalogChange,
+    include_op_entry: bool,
+    out: &mut AppliedObjects,
+) -> Result<Option<String>, CatalogError> {
+    match change {
         CatalogChange::SetFileState { file_id, state } => {
             let mut rec = load_or_init_file_record(ctx.root, index, file_id)?;
             rec.item_mut().set_hidden(state.hidden);
@@ -451,6 +523,7 @@ fn apply_one(
             rec.item_mut()
                 .set_parent_id(Some(collection_id.as_str()))
                 .map_err(|_| failed("invalid parent_id on rehome"))?;
+            rec.item_mut().clear_deleted();
             let item = ItemRecord::File {
                 id: file_id.as_str().to_string(),
                 record: rec,
@@ -458,21 +531,19 @@ fn apply_one(
             let ver = commit_record(ctx, index, &item, include_op_entry, out)?;
             Ok(Some(ver))
         }
-        CatalogChange::PurgeFile(file_id) | CatalogChange::ExpireFile { file_id, .. } => {
+        CatalogChange::PurgeFile(file_id) => {
+            let obj_root =
+                filesquid_api::canonical::file_object_root(file_id).map_err(CatalogError::from)?;
+            super::canonical::drive(delete_object(ctx.root.backend().as_ref(), &obj_root))?
+                .map_err(CatalogError::from)?;
             out.changed.extend(index.remove(file_id.as_str()));
             Ok(None)
         }
-        CatalogChange::ReorderItem { item_id, order_key } => apply_reorder(
-            ctx,
-            index,
-            item_id,
-            order_key.as_deref(),
-            include_op_entry,
-            out,
-        ),
-        CatalogChange::CreateLibrary(_)
-        | CatalogChange::RemoveCollection(_)
-        | CatalogChange::DeleteCollectionFiles { .. } => Ok(None),
+        CatalogChange::ExpireFile { file_id, .. } => {
+            out.changed.extend(index.remove(file_id.as_str()));
+            Ok(None)
+        }
+        _ => Ok(None),
     }
 }
 

@@ -39,19 +39,18 @@ pub(crate) fn push(tx: &Transaction<'_>, entry: &JournalEntry) -> Result<(), Cat
     Ok(())
 }
 
-/// Remove the waiting entries of `operation` for `operation_id` inside `tx`: the intent
-/// entry of a commit that changed nothing. Database I/O.
+/// Remove the waiting entries of `operation` for `operation_id` inside `tx`, returning how
+/// many were removed. Database I/O.
 pub(crate) fn withdraw(
     tx: &Transaction<'_>,
     operation: &str,
     operation_id: &str,
-) -> Result<(), CatalogError> {
+) -> Result<usize, CatalogError> {
     tx.execute(
         "DELETE FROM journal_outbox WHERE json_extract(entry, '$.operation') = ?1
          AND json_extract(entry, '$.operation_id') = ?2",
         params![operation, operation_id],
     )
-    .map(drop)
     .map_err(sql)
 }
 

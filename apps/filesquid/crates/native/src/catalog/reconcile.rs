@@ -29,7 +29,9 @@ pub const RECONCILE_OPERATION: &str = "library.reconcile";
 
 /// Committed object versions currently stored in the SQLite catalog (`id -> version`).
 /// Database I/O.
-pub(crate) fn object_versions(conn: &Connection) -> Result<BTreeMap<String, String>, CatalogError> {
+pub(crate) fn load_object_versions(
+    conn: &Connection,
+) -> Result<BTreeMap<String, String>, CatalogError> {
     let mut versions = BTreeMap::new();
     for query in [
         "SELECT id, version FROM library",
@@ -51,23 +53,34 @@ pub(crate) fn object_versions(conn: &Connection) -> Result<BTreeMap<String, Stri
 /// Whether the catalog's stored object versions match every placeable object in `read`.
 /// Database I/O.
 pub(crate) fn index_matches(conn: &Connection, read: &ObjectsRead) -> Result<bool, CatalogError> {
-    let stored = object_versions(conn)?;
+    let stored = load_object_versions(conn)?;
     let expected = expected_versions(&read.index);
     Ok(stored == expected)
 }
 
+/// Whether file `entry` has a valid parent link, home collection, logical path, and file ID. Pure.
+fn is_placeable_file(index: &LibraryIndex, entry: &Entry) -> bool {
+    index
+        .check_parent(
+            &entry.id,
+            &EntryKind::File,
+            entry.parent_id.as_deref(),
+            &|_| false,
+        )
+        .is_ok()
+        && index.home_collection(&entry.id).is_some()
+        && index.logical_path(&entry.id).is_some()
+        && FileId::new(&entry.id).is_ok()
+}
+
 /// Expected `(id -> version)` map of every object in `index` that belongs in the catalog
-/// (the library aggregate, every other aggregate, and every file with a valid home
-/// collection and logical path). Pure.
+/// (the library aggregate, every other aggregate, and every placeable file). Pure.
 fn expected_versions(index: &LibraryIndex) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for entry in index.entries() {
         let include = match &entry.kind {
             EntryKind::Aggregate(_) => true,
-            EntryKind::File => {
-                index.home_collection(&entry.id).is_some()
-                    && index.logical_path(&entry.id).is_some()
-            }
+            EntryKind::File => is_placeable_file(index, entry),
         };
         if include {
             out.insert(entry.id.clone(), entry.version.clone());
@@ -184,7 +197,7 @@ fn insert_aggregates(tx: &Transaction<'_>, index: &LibraryIndex) -> Result<(), C
         };
         let (own_del, own_purge) = deleted_ms(entry.deleted.as_ref());
         let (eff_del, eff_purge) = deleted_ms(index.effective_deleted(&entry.id).as_ref());
-        let list_order = i64::try_from(pos + 1).unwrap_or(i64::MAX);
+        let list_order = list_order_of(entry.order.as_deref(), pos);
         stmt.execute(params![
             entry.id,
             kind,
@@ -202,6 +215,13 @@ fn insert_aggregates(tx: &Transaction<'_>, index: &LibraryIndex) -> Result<(), C
         .map_err(sql)?;
     }
     Ok(())
+}
+
+/// Derive integer `list_order` from numeric `order_key`, falling back to 1-based `pos`. Pure.
+pub(crate) fn list_order_of(order_key: Option<&str>, pos: usize) -> i64 {
+    order_key
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or_else(|| i64::try_from(pos + 1).unwrap_or(i64::MAX))
 }
 
 /// Insert every placeable file from `index` into `files`; return the set of placed file IDs
@@ -227,53 +247,67 @@ fn insert_files(
         )
         .map_err(sql)?;
     for (pos, entry) in files.iter().enumerate() {
-        let (Some(parent_id), Some(home_id), Some(path)) = (
-            entry.parent_id.as_deref(),
-            index.home_collection(&entry.id),
-            index.logical_path(&entry.id),
-        ) else {
+        if insert_file_row(&mut stmt, index, entry, pos)? {
+            placed.insert(entry.id.clone());
+        } else {
             unregistered += 1;
-            continue;
-        };
-        let Ok(fid) = FileId::new(&entry.id) else {
-            unregistered += 1;
-            continue;
-        };
-        let (dir_key, name) = placement::split(&path);
-        let (own_del, own_purge) = deleted_ms(entry.deleted.as_ref());
-        let eff = index.effective_deleted(&entry.id);
-        let (eff_del, eff_purge) = deleted_ms(eff.as_ref());
-        let cause = match (entry.deleted.is_some(), eff.is_some()) {
-            (false, true) => Some(DeletionCause::WithCollection.as_str()),
-            _ => None,
-        };
-        let removed_home_title = index
-            .effective_deleted(home_id)
-            .and_then(|_| index.get(home_id).map(|h| h.name.as_str()));
-        let list_order = i64::try_from(pos + 1).unwrap_or(i64::MAX);
-        stmt.execute(params![
-            entry.id,
-            parent_id,
-            home_id,
-            path,
-            dir_key,
-            name,
-            file_object_id(&fid),
-            list_order,
-            entry.order,
-            i64::from(entry.hidden),
-            own_del,
-            own_purge,
-            eff_del,
-            eff_purge,
-            cause,
-            removed_home_title,
-            entry.version,
-        ])
-        .map_err(sql)?;
-        placed.insert(entry.id.clone());
+        }
     }
     Ok((placed, unregistered))
+}
+
+/// Validate and insert one file row into `stmt`, returning `false` when the file is
+/// unplaceable (missing or invalid parent). Database I/O.
+fn insert_file_row(
+    stmt: &mut rusqlite::Statement<'_>,
+    index: &LibraryIndex,
+    entry: &Entry,
+    pos: usize,
+) -> Result<bool, CatalogError> {
+    if !is_placeable_file(index, entry) {
+        return Ok(false);
+    }
+    let (Some(parent_id), Some(home_id), Some(path), Ok(fid)) = (
+        entry.parent_id.as_deref(),
+        index.home_collection(&entry.id),
+        index.logical_path(&entry.id),
+        FileId::new(&entry.id),
+    ) else {
+        return Ok(false);
+    };
+    let (dir_key, name) = placement::split(&path);
+    let (own_del, own_purge) = deleted_ms(entry.deleted.as_ref());
+    let eff = index.effective_deleted(&entry.id);
+    let (eff_del, eff_purge) = deleted_ms(eff.as_ref());
+    let cause = match (entry.deleted.is_some(), eff.is_some()) {
+        (false, true) => Some(DeletionCause::WithCollection.as_str()),
+        _ => None,
+    };
+    let removed_home_title = index
+        .effective_deleted(home_id)
+        .and_then(|_| index.get(home_id).map(|h| h.name.as_str()));
+    let list_order = list_order_of(entry.order.as_deref(), pos);
+    stmt.execute(params![
+        entry.id,
+        parent_id,
+        home_id,
+        path,
+        dir_key,
+        name,
+        file_object_id(&fid),
+        list_order,
+        entry.order,
+        i64::from(entry.hidden),
+        own_del,
+        own_purge,
+        eff_del,
+        eff_purge,
+        cause,
+        removed_home_title,
+        entry.version,
+    ])
+    .map_err(sql)?;
+    Ok(true)
 }
 
 /// Insert existing virtual-collection memberships in listed order, skipping purged/missing

@@ -63,6 +63,7 @@ pub use reconcile::RECONCILE_OPERATION;
 pub use register::{RegisterFile, Registration, REGISTER_OPERATION};
 
 use filesquid_api::canonical::aggregate::library_aggregate_id;
+use filesquid_api::canonical::hierarchy::LibraryIndex;
 use filesquid_api::canonical::profile::ItemRecord;
 use filesquid_api::canonical::refusal::{Attempt, Guard};
 use filesquid_api::canonical::{operation_kind, OperationRecord};
@@ -271,6 +272,67 @@ impl SqliteCatalog {
         res
     }
 
+    /// Commit one refreshed item into OCFL and collect its published journal entries.
+    #[allow(clippy::too_many_arguments)]
+    fn commit_refresh_item(
+        &self,
+        library: &OpenLibrary,
+        index: &mut LibraryIndex,
+        item: &ItemRecord,
+        op_id: &str,
+        journal: &JournalEntry,
+        guard: &Guard<'_>,
+        entries: &mut Vec<JournalEntry>,
+    ) -> Result<bool, CatalogError> {
+        let op_rec = OperationRecord {
+            operation_id: op_id.to_string(),
+            kind: Some(operation_kind(&journal.operation).as_str().to_string()),
+            revision: apply_aggregate::next_version_label(index, item.id()),
+            created_id: None,
+            deletion: None,
+        };
+        let plan = history::plan_commit(self.history().as_ref(), &op_rec, journal);
+        let meta = plan.meta();
+        let options = CommitOptions {
+            user: meta.user,
+            message: meta.message,
+            bound: plan.bound(),
+        };
+        let receipt =
+            library
+                .canonical
+                .commit_item(index, item, &options, guard, journal.time_ms)?;
+        if let Some(ref r) = receipt {
+            entries.extend(plan.published(r));
+        }
+        Ok(receipt.is_some())
+    }
+
+    /// Sync the derived snapshot and commit SQLite index + outbox for a refresh.
+    #[allow(clippy::too_many_arguments)]
+    fn finish_refresh(
+        &self,
+        library: &mut OpenLibrary,
+        library_id: &LibraryId,
+        index: &LibraryIndex,
+        changed: &BTreeSet<String>,
+        op_id: &str,
+        entries: &[JournalEntry],
+        guard: &Guard<'_>,
+        now_ms: i64,
+    ) -> Result<(), CatalogError> {
+        self.probe.between_objects_and_snapshot(op_id)?;
+        library
+            .canonical
+            .sync_snapshot(index, changed, guard, now_ms)?;
+        let tx = library.conn.transaction().map_err(sql)?;
+        write::sync_index_tables(&tx, library_id, index)?;
+        for entry in entries {
+            outbox::push(&tx, entry)?;
+        }
+        tx.commit().map_err(sql)
+    }
+
     /// Commit `files` into `library`'s OCFL storage, sync derived snapshot, and update SQLite.
     fn index_files_in(
         &self,
@@ -314,50 +376,34 @@ impl SqliteCatalog {
             rec.item_mut()
                 .set_order_key(order_key.as_deref())
                 .map_err(|_| failed("invalid order_key"))?;
-            let op_rec = OperationRecord {
-                operation_id: op_id.clone(),
-                kind: Some(operation_kind(&journal.operation).as_str().to_string()),
-                revision: "v1".to_string(),
-                created_id: None,
-                deletion: None,
-            };
-            let plan = history::plan_commit(self.history().as_ref(), &op_rec, journal);
-            let meta = plan.meta();
-            let options = CommitOptions {
-                user: meta.user,
-                message: meta.message,
-                bound: plan.bound(),
-            };
             let item = ItemRecord::File {
                 id: file.id().as_str().to_string(),
                 record: rec,
             };
-            let receipt = library.canonical.commit_item(
+            self.commit_refresh_item(
+                library,
                 &mut index,
                 &item,
-                &options,
+                &op_id,
+                journal,
                 &guard,
-                journal.time_ms,
+                &mut entries,
             )?;
             changed.insert(file.id().as_str().to_string());
-            if entries.is_empty() {
-                if let Some(ref r) = receipt {
-                    entries.extend(plan.published(r));
-                }
-            }
         }
         if changed.is_empty() {
             return Ok(());
         }
-        library
-            .canonical
-            .sync_snapshot(&index, &changed, &guard, journal.time_ms)?;
-        let tx = library.conn.transaction().map_err(sql)?;
-        write::sync_index_tables(&tx, library_id, &index)?;
-        for entry in &entries {
-            outbox::push(&tx, entry)?;
-        }
-        tx.commit().map_err(sql)
+        self.finish_refresh(
+            library,
+            library_id,
+            &index,
+            &changed,
+            &op_id,
+            &entries,
+            &guard,
+            journal.time_ms,
+        )
     }
 
     /// Remove the pending intent of `operation_id` from `library_id`'s catalog. Database I/O.
@@ -420,57 +466,55 @@ impl SqliteCatalog {
         let mut entries = Vec::new();
         for folder in folders {
             let parent = folder.parent_id().map(|p| p.as_str());
-            let already = index
-                .get(folder.id().as_str())
-                .is_some_and(|e| e.name == folder.name() && e.parent_id.as_deref() == parent);
+            let order_key =
+                (folder.order_key() >= 0).then(|| format!("{:020}", folder.order_key()));
+            let already = index.get(folder.id().as_str()).is_some_and(|e| {
+                e.name == folder.name() && e.parent_id.as_deref() == parent && e.order == order_key
+            });
             if already {
                 continue;
             }
-            let mut rec = AggregateRecord::new(folder.id().as_str(), TYPE_FOLDER, folder.name())
-                .map_err(|_| failed("invalid folder aggregate"))?;
+            let mut rec = match library.canonical.read_aggregate(folder.id().as_str())? {
+                Some(mut existing) => {
+                    existing
+                        .set_title(folder.name())
+                        .map_err(|_| failed("invalid folder title"))?;
+                    existing
+                }
+                None => AggregateRecord::new(folder.id().as_str(), TYPE_FOLDER, folder.name())
+                    .map_err(|_| failed("invalid folder aggregate"))?,
+            };
             rec.item_mut()
                 .set_parent_id(parent)
                 .map_err(|_| failed("invalid folder parent_id"))?;
-            let op_rec = OperationRecord {
-                operation_id: op_id.clone(),
-                kind: Some(operation_kind(&journal.operation).as_str().to_string()),
-                revision: "v1".to_string(),
-                created_id: None,
-                deletion: None,
-            };
-            let plan = history::plan_commit(self.history().as_ref(), &op_rec, journal);
-            let meta = plan.meta();
-            let options = CommitOptions {
-                user: meta.user,
-                message: meta.message,
-                bound: plan.bound(),
-            };
-            let receipt = library.canonical.commit_item(
+            rec.item_mut()
+                .set_order_key(order_key.as_deref())
+                .map_err(|_| failed("invalid folder order_key"))?;
+            let item = ItemRecord::Aggregate(rec);
+            self.commit_refresh_item(
+                library,
                 &mut index,
-                &ItemRecord::Aggregate(rec),
-                &options,
+                &item,
+                &op_id,
+                journal,
                 &guard,
-                journal.time_ms,
+                &mut entries,
             )?;
             changed.insert(folder.id().as_str().to_string());
-            if entries.is_empty() {
-                if let Some(ref r) = receipt {
-                    entries.extend(plan.published(r));
-                }
-            }
         }
         if changed.is_empty() {
             return Ok(());
         }
-        library
-            .canonical
-            .sync_snapshot(&index, &changed, &guard, journal.time_ms)?;
-        let tx = library.conn.transaction().map_err(sql)?;
-        write::sync_index_tables(&tx, library_id, &index)?;
-        for entry in &entries {
-            outbox::push(&tx, entry)?;
-        }
-        tx.commit().map_err(sql)
+        self.finish_refresh(
+            library,
+            library_id,
+            &index,
+            &changed,
+            &op_id,
+            &entries,
+            &guard,
+            journal.time_ms,
+        )
     }
 
     /// Record `intent` in its library's catalog before canonical work starts; the commit of
@@ -862,7 +906,7 @@ fn reconcile_library(
     let repo = rows::library(conn)?
         .map(|(rec, _, _)| rec.library.repository_id().clone())
         .unwrap_or_else(|| RepositoryId::new("desktop").expect("repo"));
-    let after = reconcile::object_versions(conn)?;
+    let after = reconcile::load_object_versions(conn)?;
     let (operations, replay) = canonical.read_operations_and_journal(&read.index, &after)?;
     let unregistered = reconcile::reconcile(conn, id, &repo, &read, &operations, &replay)?;
     Ok(Some(unregistered))

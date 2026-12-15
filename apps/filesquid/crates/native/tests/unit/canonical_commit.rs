@@ -89,7 +89,8 @@ fn object_head(root: &Path, library: &LibraryId, object_root: &str) -> Option<St
 }
 
 /// Whether `library`'s derived snapshot manifest under `extensions/filesquid-snapshot/` is
-/// present and marked `complete`.
+/// present, marked `complete`, and has at least one readable non-empty shard containing
+/// `library`'s aggregate entry.
 fn derived_snapshot_complete(root: &Path, library: &LibraryId) -> bool {
     let ocfl = library_ocfl_root(root, library).expect("root");
     let Ok(bytes) = std::fs::read(ocfl.join(SNAPSHOT_MANIFEST_KEY)) else {
@@ -98,7 +99,18 @@ fn derived_snapshot_complete(root: &Path, library: &LibraryId) -> bool {
     let Ok(json) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
         return false;
     };
-    json["state"].as_str() == Some("complete")
+    if json["state"].as_str() != Some("complete") {
+        return false;
+    }
+    let shards_dir = ocfl.join(SNAPSHOT_EXTENSION_DIR).join("shards");
+    let Ok(entries) = std::fs::read_dir(shards_dir) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        std::fs::read_to_string(e.path())
+            .map(|s| s.contains(library.as_str()))
+            .unwrap_or(false)
+    })
 }
 
 fn summer(library: &LibraryId) -> LibraryCommand {

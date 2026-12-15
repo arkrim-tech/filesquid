@@ -187,8 +187,9 @@ fn a_restore_whose_home_is_gone_creates_an_untitled_collection_in_one_version() 
             confirmed: true,
         },
     );
+    let before_rev = obj_rev(&fx, &lib, file.as_str());
     let restored = fx.run(
-        &obj_rev(&fx, &lib, file.as_str()),
+        &before_rev,
         LibraryCommand::RestoreFiles {
             library_id: lib.clone(),
             file_ids: vec![file.clone()],
@@ -196,10 +197,25 @@ fn a_restore_whose_home_is_gone_creates_an_untitled_collection_in_one_version() 
     );
     let made = &restored.restored_into[0];
     assert_eq!(made.title, UNTITLED_COLLECTION_TITLE);
+    assert_eq!(before_rev, "v1");
+    assert_eq!(
+        obj_rev(&fx, &lib, file.as_str()),
+        "v2",
+        "file rehomed in one object version"
+    );
+    assert_eq!(
+        obj_rev(&fx, &lib, made.collection_id.as_str()),
+        "v1",
+        "untitled collection created in one object version"
+    );
     let objs = objects_of(&fx, &lib);
     assert_eq!(
         objs.index.home_collection(file.as_str()),
         Some(made.collection_id.as_str())
+    );
+    assert_eq!(
+        objs.index.logical_path(file.as_str()).as_deref(),
+        Some("site-visit-01.jpg")
     );
     assert!(objs.index.effective_deleted(file.as_str()).is_none());
     assert_eq!(
@@ -250,6 +266,7 @@ fn write_file_object(fx: &Fixture, library: &LibraryId, file: &FileId) {
     );
     let original = format!("original/{}.txt", file.as_str());
     let comp = companion_path(file).expect("companion");
+    let mut prev: Option<filesquid_metadata::file_record::FileRecord> = None;
     for (n, text) in [(1, "first draft"), (2, "second draft")] {
         let ver = format!("v{n}");
         let input = UploadInput {
@@ -263,13 +280,20 @@ fn write_file_object(fx: &Fixture, library: &LibraryId, file: &FileId) {
             finished: &format!("2026-10-0{n}T00:00:00Z"),
             object_version: &ver,
         };
-        let rec = new_upload_record(file, &input, text.as_bytes()).expect("record");
+        let rec = match prev.as_ref() {
+            None => new_upload_record(file, &input, text.as_bytes()).expect("record"),
+            Some(prior) => {
+                filesquid_api::canonical::reupload_record(file, prior, &input, text.as_bytes())
+                    .expect("reupload")
+            }
+        };
         ready(model.stage_bytes(&original, text.as_bytes())).expect("stage");
         ready(model.stage_bytes(&comp, &encode_record(&rec))).expect("stage");
         ready(model.stage_bytes(&format!("provenance/v{n}.jsonld"), b"{\"@context\":{}}"))
             .expect("stage");
         let meta = VersionMeta::new(format!("2026-10-0{n}T00:00:00Z")).with_message("import");
         ready(model.commit(meta)).expect("commit");
+        prev = Some(rec);
     }
 }
 

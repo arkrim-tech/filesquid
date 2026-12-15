@@ -2,7 +2,7 @@
 
 Branch `feat/de-1.10-catalog-reconcile-aggregate-objects`. Module row [DE-1.10](../plan.md) of global [Task FS-2.12](../../../../../../resources/implementation-plan.md#task-fs-2.12). Follows [ADR 042](../../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md) (including the 2026-12-12 current-state derived snapshot amendment). No API contract change (`openapi.json` and `API_VERSION` unchanged).
 
-Tests were written first under TDD (`crates/native/tests/unit/aggregate_catalog.rs` and `crates/desktop/tests/integration/aggregate_reconcile.rs`), followed by the implementation, existing fixture migration to the aggregate layout, and BDD scenarios.
+Tests were written first under TDD (`crates/native/tests/unit/aggregate_catalog.rs`, `crates/desktop/tests/integration/aggregate_reconcile.rs`, and the aggregate-layout BDD scenarios in `intent_ocfl_commit_reconcile_NFR-001.feature`, `per_library_sqlite_catalog_F-001.feature`, and `desktop_libraries_F-001.feature`), followed by the implementation and migration of existing fixtures to the aggregate layout.
 
 ## What changed
 
@@ -46,6 +46,34 @@ Tests were written first under TDD (`crates/native/tests/unit/aggregate_catalog.
 | Expiry purges files by own/effective dates and library aggregate retention, never expires aggregates (even empty) | `unit_aggregate_catalog::expiry_purges_files_by_record_dates_and_never_expires_aggregates` |
 
 ## Verification
+
+Raw test output excerpts for the DE-1.10 unit, integration, and BDD suites (absolute machine paths omitted for portability):
+
+```text
+running 6 tests (unit_aggregate_catalog)
+test snapshot_only_folder_is_refused_before_migration_and_byte_for_byte_unchanged ... ok
+test schema_steps_from_v5_to_v6_keeping_receipts_and_intents_and_refuses_v7 ... ok
+test file_object_with_missing_parent_is_reported_and_never_placed ... ok
+test crash_between_object_versions_and_snapshot_rewrite_resumes_once_under_same_op_id ... ok
+test expiry_purges_files_by_record_dates_and_never_expires_aggregates ... ok
+test copied_library_rebuilds_from_objects_with_and_without_derived_snapshot_and_validates_ocfl ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.48s
+
+running 2 tests (integration_aggregate_reconcile)
+test desktop_refuses_snapshot_only_folder_with_library_layout_unsupported_unchanged ... ok
+test copied_library_opens_through_scheme_without_derived_snapshot_and_validates_ocfl ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
+
+[Summary] (filesquid-native catalog_features)
+3 features
+17 scenarios (17 passed)
+95 steps (95 passed)
+
+[Summary] (filesquid-desktop features, --features test-webdriver)
+9 features
+81 scenarios (81 passed)
+374 steps (374 passed)
+```
 
 Ran `FULL=1 bash scripts/pre-commit.sh` on the head tree:
 

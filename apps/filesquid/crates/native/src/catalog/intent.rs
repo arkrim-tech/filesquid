@@ -56,7 +56,9 @@ pub fn intent_entry(intent: &PendingIntent) -> JournalEntry {
         .target(format!("operation:{}", intent.operation))
         .target(format!("revision:{}", intent.expected_revision.as_str()));
     for obj in &intent.objects {
-        entry = entry.target(format!("object:{}:{}", obj.object_id, obj.expected_version));
+        entry = entry
+            .target(obj.object_id.as_str())
+            .target(format!("expected_version:{}", obj.expected_version));
     }
     entry
 }
@@ -66,22 +68,45 @@ pub fn intent_entry(intent: &PendingIntent) -> JournalEntry {
 /// transaction. Database I/O.
 pub(crate) fn record(conn: &Connection, intent: &PendingIntent) -> Result<(), CatalogError> {
     let tx = conn.unchecked_transaction().map_err(sql)?;
-    let already = is_pending(&tx, intent.operation_id.as_str())?;
+    let existing = existing_intent(&tx, intent.operation_id.as_str())?;
     store(&tx, intent)?;
-    if !already {
-        outbox::push(&tx, &intent_entry(intent))?;
+    match existing {
+        None => outbox::push(&tx, &intent_entry(intent))?,
+        Some((orig_op, orig_rev, orig_ms)) if !intent.objects.is_empty() => {
+            let removed =
+                outbox::withdraw(&tx, INTENT_RECORDED_OPERATION, intent.operation_id.as_str())?;
+            if removed > 0 {
+                let merged = PendingIntent {
+                    library_id: intent.library_id.clone(),
+                    operation_id: intent.operation_id.clone(),
+                    operation: orig_op,
+                    expected_revision: ExpectedRevision::new(orig_rev)
+                        .unwrap_or_else(|_| intent.expected_revision.clone()),
+                    objects: intent.objects.clone(),
+                    recorded_at_ms: orig_ms,
+                };
+                outbox::push(&tx, &intent_entry(&merged))?;
+            }
+        }
+        Some(_) => {}
     }
     tx.commit().map_err(sql)
 }
 
-/// Whether an intent of `operation_id` is already recorded: recording it again journals
-/// nothing new. Database I/O.
-fn is_pending(tx: &Transaction<'_>, operation_id: &str) -> Result<bool, CatalogError> {
+/// The existing `(operation, expected_revision, recorded_at_ms)` of `operation_id`, if pending.
+/// Database I/O.
+fn existing_intent(
+    tx: &Transaction<'_>,
+    operation_id: &str,
+) -> Result<Option<(String, String, i64)>, CatalogError> {
+    use rusqlite::OptionalExtension as _;
     tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM pending_intents WHERE operation_id = ?1)",
+        "SELECT operation, expected_revision, recorded_at_ms
+         FROM pending_intents WHERE operation_id = ?1",
         params![operation_id],
-        |r| r.get::<_, bool>(0),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )
+    .optional()
     .map_err(sql)
 }
 
@@ -153,7 +178,7 @@ fn store(tx: &Transaction<'_>, intent: &PendingIntent) -> Result<(), CatalogErro
 /// Database I/O.
 pub(crate) fn withdraw(tx: &Transaction<'_>, operation_id: &str) -> Result<(), CatalogError> {
     clear(tx, operation_id)?;
-    outbox::withdraw(tx, INTENT_RECORDED_OPERATION, operation_id)
+    outbox::withdraw(tx, INTENT_RECORDED_OPERATION, operation_id).map(drop)
 }
 
 /// Remove the intent of `operation_id`, if any, inside a commit's transaction. Database I/O.

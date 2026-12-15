@@ -237,10 +237,7 @@ fn a_library_folder_copied_elsewhere_reopens_with_its_collections_folders_and_fi
         .filter(|e| e.operation == RECONCILE_OPERATION)
         .collect();
     assert_eq!(reconciles.len(), 1, "one journaled reconcile");
-    assert_eq!(
-        before.index.len(),
-        objects_of_folder(&fx, &moved, &lib).index.len()
-    );
+    assert_eq!(before.index, objects_of_folder(&fx, &moved, &lib).index);
     let _ = std::fs::remove_dir_all(&moved);
 }
 
@@ -388,6 +385,15 @@ fn a_registered_file_names_its_path_and_object_in_the_snapshot_and_the_index() {
         objs.index.home_collection(file.as_str()),
         Some(trips.as_str())
     );
+    let conn = rusqlite::Connection::open(fx.file_of(&lib)).expect("open db");
+    let object_id: String = conn
+        .query_row(
+            "SELECT object_id FROM files WHERE id = ?1",
+            [file.as_str()],
+            |r| r.get(0),
+        )
+        .expect("object_id");
+    assert_eq!(object_id, format!("urn:uuid:{}", file.as_str()));
     let head = obj_rev(&fx, &lib, file.as_str());
     let again = register(&fx, &lib, &trips, &file, "2024/Caf\u{e9}.jpg", "op-import");
     assert_eq!(
@@ -906,10 +912,12 @@ fn a_file_indexed_into_a_collection_is_already_registered_at_its_derived_path() 
         .index_files(&lib, &[(indexed, 1)], registration_entry("op-index"))
         .expect("index file object");
     let again = register(&fx, &lib, &trips, &file, "a.jpg", "op-2");
-    assert!(
-        matches!(again, Registration::AlreadyRegistered { .. }),
-        "{again:?}"
-    );
+    match again {
+        Registration::AlreadyRegistered { ref path } => {
+            assert_eq!(path, file.as_str());
+        }
+        other => panic!("expected AlreadyRegistered with derived path, got {other:?}"),
+    }
 }
 
 #[test]

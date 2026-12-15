@@ -184,18 +184,20 @@ pub(crate) fn cause_column(deletion: Option<Deletion>) -> Option<&'static str> {
 }
 
 /// Columns read by [`collection_row`].
-pub(crate) const COLLECTION_COLUMNS: &str = "id, parent_id, title, sort, cover_file_id, list_order";
+pub(crate) const COLLECTION_COLUMNS: &str =
+    "id, parent_id, title, sort, cover_file_id, order_key, list_order";
 
 /// A collection of `library_id` from a row of [`COLLECTION_COLUMNS`].
 pub(crate) fn collection_row(
     library_id: &LibraryId,
     row: &Row<'_>,
 ) -> rusqlite::Result<Result<Collection, CatalogError>> {
-    let (raw_id, folder, title, sort, cover, order): (
+    let (raw_id, folder, title, sort, cover, raw_key, list_order): (
         String,
         Option<String>,
         String,
         String,
+        Option<String>,
         Option<String>,
         i64,
     ) = (
@@ -205,7 +207,12 @@ pub(crate) fn collection_row(
         row.get(3)?,
         row.get(4)?,
         row.get(5)?,
+        row.get(6)?,
     );
+    let order = raw_key
+        .as_deref()
+        .and_then(|k| k.parse::<i64>().ok())
+        .unwrap_or(list_order);
     Ok(build_collection(
         library_id, raw_id, folder, title, sort, cover, order,
     ))
@@ -235,16 +242,18 @@ fn build_collection(
 }
 
 /// Columns read by [`virtual_row`].
-pub(crate) const VIRTUAL_COLUMNS: &str = "id, title, expression, cover_file_id, list_order";
+pub(crate) const VIRTUAL_COLUMNS: &str =
+    "id, title, expression, cover_file_id, order_key, list_order";
 
 /// A virtual collection of `library_id` from a row of [`VIRTUAL_COLUMNS`].
 pub(crate) fn virtual_row(
     library_id: &LibraryId,
     row: &Row<'_>,
 ) -> rusqlite::Result<Result<VirtualCollection, CatalogError>> {
-    let (raw_id, title, expression, cover, order): (
+    let (raw_id, title, expression, cover, raw_key, list_order): (
         String,
         String,
+        Option<String>,
         Option<String>,
         Option<String>,
         i64,
@@ -254,7 +263,12 @@ pub(crate) fn virtual_row(
         row.get(2)?,
         row.get(3)?,
         row.get(4)?,
+        row.get(5)?,
     );
+    let order = raw_key
+        .as_deref()
+        .and_then(|k| k.parse::<i64>().ok())
+        .unwrap_or(list_order);
     Ok(build_virtual(
         library_id, raw_id, title, expression, cover, order,
     ))
@@ -290,7 +304,7 @@ pub(crate) fn folder(
     let row: Option<(Option<String>, String, i64)> = conn
         .query_row(
             "SELECT parent_id, title, list_order FROM aggregates
-             WHERE id = ?1 AND kind = 'folder'",
+             WHERE id = ?1 AND kind = 'folder' AND eff_deleted_at_ms IS NULL",
             params![folder_id.as_str()],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )

@@ -51,6 +51,7 @@ pub struct LibraryRig {
     answer: Option<(u16, String)>,
     /// Operation IDs handed out by [`LibraryRig::command`].
     operations: u64,
+    snapshot_before: Option<std::collections::BTreeMap<PathBuf, Vec<u8>>>,
     remove_on_drop: bool,
 }
 
@@ -134,6 +135,7 @@ impl LibraryRig {
             root: None,
             answer: None,
             operations: 0,
+            snapshot_before: None,
             remove_on_drop: true,
         }
     }
@@ -523,6 +525,26 @@ fn copied_library_without_snapshot(world: &mut DesktopWorld, title: String) {
     let _ = std::fs::remove_dir(folder.join("extensions"));
 }
 
+fn tree_bytes(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(root: &Path, cur: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+        let Ok(entries) = std::fs::read_dir(cur) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else if path.is_file() {
+                let rel = path.strip_prefix(root).expect("rel").to_path_buf();
+                out.insert(rel, std::fs::read(&path).expect("read"));
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
 #[given("the owner chose a snapshot-only library folder")]
 fn chose_snapshot_only(world: &mut DesktopWorld) {
     let rig = rig(world);
@@ -531,18 +553,20 @@ fn chose_snapshot_only(world: &mut DesktopWorld) {
     std::fs::create_dir_all(&snap).expect("mkdir");
     std::fs::write(folder.join("0=ocfl_1.1"), b"ocfl_1.1\n").expect("decl");
     std::fs::write(snap.join("0=ocfl_object_1.1"), b"ocfl_object_1.1\n").expect("obj decl");
+    rig.snapshot_before = Some(tree_bytes(&folder));
     rig.choose(folder);
 }
 
 #[then("the snapshot-only folder should still hold only its snapshot declaration")]
 fn snapshot_only_unchanged(world: &mut DesktopWorld) {
-    let folder = rig(world).folder.clone().expect("folder");
-    let mut names: Vec<_> = std::fs::read_dir(&folder)
-        .expect("dir")
-        .map(|e| e.expect("entry").file_name().to_string_lossy().to_string())
-        .collect();
-    names.sort();
-    assert_eq!(names, ["0=ocfl_1.1", "snapshot"]);
+    let rig = rig(world);
+    let folder = rig.folder.clone().expect("folder");
+    let expected = rig.snapshot_before.as_ref().expect("captured tree bytes");
+    assert_eq!(
+        &tree_bytes(&folder),
+        expected,
+        "snapshot-only folder must be byte-for-byte unchanged"
+    );
 }
 
 #[given("a copy of that folder was chosen")]

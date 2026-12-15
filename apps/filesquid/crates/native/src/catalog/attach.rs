@@ -144,6 +144,8 @@ impl SqliteCatalog {
         let report = if read.index.is_empty() {
             if foreign {
                 reconcile::clear_index(&mut conn)?;
+            } else if rows::library(&conn)?.is_some() {
+                return Err(failed("library aggregate missing from storage root"));
             }
             self.create_entity(&mut conn, &canonical, folder)?
         } else {
@@ -171,7 +173,8 @@ impl SqliteCatalog {
         foreign: bool,
     ) -> Result<AttachReport, CatalogError> {
         let now = now_ms();
-        let op_id = mint_uuid_v4().unwrap_or_else(|_| "reconcile".to_string());
+        let op_id = mint_uuid_v4()
+            .map_err(|_| CatalogError::Unavailable("random source unavailable".into()))?;
         let sink = StoreRefusalSink(self.journal.as_ref());
         let elsewhere = |_: &str| false;
         let guard = Guard {
@@ -193,7 +196,7 @@ impl SqliteCatalog {
         let after = if foreign {
             BTreeMap::new()
         } else {
-            reconcile::object_versions(conn)?
+            reconcile::load_object_versions(conn)?
         };
         let (operations, replay) = canonical.read_operations_and_journal(&read.index, &after)?;
         let unregistered = reconcile::reconcile(
@@ -266,8 +269,8 @@ impl SqliteCatalog {
             &guard,
             intent.recorded_at_ms,
         );
-        let index = match created {
-            Ok(index) => index,
+        let (index, created_receipt) = match created {
+            Ok(pair) => pair,
             Err(err) => {
                 discard_logged(conn, &op);
                 return Err(err);
@@ -276,15 +279,7 @@ impl SqliteCatalog {
         let version = index
             .get(library_aggregate_id(id))
             .map(|e| e.version.clone())
-            .unwrap_or_else(|| "v1".to_string());
-        let created_receipt = filesquid_ocfl::CommitReceipt {
-            object_id: format!("urn:uuid:{}", id.as_str()),
-            version: filesquid_ocfl::VersionNum::first(),
-            created: format_rfc3339_ms(intent.recorded_at_ms),
-            inventory_digest: String::new(),
-            written: Vec::new(),
-            took_over: false,
-        };
+            .unwrap_or_else(|| created_receipt.version.to_string());
         let entries = plan.published(&created_receipt);
         let tx = conn.transaction().map_err(rows::sql)?;
         tx.execute(

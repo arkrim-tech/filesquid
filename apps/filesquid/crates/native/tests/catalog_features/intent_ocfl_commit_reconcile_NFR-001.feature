@@ -16,7 +16,7 @@ Feature: Intent, OCFL commit and reconcile from file and aggregate objects
 
   # Error case
   Scenario: A crash before the object commit leaves the work pending
-    Given an empty catalog directory whose commits crash before the snapshot of "op-summer"
+    Given an empty catalog directory whose commits crash before the object commit of "op-summer"
     And the owner created the library "Family archive"
     When the owner adds the collection "Summer" under operation "op-summer"
     And the host restarts
@@ -24,6 +24,7 @@ Feature: Intent, OCFL commit and reconcile from file and aggregate objects
     And the library's OCFL aggregate should be at version "v1"
     When the owner adds the collection "Summer" under operation "op-summer"
     Then the collection "Summer" should be listed
+    And the collection "Summer" OCFL aggregate should be at version "v1"
     And the derived snapshot should be complete
     And no intent should be pending
 

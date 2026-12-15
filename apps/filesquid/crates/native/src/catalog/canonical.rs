@@ -192,12 +192,60 @@ impl CanonicalRoot {
         options: &CommitOptions<'_>,
         guard: &Guard<'_>,
         now_ms: i64,
-    ) -> Result<LibraryIndex, CatalogError> {
-        drive(
+    ) -> Result<(LibraryIndex, CommitReceipt), CatalogError> {
+        let index = drive(
             self.profile(now_ms)
                 .create_library(name, creation, options, guard),
         )?
-        .map_err(profile_error)
+        .map_err(profile_error)?;
+        let receipt = self.read_aggregate_head_receipt(self.library_id.as_str())?;
+        Ok((index, receipt))
+    }
+
+    /// Read the committed head [`CommitReceipt`] of aggregate `aggregate_id` from storage.
+    /// Filesystem I/O.
+    fn read_aggregate_head_receipt(
+        &self,
+        aggregate_id: &str,
+    ) -> Result<CommitReceipt, CatalogError> {
+        let obj_root = aggregate_object_root(aggregate_id).map_err(CatalogError::from)?;
+        drive(async {
+            let root = StorageRoot::open(self.ocfl.as_ref()).await.map_err(|e| {
+                CatalogError::from(filesquid_api::canonical::CanonicalError::from(e))
+            })?;
+            let object = root.open_object(&obj_root).await.map_err(|e| {
+                CatalogError::from(filesquid_api::canonical::CanonicalError::from(e))
+            })?;
+            let inv = object.inventory();
+            let head = inv.head.clone();
+            let ver = inv
+                .versions
+                .get(&head)
+                .ok_or_else(|| failed("committed head missing from inventory"))?;
+            let written = ver.state.values().flatten().cloned().collect();
+            let sidecar_key = StorageKey::new(&format!(
+                "{obj_root}/inventory.json.{}",
+                inv.digest_algorithm.name()
+            ))
+            .map_err(|_| failed("invalid sidecar key"))?;
+            let sidecar_bytes =
+                filesquid_ocfl::storage::read_verified(self.ocfl.as_ref(), &sidecar_key, 1_024)
+                    .await
+                    .map_err(unavailable("inventory sidecar"))?;
+            let digest = String::from_utf8_lossy(&sidecar_bytes)
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_string();
+            Ok(CommitReceipt {
+                object_id: inv.id.clone(),
+                version: head,
+                created: ver.created.clone(),
+                inventory_digest: digest,
+                written,
+                took_over: false,
+            })
+        })?
     }
 
     /// Commit one file or aggregate object version without syncing the derived snapshot yet,
@@ -212,6 +260,9 @@ impl CanonicalRoot {
     ) -> Result<Option<CommitReceipt>, CatalogError> {
         if let ItemRecord::File { id, record } = item {
             if index.get(id).is_none() {
+                guard
+                    .checked_parent(index, id, &EntryKind::File, record.item().parent_id())
+                    .map_err(profile_error)?;
                 let fid = FileId::new(id).map_err(|_| failed("invalid file ID"))?;
                 let store = self.file_store(now_ms);
                 let original = original_path_of(&fid, record).map_err(CatalogError::from)?;
@@ -402,8 +453,48 @@ fn file_root_of(object_id: &str) -> String {
         .unwrap_or_else(|| "..".to_string())
 }
 
-/// Scan every object in `index` for its operation messages and missed journal entries.
-/// Filesystem I/O.
+/// Maximum discovery pages scanned per reconcile (AGENTS.md §22).
+const MAX_DISCOVERY_PAGES: usize = 10_000;
+
+/// Collect all object roots (`(id, obj_root)`) from `index` plus any tombstoned file objects
+/// discovered in `backend`. Filesystem I/O.
+async fn collect_history_targets<B: StorageBackend>(
+    backend: &B,
+    index: &LibraryIndex,
+) -> Result<BTreeMap<String, String>, CatalogError> {
+    let mut targets = BTreeMap::new();
+    for entry in index.entries() {
+        let obj_root = match &entry.kind {
+            EntryKind::File => {
+                let fid = FileId::new(&entry.id).map_err(|_| failed("invalid file ID"))?;
+                file_object_root(&fid).map_err(CatalogError::from)?
+            }
+            EntryKind::Aggregate(_) => {
+                aggregate_object_root(&entry.id).map_err(CatalogError::from)?
+            }
+        };
+        targets.insert(entry.id.clone(), obj_root);
+    }
+    let mut cursor: Option<String> = None;
+    for _ in 0..MAX_DISCOVERY_PAGES {
+        let page = StorageRoot::discover_objects_page(backend, cursor.as_deref(), 1_000)
+            .await
+            .map_err(|e| CatalogError::from(filesquid_api::canonical::CanonicalError::from(e)))?;
+        for obj_root in page.roots {
+            if let Some(id) = obj_root.strip_prefix("files/") {
+                targets.entry(id.to_string()).or_insert(obj_root);
+            }
+        }
+        if page.next.is_none() {
+            break;
+        }
+        cursor = page.next;
+    }
+    Ok(targets)
+}
+
+/// Scan every object in `index` (and tombstoned file objects) for its operation messages and
+/// missed journal entries. Filesystem I/O.
 async fn scan_object_history<B: StorageBackend>(
     backend: &B,
     index: &LibraryIndex,
@@ -412,36 +503,32 @@ async fn scan_object_history<B: StorageBackend>(
     let root = StorageRoot::open(backend)
         .await
         .map_err(|e| CatalogError::from(filesquid_api::canonical::CanonicalError::from(e)))?;
+    let targets = collect_history_targets(backend, index).await?;
     let mut operations = Vec::new();
     let mut seen_ops = BTreeSet::new();
     let mut replay = Vec::new();
-    for entry in index.entries() {
-        let obj_root = match &entry.kind {
-            EntryKind::File => {
-                let Ok(fid) = FileId::new(&entry.id) else {
-                    continue;
-                };
-                file_object_root(&fid).map_err(CatalogError::from)?
-            }
-            EntryKind::Aggregate(_) => {
-                aggregate_object_root(&entry.id).map_err(CatalogError::from)?
-            }
-        };
-        let Ok(object) = root.open_object(&obj_root).await else {
-            continue;
-        };
+    for (id, obj_root) in targets {
+        let object = root
+            .open_object(&obj_root)
+            .await
+            .map_err(|e| CatalogError::from(filesquid_api::canonical::CanonicalError::from(e)))?;
         for info in version_history(object.inventory()) {
             if let Some(msg) = info.message.as_deref() {
-                if let Ok(Some(rec)) = parse_operation_message(msg) {
+                if let Some(rec) = parse_operation_message(msg)
+                    .map_err(|e| failed(format!("invalid operation message: {e}")))?
+                {
                     if seen_ops.insert(rec.operation_id.clone()) {
                         operations.push(rec);
                     }
                 }
             }
         }
-        let after = after_versions
-            .get(&entry.id)
-            .and_then(|v| VersionNum::parse(v).ok());
+        let after = match after_versions.get(&id) {
+            Some(v) => {
+                Some(VersionNum::parse(v).map_err(|_| failed("invalid checkpoint version"))?)
+            }
+            None => None,
+        };
         let lines = read_object_journal(backend, &object, &OwnerReadable, after.as_ref())
             .await
             .map_err(CatalogError::from)?;

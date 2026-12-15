@@ -116,18 +116,75 @@ fn schema_steps_from_v5_to_v6_keeping_receipts_and_intents_and_refuses_v7() {
         );
     }
 
-    // Set user_version = 7 and verify refusal on reopen.
-    let root = fx.release();
+    // Test v5 -> v6 migration preserving receipts & pending_intents while replacing index tables.
     {
+        let root_mig = fx.release();
         let conn = Connection::open(&db_path).expect("open");
-        conn.pragma_update(None, "user_version", 7).expect("v7");
+        conn.execute_batch(&format!(
+            "PRAGMA foreign_keys = OFF;
+             DROP TABLE IF EXISTS virtual_members;
+             DROP TABLE IF EXISTS files;
+             DROP TABLE IF EXISTS aggregates;
+             DROP TABLE IF EXISTS library;
+             DROP TABLE IF EXISTS pending_intents;
+             CREATE TABLE library (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL, repository_id TEXT NOT NULL, name TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, snapshot_version TEXT NOT NULL DEFAULT 'v1', created_order INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE pending_intents (operation_id TEXT PRIMARY KEY, operation TEXT NOT NULL, expected_revision TEXT NOT NULL, recorded_at_ms INTEGER NOT NULL);
+             INSERT INTO library (singleton, id, repository_id, name, revision, snapshot_version, created_order) VALUES (1, '{}', 'repo', 'Old', 1, 'v1', 0);
+             INSERT INTO receipts (operation_id, revision, created_id) VALUES ('op-v5-kept', 'v1', 'c-v5');
+             INSERT INTO pending_intents (operation_id, operation, expected_revision, recorded_at_ms) VALUES ('op-v5-intent', 'library.collection.create', '0', 100);
+             PRAGMA user_version = 5;",
+            lib.as_str()
+        ))
+        .expect("seed v5");
+        drop(conn);
+        let reopened = Fixture::over(root_mig, Arc::new(MemoryJournal::new("desktop")));
+        let kept_receipt = reopened
+            .catalog
+            .receipt(&OperationId::new("op-v5-kept").expect("op"))
+            .expect("read receipt");
+        assert!(kept_receipt.is_some(), "v5->v6 must preserve receipts");
+        let kept_intents = reopened.catalog.pending_intents(&lib, 10).expect("intents");
+        assert!(
+            kept_intents
+                .iter()
+                .any(|i| i.operation_id.as_str() == "op-v5-intent"),
+            "v5->v6 must preserve pending_intents: {kept_intents:?}"
+        );
+        // Inject corrupted JSON & missing fields into pending_intents.objects and assert error.
+        let conn = Connection::open(&db_path).expect("open");
+        conn.execute(
+            "UPDATE pending_intents SET objects = 'not-json' WHERE operation_id = 'op-v5-intent'",
+            [],
+        )
+        .expect("corrupt json");
+        drop(conn);
+        assert!(
+            reopened.catalog.pending_intents(&lib, 10).is_err(),
+            "malformed JSON in pending_intents.objects must fail"
+        );
+        let conn = Connection::open(&db_path).expect("open");
+        conn.execute(
+            "UPDATE pending_intents SET objects = '[{\"object_id\":\"x\"}]' WHERE operation_id = 'op-v5-intent'",
+            [],
+        )
+        .expect("missing field");
+        drop(conn);
+        assert!(
+            reopened.catalog.pending_intents(&lib, 10).is_err(),
+            "missing expected_version in pending_intents.objects must fail"
+        );
+        let root_v7 = reopened.release();
+        {
+            let conn = Connection::open(&db_path).expect("open");
+            conn.pragma_update(None, "user_version", 7).expect("v7");
+        }
+        let journal = Arc::new(MemoryJournal::new("desktop"));
+        let reopened_v7 = Fixture::over(root_v7, journal);
+        let err = reopened_v7
+            .attach(&lib, &reopened_v7.folder_of(&lib))
+            .expect_err("v7 must be refused");
+        assert!(matches!(err, CatalogError::Failed(_)), "{err:?}");
     }
-    let journal = Arc::new(MemoryJournal::new("desktop"));
-    let reopened = Fixture::over(root, journal);
-    let err = reopened
-        .attach(&lib, &reopened.folder_of(&lib))
-        .expect_err("v7 must be refused");
-    assert!(matches!(err, CatalogError::Failed(_)), "{err:?}");
 }
 
 #[test]
@@ -295,6 +352,35 @@ fn copied_library_rebuilds_from_objects_with_and_without_derived_snapshot_and_va
     assert_eq!(hidden[0].item.file.id(), &f2);
     assert_eq!(deleted.len(), 1);
     assert_eq!(deleted[0].item.file.id(), &f3);
+
+    // Also verify rebuild when derived snapshot is incomplete (`state: "building"`) or disagrees.
+    let manifest_path = copy_folder.join(SNAPSHOT_MANIFEST_KEY);
+    let raw = std::fs::read_to_string(&manifest_path).expect("read manifest");
+    let incomplete = raw.replace("\"complete\"", "\"building\"");
+    std::fs::write(&manifest_path, incomplete).expect("write incomplete");
+    let copy_root = copy_fx.release();
+    let reopened_inc = Fixture::over(copy_root, Arc::new(MemoryJournal::new("desktop")));
+    let repaired: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&manifest_path).expect("repaired")).expect("json");
+    assert_eq!(repaired["state"], "complete", "incomplete snapshot rebuilt");
+    // Corrupt shard to force disagreeing snapshot rebuild.
+    let shards_dir = copy_folder.join(SNAPSHOT_EXTENSION_DIR).join("shards");
+    if let Ok(entries) = std::fs::read_dir(&shards_dir) {
+        if let Some(Ok(first)) = entries.into_iter().next() {
+            std::fs::write(first.path(), b"{\"entries\":{}}").expect("corrupt shard");
+        }
+    }
+    let copy_root2 = reopened_inc.release();
+    let reopened_dis = Fixture::over(copy_root2, Arc::new(MemoryJournal::new("desktop")));
+    assert_eq!(
+        reopened_dis
+            .catalog
+            .collections(&lib, None, 10)
+            .expect("cols")
+            .len(),
+        1,
+        "disagreeing snapshot rebuilt from objects"
+    );
 }
 
 #[test]
