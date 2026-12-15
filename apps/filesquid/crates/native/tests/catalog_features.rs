@@ -9,7 +9,9 @@ mod catalog_fixture;
 use catalog_fixture::library_ocfl_root;
 use catalog_fixture::{all_entries, catalog_file, temp_root, Fixture, FlakyJournal};
 use cucumber::{given, then, when, writer, World, WriterExt as _};
-use filesquid_api::canonical::{read_snapshot, OwnerReadable};
+use filesquid_api::canonical::aggregate::aggregate_object_root;
+use filesquid_api::canonical::derived::{SNAPSHOT_EXTENSION_DIR, SNAPSHOT_MANIFEST_KEY};
+use filesquid_api::canonical::file_object_root;
 use filesquid_api::journal::{JournalEntry, JournalStore, MemoryJournal, Outcome};
 use filesquid_api::library::{
     CatalogChange, CatalogCommit, CatalogError, CommandResult, LibraryCatalog, LibraryCommand,
@@ -20,7 +22,6 @@ use filesquid_native::workers::media::{
     vips, MediaError, MediaWorkers, Rendered, ThumbnailRequest,
 };
 use filesquid_native::CommitProbe;
-use filesquid_ocfl::storage::{complete_immediately, FsBackend};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -128,7 +129,7 @@ fn created_with_collection(w: &mut CatalogWorld, library: String, title: String)
     let id = w.fx().create_library(&library);
     let op = OperationId::new("op-summer").expect("op");
     assert_eq!(title, "Summer");
-    let result = w.fx().run_as(op, "1", summer(&id)).expect("collection");
+    let result = w.fx().run_as(op, "0", summer(&id)).expect("collection");
     w.collection = result
         .created_id
         .clone()
@@ -161,17 +162,23 @@ fn retry_after_restart(w: &mut CatalogWorld) {
     w.reopen(Arc::new(MemoryJournal::new("desktop")));
     let id = w.library("Family archive");
     let op = OperationId::new("op-summer").expect("op");
-    w.retry = Some(w.fx().run_as(op, "1", summer(&id)).expect("retry"));
+    w.retry = Some(w.fx().run_as(op, "0", summer(&id)).expect("retry"));
 }
 
 #[when(expr = "the owner renames the collection {string} to {string}")]
 fn rename_collection(w: &mut CatalogWorld, _title: String, new_title: String) {
     let id = w.library("Family archive");
+    let col = w.collection.clone().expect("collection");
     let op = OperationId::new("op-rename").expect("op");
-    let revision = w.fx().revision(&id);
+    let revision = w
+        .fx()
+        .catalog
+        .object_revision(&id, col.as_str())
+        .expect("rev")
+        .expect("some");
     let command = LibraryCommand::RenameCollection {
         library_id: id,
-        collection_id: w.collection.clone().expect("collection"),
+        collection_id: col,
         title: new_title,
     };
     w.fx().run_as(op, &revision, command).expect("rename");
@@ -245,9 +252,9 @@ fn not_named_after_names(w: &mut CatalogWorld) {
     }
 }
 
-#[then(expr = "the library {string} should be at revision {int}")]
-fn at_revision(w: &mut CatalogWorld, name: String, revision: u32) {
-    assert_eq!(w.fx().revision(&w.library(&name)), revision.to_string());
+#[then(expr = "the library {string} should be at revision {string}")]
+fn at_revision(w: &mut CatalogWorld, name: String, revision: String) {
+    assert_eq!(w.fx().revision(&w.library(&name)), revision);
 }
 
 #[then(expr = "the collection {string} should still be listed")]
@@ -356,38 +363,50 @@ fn commit_failed(w: &mut CatalogWorld) {
     assert!(w.failed);
 }
 
-#[then(expr = "the backup should open as a catalog at revision {int}")]
-fn backup_opens(w: &mut CatalogWorld, revision: u32) {
+#[then(expr = "the backup should open as a catalog at revision {string}")]
+fn backup_opens(w: &mut CatalogWorld, revision: String) {
     let dir = w.backup.clone().expect("backup");
     let library = w.library("Family archive");
     let copy = rusqlite::Connection::open(catalog_file(&dir, &library)).expect("open the copy");
-    let stored: i64 = copy
-        .query_row("SELECT revision FROM library", [], |r| r.get(0))
+    let stored: String = copy
+        .query_row("SELECT version FROM library", [], |r| r.get(0))
         .expect("the committed library");
-    assert_eq!(stored, i64::from(revision));
+    assert_eq!(stored, revision);
     drop(copy);
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Stops the commit of one operation before or after its snapshot, as a crash would.
+/// Where a crash probe stops a commit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CrashPoint {
+    Before,
+    BetweenObjectsAndSnapshot,
+    After,
+}
+
+/// Stops the commit of one operation at a chosen point, as a crash would.
 struct CrashAt {
     operation: String,
-    before_snapshot: bool,
+    point: CrashPoint,
 }
 
 impl CommitProbe for CrashAt {
     fn before_snapshot(&self, operation_id: &str) -> Result<(), CatalogError> {
-        self.stop(operation_id, true)
+        self.stop(operation_id, CrashPoint::Before)
+    }
+
+    fn between_objects_and_snapshot(&self, operation_id: &str) -> Result<(), CatalogError> {
+        self.stop(operation_id, CrashPoint::BetweenObjectsAndSnapshot)
     }
 
     fn after_snapshot(&self, operation_id: &str) -> Result<(), CatalogError> {
-        self.stop(operation_id, false)
+        self.stop(operation_id, CrashPoint::After)
     }
 }
 
 impl CrashAt {
-    fn stop(&self, operation_id: &str, before: bool) -> Result<(), CatalogError> {
-        if operation_id == self.operation && before == self.before_snapshot {
+    fn stop(&self, operation_id: &str, point: CrashPoint) -> Result<(), CatalogError> {
+        if operation_id == self.operation && point == self.point {
             return Err(CatalogError::Unavailable("simulated crash".into()));
         }
         Ok(())
@@ -395,12 +414,9 @@ impl CrashAt {
 }
 
 /// Open an empty catalog directory whose commit of `operation` crashes at one stop.
-fn crashing_directory(w: &mut CatalogWorld, operation: String, before_snapshot: bool) {
+fn crashing_directory(w: &mut CatalogWorld, operation: String, point: CrashPoint) {
     let root = temp_root(&unique("bdd-crash"));
-    let probe = Arc::new(CrashAt {
-        operation,
-        before_snapshot,
-    });
+    let probe = Arc::new(CrashAt { operation, point });
     w.fixture = Some(Fixture::crashing(
         root.clone(),
         Arc::new(MemoryJournal::new("desktop")),
@@ -409,14 +425,23 @@ fn crashing_directory(w: &mut CatalogWorld, operation: String, before_snapshot: 
     w.root = Some(root);
 }
 
-#[given(expr = "an empty catalog directory whose commits crash before the snapshot of {string}")]
+#[given(
+    expr = "an empty catalog directory whose commits crash before the object commit of {string}"
+)]
 fn crash_before(w: &mut CatalogWorld, operation: String) {
-    crashing_directory(w, operation, true);
+    crashing_directory(w, operation, CrashPoint::Before);
+}
+
+#[given(
+    expr = "an empty catalog directory whose commits crash between objects and snapshot of {string}"
+)]
+fn crash_between(w: &mut CatalogWorld, operation: String) {
+    crashing_directory(w, operation, CrashPoint::BetweenObjectsAndSnapshot);
 }
 
 #[given(expr = "an empty catalog directory whose commits crash after the snapshot of {string}")]
 fn crash_after(w: &mut CatalogWorld, operation: String) {
-    crashing_directory(w, operation, false);
+    crashing_directory(w, operation, CrashPoint::After);
 }
 
 #[given(expr = "the owner created the library {string}")]
@@ -439,7 +464,7 @@ fn add_collection(w: &mut CatalogWorld, title: String, operation: String) {
         sort: Default::default(),
     };
     let op = OperationId::new(operation).expect("op");
-    w.failed = w.fx().run_as(op, "1", command).is_err();
+    w.failed = w.fx().run_as(op, "0", command).is_err();
 }
 
 #[when(expr = "the host restarts")]
@@ -447,9 +472,11 @@ fn host_restarts(w: &mut CatalogWorld) {
     w.reopen(Arc::new(MemoryJournal::new("desktop")));
 }
 
-#[when(expr = "the catalog file is deleted and the host restarts")]
+#[when(expr = "the catalog file and derived snapshot are deleted and the host restarts")]
 fn catalog_deleted(w: &mut CatalogWorld) {
-    let file = w.fx().file_of(&w.library("Family archive"));
+    let lib = w.library("Family archive");
+    let file = w.fx().file_of(&lib);
+    let ocfl = library_ocfl_root(w.root.as_ref().expect("root"), &lib).expect("root");
     w.close();
     std::fs::remove_file(&file).expect("remove the catalog file");
     for suffix in ["-wal", "-shm"] {
@@ -461,26 +488,100 @@ fn catalog_deleted(w: &mut CatalogWorld) {
             Err(err) => panic!("remove a catalog sidecar: {err}"),
         }
     }
+    std::fs::remove_dir_all(ocfl.join(SNAPSHOT_EXTENSION_DIR))
+        .expect("remove the derived snapshot");
     let root = w.root.clone().expect("root");
     w.fixture = Some(Fixture::over(root, Arc::new(MemoryJournal::new("desktop"))));
 }
 
-#[then(expr = "the library's OCFL snapshot should be at version {string}")]
-fn snapshot_version(w: &mut CatalogWorld, version: String) {
+fn object_head(root: &std::path::Path, lib: &LibraryId, obj_root: &str) -> String {
+    let ocfl = library_ocfl_root(root, lib).expect("root");
+    let bytes = std::fs::read(ocfl.join(obj_root).join("inventory.json")).expect("inventory");
+    let json: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    json["head"].as_str().expect("head").to_string()
+}
+
+#[then(expr = "the library's OCFL aggregate should be at version {string}")]
+fn aggregate_version(w: &mut CatalogWorld, version: String) {
+    let lib = w.library("Family archive");
+    let obj_root = aggregate_object_root(lib.as_str()).expect("agg root");
+    assert_eq!(
+        object_head(w.root.as_ref().expect("root"), &lib, &obj_root),
+        version
+    );
+}
+
+#[then(expr = "the file object {string} should be at version {string}")]
+fn file_object_version(w: &mut CatalogWorld, file_id: String, version: String) {
+    let lib = w.library("Family archive");
+    let fid = FileId::new(file_id).expect("file id");
+    let obj_root = file_object_root(&fid).expect("file root");
+    assert_eq!(
+        object_head(w.root.as_ref().expect("root"), &lib, &obj_root),
+        version
+    );
+}
+
+#[then(expr = "the collection {string} OCFL aggregate should be at version {string}")]
+fn collection_aggregate_version(w: &mut CatalogWorld, title: String, version: String) {
+    let lib = w.library("Family archive");
+    let cols = w
+        .fx()
+        .catalog
+        .collections(&lib, None, 100)
+        .expect("collections");
+    let col = cols
+        .iter()
+        .find(|c| c.item.title() == title)
+        .expect("collection exists");
+    let obj_root = aggregate_object_root(col.item.id().as_str()).expect("agg root");
+    assert_eq!(
+        object_head(w.root.as_ref().expect("root"), &lib, &obj_root),
+        version
+    );
+}
+
+#[then(expr = "the derived snapshot should be complete")]
+fn derived_snapshot_is_complete(w: &mut CatalogWorld) {
     let lib = w.library("Family archive");
     let ocfl = library_ocfl_root(w.root.as_ref().expect("root"), &lib).expect("root");
-    let backend = FsBackend::with_default_staging(ocfl).expect("backend");
-    let snapshot = complete_immediately(read_snapshot(&backend, &OwnerReadable))
-        .expect("drive")
-        .expect("read")
-        .expect("snapshot");
-    assert_eq!(snapshot.version.to_string(), version);
+    let bytes = std::fs::read(ocfl.join(SNAPSHOT_MANIFEST_KEY)).expect("manifest");
+    let json: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+    assert_eq!(json["state"].as_str(), Some("complete"), "{json}");
+    let shards_dir = ocfl.join(SNAPSHOT_EXTENSION_DIR).join("shards");
+    let all_shards: String = std::fs::read_dir(&shards_dir)
+        .expect("shards dir")
+        .flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .collect();
+    assert!(
+        all_shards.contains(lib.as_str()),
+        "derived snapshot shards must contain library aggregate"
+    );
+    for col in w
+        .fx()
+        .catalog
+        .collections(&lib, None, 100)
+        .expect("collections")
+    {
+        assert!(
+            all_shards.contains(col.item.id().as_str()),
+            "derived snapshot shards must contain collection {}",
+            col.item.id().as_str()
+        );
+    }
 }
 
 #[then(expr = "replaying {string} should answer its first result without a new version")]
 fn replay_answers(w: &mut CatalogWorld, operation: String) {
     let id = w.library("Family archive");
-    let before = w.fx().revision(&id);
+    let before_cols = w
+        .fx()
+        .catalog
+        .collections(&id, None, 100)
+        .expect("collections");
+    assert_eq!(before_cols.len(), 1, "one original collection");
+    let original_id = before_cols[0].item.id().as_str().to_string();
     let command = LibraryCommand::CreateCollection {
         library_id: id.clone(),
         title: "Summer".into(),
@@ -488,9 +589,23 @@ fn replay_answers(w: &mut CatalogWorld, operation: String) {
         sort: Default::default(),
     };
     let op = OperationId::new(operation).expect("op");
-    let replay = w.fx().run_as(op, "1", command).expect("replay");
-    assert_eq!(replay.revision.as_deref(), Some(before.as_str()));
-    snapshot_version(w, "v2".to_string());
+    let replay = w.fx().run_as(op, "0", command).expect("replay");
+    assert_eq!(
+        replay.created_id.as_deref(),
+        Some(original_id.as_str()),
+        "replay must return the original collection ID"
+    );
+    let after_cols = w
+        .fx()
+        .catalog
+        .collections(&id, None, 100)
+        .expect("collections");
+    assert_eq!(after_cols.len(), 1, "no duplicate collection created");
+    let obj_root = aggregate_object_root(&original_id).expect("agg root");
+    assert_eq!(
+        object_head(w.root.as_ref().expect("root"), &id, &obj_root),
+        "v1"
+    );
 }
 
 #[then(expr = "no intent should be pending")]

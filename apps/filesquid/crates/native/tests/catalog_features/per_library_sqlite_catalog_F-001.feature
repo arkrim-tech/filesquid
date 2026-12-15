@@ -19,7 +19,7 @@ Feature: Per-library SQLite catalog
     Given an empty catalog directory
     And the owner created the library "Family archive" with the collection "Summer"
     When the catalog is closed and opened again
-    Then the library "Family archive" should be at revision 2
+    Then the library "Family archive" should be at revision "v1"
     And the collection "Summer" should still be listed
 
   # Edge case
@@ -28,7 +28,7 @@ Feature: Per-library SQLite catalog
     And the owner created the library "Family archive" with the collection "Summer"
     When the same collection command is retried after a restart
     Then the retry should answer the first result
-    And the library "Family archive" should be at revision 2
+    And the library "Family archive" should be at revision "v1"
 
   # Edge case
   Scenario: A command that changes nothing stores nothing
@@ -37,19 +37,19 @@ Feature: Per-library SQLite catalog
     When the owner renames the collection "Summer" to "Summer"
     Then the catalog should hold no receipt for the rename
     And the host journal should not record "library.collection.rename"
-    And the library "Family archive" should be at revision 2
+    And the library "Family archive" should be at revision "v1"
 
   # Edge case
   Scenario: An index refresh that changes nothing journals nothing
     Given an empty catalog directory
     And the owner created the library "Family archive" with the collection "Summer"
-    And the file "f-1" was indexed in the collection "Summer" at listing order 3
-    When the file "f-1" is indexed in the collection "Summer" at listing order 3 again
+    And the file "00000000-0000-4000-8000-000000000101" was indexed in the collection "Summer" at listing order 3
+    When the file "00000000-0000-4000-8000-000000000101" is indexed in the collection "Summer" at listing order 3 again
     Then the host journal should hold no entry since the first index
-    And the library's OCFL snapshot should be at version "v3"
-    When the file "f-1" is indexed in the collection "Summer" at listing order 4 again
+    And the file object "00000000-0000-4000-8000-000000000101" should be at version "v1"
+    When the file "00000000-0000-4000-8000-000000000101" is indexed in the collection "Summer" at listing order 4 again
     Then the host journal should record "library.file.index" 2 times
-    And the library's OCFL snapshot should be at version "v4"
+    And the file object "00000000-0000-4000-8000-000000000101" should be at version "v2"
 
   # Edge case
   Scenario: Journal entries survive an unreachable host journal
@@ -64,12 +64,12 @@ Feature: Per-library SQLite catalog
     And the owner created the library "Family archive" with the collection "Summer"
     When a commit with a membership of a missing file is applied
     Then the commit should fail
-    And the library "Family archive" should be at revision 2
+    And the library "Family archive" should be at revision "v1"
 
   # Edge case
   Scenario: A catalog is an index that a backup copies consistently
     Given an empty catalog directory
     And the owner created the library "Family archive" with the collection "Summer"
     When the owner backs up the catalog of "Family archive"
-    Then the backup should open as a catalog at revision 2
+    Then the backup should open as a catalog at revision "v1"
     And the host journal should record "library.catalog.backup"

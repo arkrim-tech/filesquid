@@ -1,52 +1,61 @@
-//! Attaching a library's folder to its catalog index (Task DE-1.7; DE-S-009, DE-S-010,
-//! DE-S-018, [ADR 041](../../../../../../resources/architecture/041-owner-folder-libraries-and-home-collections.md)
-//! Decisions 1, 2 and 6).
+//! Attaching a library's folder to its SQLite catalog index in the aggregate layout
+//! (Task DE-1.10; DE-S-009, DE-S-010, DE-S-018, API-S-039,
+//! [ADR 042](../../../../../../resources/architecture/042-aggregate-objects-and-parent-links.md)).
 //!
-//! When the owner creates or opens a library in a folder, the host attaches it: the index
-//! `<catalog dir>/<library-id>.sqlite` is opened (created when missing, migrated forward) and
-//! brought to the folder's collection snapshot in one journaled `library.reconcile`. An index
-//! that is missing, was built from another copy of the folder (a moved or copied library has
-//! another folder identity) or is behind the snapshot head is rebuilt from it; the file objects
-//! of the folder that the snapshot does not register are counted in that entry and stay
-//! unregistered. A folder without a snapshot (a library the owner just created, or one an
-//! earlier build created without a collection snapshot) gets its library entity, published as
-//! the first snapshot version and journaled as `library.create`; an index built from another
-//! folder is emptied first, so nothing of that folder is served from this one.
+//! At open:
+//! 1. Refuse any storage root holding a retired `snapshot/` OCFL object as
+//!    `library_layout_unsupported` before opening or migrating the SQLite file, leaving the
+//!    folder byte-for-byte unchanged.
+//! 2. Open and migrate the SQLite catalog to schema v6 (refusing v7+).
+//! 3. Read the file and aggregate objects of the storage root.
+//! 4. If no `library` aggregate exists yet (a brand-new folder), create it with its initial
+//!    derived snapshot and catalog row.
+//! 5. Otherwise, resume any pending derived snapshot update (from a crash between object
+//!    versions and shard rewrites), rebuild an absent, non-`complete`, or disagreeing derived
+//!    snapshot from the objects, and rebuild a missing, foreign, or stale SQLite index from
+//!    the objects in one journaled `library.reconcile` transaction.
 
-use super::intent::{self, PendingIntent};
+use super::canonical::{CanonicalRoot, HOLDER};
+use super::history::plan_commit;
+use super::intent::{self, ObjectExpectation, PendingIntent};
 use super::{
-    canonical, error_code, failed, library_ids, names_other_library, reconcile, reconcile_library,
-    rows, schema, write, OpenLibrary, SqliteCatalog, LOG_TARGET, MAX_LIBRARIES,
+    error_code, failed, library_ids, names_other_library, outbox, reconcile, rows, schema, write,
+    OpenLibrary, SqliteCatalog, LOG_TARGET, MAX_LIBRARIES,
 };
 use crate::locations::HostRoot;
-use filesquid_api::canonical::SnapshotKey;
-use filesquid_api::journal::{now_ms, JournalEntry, Outcome};
-use filesquid_api::library::{mint_uuid_v4, CatalogError, LibraryRecord, NEW_LIBRARY_REVISION};
+use filesquid_api::canonical::aggregate::library_aggregate_id;
+use filesquid_api::canonical::hierarchy::LibraryIndex;
+use filesquid_api::canonical::objects::ObjectsRead;
+use filesquid_api::canonical::refusal::{Attempt, Guard, RefusalJournal};
+use filesquid_api::canonical::{operation_kind, OperationRecord};
+use filesquid_api::journal::{format_rfc3339_ms, now_ms, JournalEntry, Outcome};
+use filesquid_api::library::{mint_uuid_v4, CatalogError, NEW_LIBRARY_REVISION};
 use filesquid_api::operation::{ExpectedRevision, OperationId};
-use filesquid_core::{Library, LibraryId, RepositoryId};
+use filesquid_core::{LibraryId, RepositoryId};
+use filesquid_metadata::aggregate::Creation;
+use filesquid_metadata::store::ocfl::CommitOptions;
 use rusqlite::{params, Connection};
+use std::collections::BTreeMap;
 
-/// The name a library gets when its folder holds no snapshot yet; the owner can rename it.
+/// The name a library gets when its folder holds no library aggregate yet.
 pub const DEFAULT_LIBRARY_NAME: &str = "Library";
 
-/// Journal operation of creating a library's entity in its folder.
+/// Journal operation of creating a library's aggregate object in its folder.
 pub const CREATE_OPERATION: &str = "library.create";
 
-/// Journal operation of renaming a library's entity in its folder (the snapshot version that
-/// carries the new name), beside the API's `library.rename` of the command, as
-/// `library.create` sits beside its `library.root.create`.
+/// Journal operation of renaming a library's aggregate in its folder.
 pub const ENTITY_RENAME_OPERATION: &str = "library.entity.rename";
 
 /// A library folder the host attaches: where it lives and who it belongs to.
 #[derive(Clone)]
 pub struct LibraryFolder {
-    /// The library: the one its snapshot names, or the ID its create minted.
+    /// The library: the one its library aggregate names, or the ID its create minted.
     pub library_id: LibraryId,
-    /// The repository (this installation) a new library entity names.
+    /// The repository (this installation) a new library names.
     pub repository_id: RepositoryId,
-    /// The name a new library entity gets.
+    /// The name a new library aggregate gets.
     pub name: String,
-    /// The folder's storage backend and the fenced version leases every writer of it shares.
+    /// The folder's storage backend and the fenced version leases every writer shares.
     pub root: HostRoot,
     /// An opaque identity of the canonical folder (no path), so an index built from another
     /// copy of the library is rebuilt.
@@ -64,25 +73,33 @@ impl std::fmt::Debug for LibraryFolder {
 /// What attaching a folder did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AttachReport {
-    /// The folder held no snapshot and no index named the library: its entity was created.
+    /// The folder held no library aggregate: its library aggregate was created.
     pub created: bool,
-    /// The index was rebuilt from the folder's snapshot.
+    /// The index was rebuilt from the folder's file and aggregate objects.
     pub rebuilt: bool,
-    /// File objects of the folder the snapshot does not register (counted when the index was
-    /// created or rebuilt, else 0).
+    /// File objects whose parent is missing or invalid (counted when created or rebuilt).
     pub unregistered: u64,
 }
 
+/// Refusal journal sink that forwards profile refusals straight to the host's journal store.
+pub(super) struct StoreRefusalSink<'a>(pub(super) &'a dyn filesquid_api::journal::JournalStore);
+
+impl RefusalJournal for StoreRefusalSink<'_> {
+    fn record(&self, entry: JournalEntry) {
+        if let Err(err) = self.0.append(&[entry]) {
+            tracing::warn!(
+                target: LOG_TARGET,
+                error = ?err,
+                "a profile refusal entry could not be journaled"
+            );
+        }
+    }
+}
+
 impl SqliteCatalog {
-    /// Serve the library of `folder`: open, create or rebuild its index as the module
-    /// documentation says, and forward its journal outbox. Attaching the same folder again
-    /// answers an empty report. Filesystem, database and journal I/O.
-    ///
-    /// # Errors
-    /// [`CatalogError::Conflict`] when the library is already attached from another folder;
-    /// [`CatalogError::Failed`] for more than [`MAX_LIBRARIES`] libraries, an index of another
-    /// library, a snapshot of another library or a schema newer than this host;
-    /// [`CatalogError::Unavailable`] for storage trouble. Nothing is served then.
+    /// Serve the library of `folder`: open, create or reconcile its index and derived
+    /// snapshot, and forward its journal outbox. Attaching the same folder again answers an
+    /// empty report. Filesystem, database and journal I/O.
     pub fn attach(&self, folder: &LibraryFolder) -> Result<AttachReport, CatalogError> {
         let mut libraries = self.lock()?;
         if let Some(open) = libraries.get(folder.library_id.as_str()) {
@@ -102,36 +119,37 @@ impl SqliteCatalog {
         Ok(report)
     }
 
-    /// Whether a new index for `library_id` would put more than [`MAX_LIBRARIES`] catalog
-    /// files in the catalog directory, which the next launch would then refuse to open: its
-    /// file is not there yet and the directory already holds that many. Reads the directory.
+    /// Whether a new index for `library_id` would exceed [`MAX_LIBRARIES`]. Filesystem I/O.
     fn directory_full(&self, library_id: &LibraryId) -> Result<bool, CatalogError> {
         let ids = library_ids(&self.root)?;
         Ok(!ids.contains_key(library_id.as_str()) && ids.len() >= MAX_LIBRARIES)
     }
 
-    /// Open `folder`'s index and canonical storage and bring the index to its snapshot.
+    /// Open `folder`'s canonical storage (refusing `snapshot/` before migrating SQLite), open
+    /// the SQLite catalog, and create or reconcile the index and derived snapshot.
     /// Filesystem and database I/O.
     fn open_folder(
         &self,
         folder: &LibraryFolder,
     ) -> Result<(OpenLibrary, AttachReport), CatalogError> {
         let id = &folder.library_id;
-        let canonical = canonical::CanonicalRoot::open(&self.root, id, &folder.root)?;
+        // Refuses legacy snapshot-only roots BEFORE opening or migrating the SQLite file.
+        let canonical = CanonicalRoot::open(&self.root, id, &folder.root)?;
         let mut conn = schema::open_catalog_db(&schema::file_path(&self.root, id)?)?;
         if names_other_library(&conn, id)? {
             return Err(failed("a catalog file names another library"));
         }
-        let snapshot = canonical.read()?;
-        if rows::folder_identity(&conn)?.as_deref() != Some(folder.identity.as_str()) {
-            match snapshot.is_some() {
-                true => reconcile::forget_snapshot(&conn).map(drop)?,
-                false => reconcile::clear_index(&mut conn)?,
+        let read = canonical.read_objects()?;
+        let foreign = rows::folder_identity(&conn)?.as_deref() != Some(folder.identity.as_str());
+        let report = if read.index.is_empty() {
+            if foreign {
+                reconcile::clear_index(&mut conn)?;
+            } else if rows::library(&conn)?.is_some() {
+                return Err(failed("library aggregate missing from storage root"));
             }
-        }
-        let report = match rows::library(&conn)?.is_some() || snapshot.is_some() {
-            true => rebuilt(reconcile_library(&mut conn, &canonical, id)?),
-            false => self.create_entity(&mut conn, &canonical, folder)?,
+            self.create_entity(&mut conn, &canonical, folder)?
+        } else {
+            self.reconcile_existing(&mut conn, &canonical, folder, &read, foreign)?
         };
         write::set_folder_identity(&conn, &folder.identity)?;
         let library = OpenLibrary {
@@ -143,56 +161,178 @@ impl SqliteCatalog {
         Ok((library, report))
     }
 
-    /// Create the library entity of a folder without a snapshot, in the commit sequence of
-    /// DE-S-010: its intent first, then its row at revision 1 and its first snapshot version,
-    /// journaled as [`CREATE_OPERATION`], with the intent's removal; file objects an earlier
-    /// build left there are counted in a `library.reconcile` entry and stay unregistered. A
-    /// create that fails discards its intent. Filesystem, database and journal-store I/O.
+    /// Reconcile an existing library folder: resume or rebuild the derived snapshot if
+    /// absent/incomplete/disagreeing, and rebuild the SQLite index from objects if missing,
+    /// foreign, or stale. Filesystem and database I/O.
+    fn reconcile_existing(
+        &self,
+        conn: &mut Connection,
+        canonical: &CanonicalRoot,
+        folder: &LibraryFolder,
+        read: &ObjectsRead,
+        foreign: bool,
+    ) -> Result<AttachReport, CatalogError> {
+        let now = now_ms();
+        let op_id = mint_uuid_v4()
+            .map_err(|_| CatalogError::Unavailable("random source unavailable".into()))?;
+        let sink = StoreRefusalSink(self.journal.as_ref());
+        let elsewhere = |_: &str| false;
+        let guard = Guard {
+            attempt: Attempt {
+                operation: reconcile::RECONCILE_OPERATION,
+                operation_id: &op_id,
+                actor: HOLDER,
+            },
+            journal: &sink,
+            elsewhere: &elsewhere,
+        };
+        ensure_derived_snapshot(canonical, &read.index, &guard, now)?;
+
+        let stale =
+            foreign || rows::library(conn)?.is_none() || !reconcile::index_matches(conn, read)?;
+        if !stale {
+            return Ok(AttachReport::default());
+        }
+        let after = if foreign {
+            BTreeMap::new()
+        } else {
+            reconcile::load_object_versions(conn)?
+        };
+        let (operations, replay) = canonical.read_operations_and_journal(&read.index, &after)?;
+        let unregistered = reconcile::reconcile(
+            conn,
+            &folder.library_id,
+            &folder.repository_id,
+            read,
+            &operations,
+            &replay,
+        )?;
+        Ok(AttachReport {
+            created: false,
+            rebuilt: true,
+            unregistered,
+        })
+    }
+
+    /// Create the `library` aggregate object and initial derived snapshot for a brand-new
+    /// folder, following DE-S-010's intent -> object -> snapshot -> index sequence.
+    /// Filesystem, database and journal-store I/O.
     fn create_entity(
         &self,
         conn: &mut Connection,
-        canonical: &canonical::CanonicalRoot,
+        canonical: &CanonicalRoot,
         folder: &LibraryFolder,
     ) -> Result<AttachReport, CatalogError> {
-        let unregistered = canonical.unregistered(None)?;
         let id = &folder.library_id;
         let intent = create_intent(id)?;
         intent::record(conn, &intent)?;
         let op = intent.operation_id.as_str().to_string();
-        let record = LibraryRecord {
-            library: Library::new(id.clone(), folder.repository_id.clone()),
-            name: folder.name.clone(),
-        };
         let journal = JournalEntry::new(CREATE_OPERATION, Outcome::Succeeded)
             .at_ms(intent.recorded_at_ms)
             .operation_id(op.as_str())
             .target(id.as_str());
-        let keys = vec![SnapshotKey::Library];
-        let created = self.write_indexed(conn, canonical, id, &journal, keys, |tx| {
-            write::insert_library(tx, &record, intent.recorded_at_ms)?;
-            tx.execute("UPDATE library SET revision = 1", params![])
-                .map_err(super::rows::sql)?;
-            intent::clear(tx, &op)
-        });
-        if created.is_err() {
-            discard_logged(conn, &op);
+        let record = OperationRecord {
+            operation_id: op.clone(),
+            kind: Some(operation_kind(CREATE_OPERATION).as_str().to_string()),
+            revision: "v1".to_string(),
+            created_id: Some(id.as_str().to_string()),
+            deletion: None,
+        };
+        let plan = plan_commit(self.history().as_ref(), &record, &journal);
+        let meta = plan.meta();
+        let options = CommitOptions {
+            user: meta.user,
+            message: meta.message,
+            bound: plan.bound(),
+        };
+        let sink = StoreRefusalSink(self.journal.as_ref());
+        let elsewhere = |_: &str| false;
+        let guard = Guard {
+            attempt: Attempt {
+                operation: CREATE_OPERATION,
+                operation_id: &op,
+                actor: HOLDER,
+            },
+            journal: &sink,
+            elsewhere: &elsewhere,
+        };
+        let creation = Creation {
+            created_at: format_rfc3339_ms(intent.recorded_at_ms),
+            filesquid_version: env!("CARGO_PKG_VERSION").to_string(),
+            filesquid_build: "desktop".to_string(),
+            distribution: "filesquid".to_string(),
+        };
+        let created = canonical.create_library_aggregate(
+            &folder.name,
+            creation,
+            &options,
+            &guard,
+            intent.recorded_at_ms,
+        );
+        let (index, created_receipt) = match created {
+            Ok(pair) => pair,
+            Err(err) => {
+                discard_logged(conn, &op);
+                return Err(err);
+            }
+        };
+        let version = index
+            .get(library_aggregate_id(id))
+            .map(|e| e.version.clone())
+            .unwrap_or_else(|| created_receipt.version.to_string());
+        let entries = plan.published(&created_receipt);
+        let tx = conn.transaction().map_err(rows::sql)?;
+        tx.execute(
+            "INSERT INTO library (singleton, id, repository_id, name, version, created_order)
+             VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+            params![
+                id.as_str(),
+                folder.repository_id.as_str(),
+                folder.name,
+                version,
+                intent.recorded_at_ms,
+            ],
+        )
+        .map_err(rows::sql)?;
+        intent::clear(&tx, &op)?;
+        for entry in &entries {
+            outbox::push(&tx, entry)?;
         }
-        created?;
-        if unregistered > 0 {
-            let version = reconcile::snapshot_version(conn)?.unwrap_or_default();
-            let entry = reconcile::reconcile_entry(id, &version, unregistered);
-            super::journal_alone(conn, &entry)?;
-        }
+        tx.commit().map_err(rows::sql)?;
         Ok(AttachReport {
             created: true,
             rebuilt: false,
-            unregistered,
+            unregistered: 0,
         })
     }
 }
 
-/// The intent of creating `library_id`'s entity: a fresh operation ID at the new-library
-/// revision, recorded now. Reads the clock and the random source.
+/// Ensure the derived snapshot under `extensions/filesquid-snapshot/` is present, `complete`,
+/// and agrees with `index`: resume pending operations first, then rebuild if still absent or
+/// disagreeing (DE-S-010, API-S-039). Filesystem I/O.
+fn ensure_derived_snapshot(
+    canonical: &CanonicalRoot,
+    index: &LibraryIndex,
+    guard: &Guard<'_>,
+    now_ms: i64,
+) -> Result<(), CatalogError> {
+    if !canonical.pending_snapshot()?.is_empty() {
+        let _ = canonical.resume_snapshot(guard, now_ms)?;
+    }
+    let needs_rebuild = match canonical.read_derived()? {
+        None => true,
+        Some(derived) => {
+            let expected = index.derived_entities().map_err(CatalogError::from)?;
+            derived.entities != expected
+        }
+    };
+    if needs_rebuild {
+        let _ = canonical.rebuild_snapshot(guard, now_ms)?;
+    }
+    Ok(())
+}
+
+/// The intent of creating `library_id`'s library aggregate at expected version `"0"`.
 fn create_intent(library_id: &LibraryId) -> Result<PendingIntent, CatalogError> {
     let raw = mint_uuid_v4()
         .map_err(|_| CatalogError::Unavailable("random source unavailable".into()))?;
@@ -202,12 +342,15 @@ fn create_intent(library_id: &LibraryId) -> Result<PendingIntent, CatalogError> 
         operation: CREATE_OPERATION.to_string(),
         expected_revision: ExpectedRevision::new(NEW_LIBRARY_REVISION)
             .map_err(|_| failed("empty revision"))?,
+        objects: vec![ObjectExpectation {
+            object_id: library_id.as_str().to_string(),
+            expected_version: NEW_LIBRARY_REVISION.to_string(),
+        }],
         recorded_at_ms: now_ms(),
     })
 }
 
-/// Discard the intent of a create that failed; a failure to do so is logged with its code
-/// and leaves the intent pending. Database I/O.
+/// Discard the intent of a create that failed; a failure to do so is logged with its code.
 fn discard_logged(conn: &Connection, operation_id: &str) {
     if let Err(err) = intent::discard(conn, operation_id) {
         tracing::warn!(
@@ -219,18 +362,7 @@ fn discard_logged(conn: &Connection, operation_id: &str) {
     }
 }
 
-/// The report of a reconcile that rebuilt the index (`Some`, with the unregistered count) or
-/// found it current (`None`). Pure.
-fn rebuilt(unregistered: Option<u64>) -> AttachReport {
-    AttachReport {
-        created: false,
-        rebuilt: unregistered.is_some(),
-        unregistered: unregistered.unwrap_or(0),
-    }
-}
-
-/// Log that a folder could not be attached, with its error code only (the journal layer
-/// journals the warning).
+/// Log that a folder could not be attached, with its error code only.
 fn warn_unattached(err: &CatalogError) {
     tracing::warn!(
         target: LOG_TARGET,

@@ -51,6 +51,7 @@ pub struct LibraryRig {
     answer: Option<(u16, String)>,
     /// Operation IDs handed out by [`LibraryRig::command`].
     operations: u64,
+    snapshot_before: Option<std::collections::BTreeMap<PathBuf, Vec<u8>>>,
     remove_on_drop: bool,
 }
 
@@ -134,6 +135,7 @@ impl LibraryRig {
             root: None,
             answer: None,
             operations: 0,
+            snapshot_before: None,
             remove_on_drop: true,
         }
     }
@@ -253,7 +255,7 @@ fn donor_library(dir: &Path) -> (String, PathBuf) {
         super::folder_library::attach_new_library(&catalog, dir, "Family archive");
     let service = LibraryService::new(catalog.clone(), host.monitor().journal());
     let collection = CommandRequest {
-        envelope: envelope("op-collection", "1", &library),
+        envelope: envelope("op-collection", "0", &library),
         command: LibraryCommand::CreateCollection {
             library_id: LibraryId::new(&library).expect("library"),
             title: "Holidays".into(),
@@ -287,9 +289,11 @@ fn rig(world: &mut DesktopWorld) -> &mut LibraryRig {
     world.library.as_mut().expect("library routes started")
 }
 
-/// The head version directory of the snapshot object in `root`.
-fn head(root: &Path) -> PathBuf {
-    root.join("snapshot").join("v2")
+/// The head version directory of the library aggregate object in `root`.
+fn head(root: &Path, library: &str) -> PathBuf {
+    let agg = filesquid_api::canonical::aggregate::aggregate_object_root(library)
+        .expect("aggregate root");
+    root.join(agg).join("v1")
 }
 
 #[given("the desktop host has started its library routes")]
@@ -327,8 +331,9 @@ async fn opened_w010(world: &mut DesktopWorld) {
 async fn open_donor(rig: &mut LibraryRig, w010: bool) {
     let (library, root) = donor_library(&rig.dir.join("donor"));
     if w010 {
-        std::fs::remove_file(head(&root).join("inventory.json")).expect("W010 head");
-        std::fs::remove_file(head(&root).join("inventory.json.sha256")).expect("W010 sidecar");
+        std::fs::remove_file(head(&root, &library).join("inventory.json")).expect("W010 head");
+        std::fs::remove_file(head(&root, &library).join("inventory.json.sha256"))
+            .expect("W010 sidecar");
     }
     let location = rig.locations.register(&root).expect("registered");
     let body = json!({ "location_id": location, "library_id": library });
@@ -454,8 +459,10 @@ fn only_that_file(world: &mut DesktopWorld) {
 
 #[then("the head should still lack its version inventory")]
 fn still_w010(world: &mut DesktopWorld) {
-    let root = rig(world).root.clone().expect("root");
-    assert!(!head(&root).join("inventory.json").exists());
+    let rig = rig(world);
+    let root = rig.root.clone().expect("root");
+    let library = rig.library.clone().expect("library");
+    assert!(!head(&root, &library).join("inventory.json").exists());
 }
 
 #[then("the journal should record the refusal once without any folder path")]
@@ -479,7 +486,8 @@ fn repaired(world: &mut DesktopWorld) {
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["objects"][0]["result"], "repaired", "{body}");
     let root = rig.root.clone().expect("root");
-    assert!(head(&root).join("inventory.json").is_file());
+    let library = rig.library.clone().expect("library");
+    assert!(head(&root, &library).join("inventory.json").is_file());
 }
 
 #[then("after the app restarts the repair ledger should still hold its consent and receipt")]
@@ -504,6 +512,61 @@ fn copied_library(world: &mut DesktopWorld, title: String) {
     copy_dir(&root, &copy);
     rig.choose(copy);
     rig.library = Some(library);
+}
+
+#[given(
+    expr = "a library folder holding the collection {string} was copied without its derived snapshot"
+)]
+fn copied_library_without_snapshot(world: &mut DesktopWorld, title: String) {
+    copied_library(world, title);
+    let folder = rig(world).folder.clone().expect("folder");
+    let snap = folder.join(filesquid_api::canonical::derived::SNAPSHOT_EXTENSION_DIR);
+    std::fs::remove_dir_all(&snap).expect("remove derived snapshot");
+    let _ = std::fs::remove_dir(folder.join("extensions"));
+}
+
+fn tree_bytes(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(root: &Path, cur: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+        let Ok(entries) = std::fs::read_dir(cur) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else if path.is_file() {
+                let rel = path.strip_prefix(root).expect("rel").to_path_buf();
+                out.insert(rel, std::fs::read(&path).expect("read"));
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+#[given("the owner chose a snapshot-only library folder")]
+fn chose_snapshot_only(world: &mut DesktopWorld) {
+    let rig = rig(world);
+    let folder = rig.folder("legacy-snapshot-only");
+    let snap = folder.join(filesquid_api::canonical::layout::SNAPSHOT_ROOT);
+    std::fs::create_dir_all(&snap).expect("mkdir");
+    std::fs::write(folder.join("0=ocfl_1.1"), b"ocfl_1.1\n").expect("decl");
+    std::fs::write(snap.join("0=ocfl_object_1.1"), b"ocfl_object_1.1\n").expect("obj decl");
+    rig.snapshot_before = Some(tree_bytes(&folder));
+    rig.choose(folder);
+}
+
+#[then("the snapshot-only folder should still hold only its snapshot declaration")]
+fn snapshot_only_unchanged(world: &mut DesktopWorld) {
+    let rig = rig(world);
+    let folder = rig.folder.clone().expect("folder");
+    let expected = rig.snapshot_before.as_ref().expect("captured tree bytes");
+    assert_eq!(
+        &tree_bytes(&folder),
+        expected,
+        "snapshot-only folder must be byte-for-byte unchanged"
+    );
 }
 
 #[given("a copy of that folder was chosen")]
@@ -592,12 +655,25 @@ fn ocfl_files_below(dir: &std::path::Path, depth: usize) -> Vec<String> {
 
 #[then("the chosen folder should hold the library's collection snapshot")]
 fn folder_holds_snapshot(world: &mut DesktopWorld) {
-    let folder = rig(world).folder.clone().expect("folder");
-    let inventory = std::fs::read(folder.join("snapshot").join("inventory.json"))
-        .expect("the snapshot's inventory");
+    let rig = rig(world);
+    let folder = rig.folder.clone().expect("folder");
+    let (_, body) = rig.answer();
+    let library = body["library_id"].as_str().expect("library id");
+    let agg = filesquid_api::canonical::aggregate::aggregate_object_root(library)
+        .expect("aggregate root");
+    let inventory = std::fs::read(folder.join(agg).join("inventory.json"))
+        .expect("the library aggregate's inventory");
     let inventory: serde_json::Value = serde_json::from_slice(&inventory).expect("inventory json");
     assert_eq!(
         inventory["head"], "v1",
-        "the snapshot's first version is published"
+        "the library aggregate's first version is published"
+    );
+    let manifest =
+        std::fs::read(folder.join(filesquid_api::canonical::derived::SNAPSHOT_MANIFEST_KEY))
+            .expect("the derived snapshot manifest");
+    let manifest: serde_json::Value = serde_json::from_slice(&manifest).expect("manifest json");
+    assert_eq!(
+        manifest["state"], "complete",
+        "the derived snapshot is complete"
     );
 }

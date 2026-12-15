@@ -60,8 +60,10 @@ fn the_host_keeps_one_catalog_file_per_library_and_journals_its_commits() {
             .exists(),
         "no library root in the data directory"
     );
+    let agg = filesquid_api::canonical::aggregate::aggregate_object_root(&library)
+        .expect("aggregate root");
     assert!(
-        ocfl.join("snapshot").join("0=ocfl_object_1.1").exists(),
+        ocfl.join(&agg).join("0=ocfl_object_1.1").exists(),
         "{ocfl:?}"
     );
     let entries = host_journal(&dir);
@@ -159,10 +161,12 @@ fn a_catalog_commit_carries_its_history_in_the_same_version() {
     let state = ApiState::new();
     let host = open_host_monitor(&state, &dir, None).expect("monitor");
     let catalog = Arc::new(open_library_catalog(&dir, &host, &installation()).expect("catalog"));
-    let (_, folder) = attach_new_library(&catalog, &dir, "Family archive");
+    let (library, folder) = attach_new_library(&catalog, &dir, "Family archive");
     drop(catalog);
     host.stop();
-    let object = folder.join("snapshot");
+    let agg = filesquid_api::canonical::aggregate::aggregate_object_root(&library)
+        .expect("aggregate root");
+    let object = folder.join(agg);
     let inventory: serde_json::Value =
         serde_json::from_slice(&std::fs::read(object.join("inventory.json")).expect("inventory"))
             .expect("inventory json");

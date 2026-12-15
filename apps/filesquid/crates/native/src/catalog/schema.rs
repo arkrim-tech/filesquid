@@ -7,8 +7,13 @@
 //! virtual-collection memberships, files with their hide and delete state, operation
 //! receipts, pending intent and the journal outbox; version 2 the snapshot version the index
 //! reflects; version 3 each file's collection logical path and object, the library's own
-//! retention and the folder the index was built from; version 5 each file's deletion cause and
-//! removed home title, and the pending object work of expired files (Task API-F2.15).
+//! retention and the folder the index was built from; version 4 reserved file IDs; version 5
+//! each file's deletion cause and removed home title, and pending object work of expired
+//! files (Task API-F2.15); version 6 (Task DE-1.10, ADR 042) moves the index to the
+//! aggregate layout, dropping `snapshot_version` and old index tables, adding `aggregates`,
+//! per-object `version`, `parent_id`, own/effective deleted state, `order_key`, and
+//! per-object expectations on `pending_intents` while keeping receipts, pending intents,
+//! outbox, reserved files and pending purges.
 
 use super::{failed, CATALOG_FILE_EXTENSION, CATALOG_SCHEMA_VERSION};
 use crate::owner_only::{create_owner_only, resolve_folders};
@@ -161,12 +166,98 @@ CREATE TABLE IF NOT EXISTS pending_purges (
 );
 ";
 
-const MIGRATIONS: [(i64, &str); 5] = [
+/// Version 6 (Task DE-1.10, ADR 042): move the catalog index to the aggregate layout.
+/// Discards the old index tables (which hold nothing of their own and are rebuilt from the
+/// file and aggregate objects at open), drops `snapshot_version`, stores committed object
+/// versions, each item's `parent_id`, own and effective deleted state, `order_key`, and
+/// aggregate rows, and records per-object expectations on `pending_intents`. Receipts,
+/// pending intents, journal outbox, reserved files and pending purges are kept.
+const SCHEMA_V6: &str = "
+DROP TABLE IF EXISTS virtual_members;
+DROP TABLE IF EXISTS files;
+DROP TABLE IF EXISTS collections;
+DROP TABLE IF EXISTS virtual_collections;
+DROP TABLE IF EXISTS folders;
+DROP TABLE IF EXISTS library;
+DROP TABLE IF EXISTS aggregates;
+
+CREATE TABLE library (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    id TEXT NOT NULL,
+    repository_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    version TEXT NOT NULL,
+    created_order INTEGER NOT NULL,
+    retention_days INTEGER,
+    folder_identity TEXT
+);
+CREATE TABLE aggregates (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    parent_id TEXT,
+    sort TEXT NOT NULL DEFAULT 'manual',
+    cover_file_id TEXT,
+    expression TEXT,
+    hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
+    own_deleted_at_ms INTEGER,
+    own_purge_after_ms INTEGER,
+    eff_deleted_at_ms INTEGER,
+    eff_purge_after_ms INTEGER,
+    order_key TEXT,
+    list_order INTEGER NOT NULL DEFAULT 0,
+    version TEXT NOT NULL,
+    CHECK ((own_deleted_at_ms IS NULL) = (own_purge_after_ms IS NULL)),
+    CHECK ((eff_deleted_at_ms IS NULL) = (eff_purge_after_ms IS NULL))
+);
+CREATE INDEX aggregates_parent ON aggregates(parent_id, order_key, id);
+CREATE INDEX aggregates_kind ON aggregates(kind, list_order, id);
+CREATE TABLE files (
+    id TEXT PRIMARY KEY,
+    parent_id TEXT NOT NULL,
+    home_collection_id TEXT NOT NULL,
+    path TEXT,
+    dir_key TEXT,
+    name TEXT,
+    object_id TEXT NOT NULL,
+    list_order INTEGER NOT NULL DEFAULT 0,
+    order_key TEXT,
+    hidden INTEGER NOT NULL DEFAULT 0 CHECK (hidden IN (0, 1)),
+    own_deleted_at_ms INTEGER,
+    own_purge_after_ms INTEGER,
+    eff_deleted_at_ms INTEGER,
+    eff_purge_after_ms INTEGER,
+    deletion_cause TEXT,
+    removed_home_title TEXT,
+    version TEXT NOT NULL,
+    CHECK ((own_deleted_at_ms IS NULL) = (own_purge_after_ms IS NULL)),
+    CHECK ((eff_deleted_at_ms IS NULL) = (eff_purge_after_ms IS NULL))
+);
+CREATE INDEX files_parent ON files(parent_id, order_key, id);
+CREATE INDEX files_page ON files(list_order, id);
+CREATE INDEX files_home ON files(home_collection_id, list_order, id);
+CREATE UNIQUE INDEX files_place ON files(home_collection_id, path) WHERE path IS NOT NULL;
+CREATE INDEX files_dir ON files(home_collection_id, dir_key, name, id)
+    WHERE path IS NOT NULL AND hidden = 0 AND eff_deleted_at_ms IS NULL;
+CREATE TABLE virtual_members (
+    virtual_collection_id TEXT NOT NULL
+        REFERENCES aggregates(id) ON DELETE CASCADE,
+    file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    order_key INTEGER NOT NULL,
+    PRIMARY KEY (virtual_collection_id, file_id)
+) WITHOUT ROWID;
+CREATE INDEX virtual_members_page ON virtual_members(virtual_collection_id, order_key, file_id);
+CREATE INDEX virtual_members_file ON virtual_members(file_id);
+ALTER TABLE pending_intents ADD COLUMN objects TEXT NOT NULL DEFAULT '[]';
+";
+
+const MIGRATIONS: [(i64, &str); 6] = [
     (1, SCHEMA_V1),
     (2, SCHEMA_V2),
     (3, SCHEMA_V3),
     (4, SCHEMA_V4),
     (5, SCHEMA_V5),
+    (6, SCHEMA_V6),
 ];
 
 /// The catalog file name of `library_id`: `<uuid>.sqlite`, or `None` when the identifier is

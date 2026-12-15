@@ -714,9 +714,9 @@ fn prepare(
     if !held.map_err(|_| "unavailable")? {
         return Err("collection_not_found");
     }
-    let intent = import_intent(&library, running.job().operation_id.as_str())?;
-    context.index.begin(&intent).map_err(|_| "unavailable")?;
     let manifest = job_manifest(context, running.job().id.as_str(), plan)?;
+    let intent = import_intent(&library, running.job().operation_id.as_str(), &manifest)?;
+    context.index.begin(&intent).map_err(|_| "unavailable")?;
     let items = items_of_manifest(&manifest);
     context
         .items
@@ -725,14 +725,29 @@ fn prepare(
     Ok(manifest)
 }
 
-/// The pending intent of the import `operation_id` into `library`: an import adds files and
-/// is planned against no revision (`0`). Reads the clock.
-fn import_intent(library: &LibraryId, operation_id: &str) -> Result<PendingIntent, &'static str> {
+/// The pending intent of the import `operation_id` into `library`, naming each planned file
+/// object at expected version `"0"`. Reads the clock.
+fn import_intent(
+    library: &LibraryId,
+    operation_id: &str,
+    manifest: &[ManifestEntry],
+) -> Result<PendingIntent, &'static str> {
+    let objects = manifest
+        .iter()
+        .filter_map(|entry| match entry {
+            ManifestEntry::File { file_id, .. } => Some(crate::catalog::ObjectExpectation {
+                object_id: file_id.clone(),
+                expected_version: "0".to_string(),
+            }),
+            ManifestEntry::Skipped { .. } => None,
+        })
+        .collect();
     Ok(PendingIntent {
         library_id: library.clone(),
         operation_id: OperationId::new(operation_id).map_err(|_| "unavailable")?,
         operation: IMPORT_FILE_OPERATION.to_string(),
         expected_revision: ExpectedRevision::new("0").map_err(|_| "unavailable")?,
+        objects,
         recorded_at_ms: filesquid_api::journal::now_ms(),
     })
 }
@@ -888,6 +903,7 @@ fn import_with_heartbeat(
                 reported = Instant::now();
             }
         }
+        renew_lease(running);
         importing.join().unwrap_or(Err(ImportFailure::Commit {
             code: "internal",
             retryable: false,
@@ -968,7 +984,26 @@ fn register(
         .actor(context.actor)
         .target(running.job().id.as_str())
         .operation_id(running.job().operation_id.as_str());
-    match context.index.register(&library, &request, journal) {
+    let every = renewal_interval(context.jobs);
+    let outcome = std::thread::scope(|scope| {
+        let registering = scope.spawn(|| context.index.register(&library, &request, journal));
+        let mut renewed = Instant::now();
+        for _ in 0..MAX_HEARTBEAT_STEPS {
+            if registering.is_finished() {
+                break;
+            }
+            std::thread::sleep(HEARTBEAT_STEP);
+            if renewed.elapsed() >= every {
+                renew_lease(running);
+                renewed = Instant::now();
+            }
+        }
+        renew_lease(running);
+        registering
+            .join()
+            .unwrap_or_else(|_| Err("panicked".to_string()))
+    });
+    match outcome {
         Ok(Registration::Registered { .. } | Registration::AlreadyRegistered { .. }) => {
             Registered::Done
         }

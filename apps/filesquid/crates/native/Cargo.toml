@@ -163,6 +163,11 @@ path = "tests/unit/recently_deleted_settings.rs"
 required-features = ["desktop"]
 
 [[test]]
+name = "unit_aggregate_catalog"
+path = "tests/unit/aggregate_catalog.rs"
+required-features = ["desktop"]
+
+[[test]]
 name = "unit_folder_names"
 path = "tests/unit/folder_names.rs"
 required-features = ["desktop"]

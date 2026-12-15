@@ -315,15 +315,10 @@ fn add_collection(catalog: &SqliteCatalog, id: &LibraryId) {
         "Holidays",
     )
     .expect("collection");
-    let revision = catalog
-        .library(id)
-        .expect("read")
-        .expect("library")
-        .revision;
     let commit = CatalogCommit {
         operation_id: OperationId::new("op-collection").expect("op"),
         library_id: id.clone(),
-        expected_revision: ExpectedRevision::new(revision).expect("revision"),
+        expected_revision: ExpectedRevision::new("0").expect("revision"),
         changes: vec![CatalogChange::PutCollection(collection)],
         journal: JournalEntry::new(
             "library.collection.create",
@@ -1231,10 +1226,9 @@ async fn a_deleted_file_s_path_counts_as_taken() {
     let id = LibraryId::new(LIBRARY).expect("library");
     let revision = rig
         .catalog
-        .library(&id)
+        .object_revision(&id, file.as_str())
         .expect("read")
-        .expect("library")
-        .revision;
+        .expect("file");
     let deletion = filesquid_api::library::Deletion {
         deleted_at_ms: 1_792_281_600_000,
         purge_after_ms: 1_792_281_600_000 + 30 * 86_400_000,

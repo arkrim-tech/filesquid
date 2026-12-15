@@ -8,11 +8,14 @@
 mod catalog_fixture;
 
 use catalog_fixture::{catalog_file, Fixture};
-use filesquid_api::canonical::{read_snapshot, OwnerReadable};
+use filesquid_api::canonical::objects::{read_objects, ObjectsRead};
+use filesquid_api::canonical::original::{companion_path, encode_record};
+use filesquid_api::canonical::{new_upload_record, UploadInput};
 use filesquid_api::library::{
     DeletionCause, LibraryCatalog, LibraryCommand, UNTITLED_COLLECTION_TITLE,
 };
 use filesquid_core::{CollectionId, FileId, LibraryId};
+use filesquid_metadata::import::NameForm;
 use filesquid_native::catalog::RegisterFile;
 use filesquid_ocfl::storage::{complete_immediately, FsBackend};
 use std::sync::Arc;
@@ -48,13 +51,20 @@ fn register(
         .expect("register");
 }
 
-/// The snapshot at the head of `library`'s folder.
-fn snapshot_of(fx: &Fixture, library: &LibraryId) -> filesquid_api::canonical::LibrarySnapshot {
+/// The aggregate and file objects at the head of `library`'s folder.
+fn objects_of(fx: &Fixture, library: &LibraryId) -> ObjectsRead {
     let backend = FsBackend::new(fx.folder_of(library), fx.root.join("read-parts")).expect("fs");
-    complete_immediately(read_snapshot(&backend, &OwnerReadable))
+    complete_immediately(read_objects(&backend, library.as_str()))
         .expect("ready")
+        .expect("read objects")
+}
+
+/// The current head version of `object_id` in `library`.
+fn obj_rev(fx: &Fixture, library: &LibraryId, object_id: &str) -> String {
+    fx.catalog
+        .object_revision(library, object_id)
         .expect("read")
-        .expect("snapshot")
+        .expect("object")
 }
 
 /// Drop `library`'s index and reopen the catalog, which rebuilds it from the folder.
@@ -78,26 +88,26 @@ fn the_cause_and_the_removed_home_title_survive_a_rebuild() {
     register(&fx, &lib, &docs, &alone, "a.pdf");
     register(&fx, &lib, &visits, &with, "2026/b.jpg");
     fx.run(
-        &fx.revision(&lib),
+        &obj_rev(&fx, &lib, alone.as_str()),
         LibraryCommand::DeleteFiles {
             library_id: lib.clone(),
             file_ids: vec![alone.clone()],
         },
     );
     fx.run(
-        &fx.revision(&lib),
+        &obj_rev(&fx, &lib, visits.as_str()),
         LibraryCommand::DeleteCollection {
             library_id: lib.clone(),
             collection_id: visits.clone(),
             confirmed: true,
         },
     );
-    let entity = snapshot_of(&fx, &lib)
-        .files
-        .into_iter()
-        .find(|f| f.file.id() == &with)
-        .expect("entity");
-    assert_eq!(entity.removed_home_title.as_deref(), Some("Site visits"));
+    let objs = objects_of(&fx, &lib);
+    assert!(objs.index.effective_deleted(with.as_str()).is_some());
+    assert_eq!(
+        objs.index.home_collection(with.as_str()),
+        Some(visits.as_str())
+    );
     let fx = rebuilt(fx, &lib);
     let one = fx.catalog.file(&alone).expect("read").expect("file");
     assert_eq!(
@@ -127,7 +137,13 @@ fn a_library_retention_command_is_kept_in_the_snapshot_and_journaled() {
             retention_days: Some(90),
         },
     );
-    assert_eq!(snapshot_of(&fx, &lib).library.retention_days, Some(90));
+    assert_eq!(
+        objects_of(&fx, &lib)
+            .index
+            .get(lib.as_str())
+            .and_then(|e| e.retention_days),
+        Some(90)
+    );
     let entries = catalog_fixture::all_entries(fx.journal.as_ref());
     let set = entries
         .iter()
@@ -143,7 +159,7 @@ fn a_library_retention_command_is_kept_in_the_snapshot_and_journaled() {
     let state = fx.catalog.library(&lib).expect("read").expect("library");
     assert_eq!(state.retention_days, Some(90), "survives an index rebuild");
     let deleted = fx.run(
-        &fx.revision(&lib),
+        &obj_rev(&fx, &lib, file.as_str()),
         LibraryCommand::DeleteFiles {
             library_id: lib.clone(),
             file_ids: vec![file],
@@ -164,16 +180,16 @@ fn a_restore_whose_home_is_gone_creates_an_untitled_collection_in_one_version() 
     let file = new_file();
     register(&fx, &lib, &visits, &file, "2026/site-visit-01.jpg");
     fx.run(
-        &fx.revision(&lib),
+        &obj_rev(&fx, &lib, visits.as_str()),
         LibraryCommand::DeleteCollection {
             library_id: lib.clone(),
             collection_id: visits.clone(),
             confirmed: true,
         },
     );
-    let before = snapshot_of(&fx, &lib).version;
+    let before_rev = obj_rev(&fx, &lib, file.as_str());
     let restored = fx.run(
-        &fx.revision(&lib),
+        &before_rev,
         LibraryCommand::RestoreFiles {
             library_id: lib.clone(),
             file_ids: vec![file.clone()],
@@ -181,26 +197,33 @@ fn a_restore_whose_home_is_gone_creates_an_untitled_collection_in_one_version() 
     );
     let made = &restored.restored_into[0];
     assert_eq!(made.title, UNTITLED_COLLECTION_TITLE);
-    let snapshot = snapshot_of(&fx, &lib);
-    let n = |v: String| v.trim_start_matches('v').parse::<u32>().expect("n");
-    assert_eq!(n(snapshot.version.to_string()), n(before.to_string()) + 1);
-    let entity = snapshot
-        .files
-        .iter()
-        .find(|f| f.file.id() == &file)
-        .expect("entity");
-    assert_eq!(entity.file.home_collection_id(), &made.collection_id);
-    assert_eq!(entity.path.as_deref(), Some("2026/site-visit-01.jpg"));
-    assert!(entity.state.deletion.is_none());
-    assert!(entity.removed_home_title.is_none());
-    assert!(snapshot
-        .collections
-        .iter()
-        .any(|c| c.id() == &made.collection_id && c.title() == UNTITLED_COLLECTION_TITLE));
-    assert!(fx
-        .catalog
-        .folder_exists(&made.collection_id, "2026")
-        .expect("read"));
+    assert_eq!(before_rev, "v1");
+    assert_eq!(
+        obj_rev(&fx, &lib, file.as_str()),
+        "v2",
+        "file rehomed in one object version"
+    );
+    assert_eq!(
+        obj_rev(&fx, &lib, made.collection_id.as_str()),
+        "v1",
+        "untitled collection created in one object version"
+    );
+    let objs = objects_of(&fx, &lib);
+    assert_eq!(
+        objs.index.home_collection(file.as_str()),
+        Some(made.collection_id.as_str())
+    );
+    assert_eq!(
+        objs.index.logical_path(file.as_str()).as_deref(),
+        Some("site-visit-01.jpg")
+    );
+    assert!(objs.index.effective_deleted(file.as_str()).is_none());
+    assert_eq!(
+        objs.index
+            .get(made.collection_id.as_str())
+            .map(|e| e.name.as_str()),
+        Some(UNTITLED_COLLECTION_TITLE)
+    );
 }
 
 // ---- Expiry and the tombstone (ADR 041 Decision 11) ----
@@ -242,17 +265,35 @@ fn write_file_object(fx: &Fixture, library: &LibraryId, file: &FileId) {
         area,
     );
     let original = format!("original/{}.txt", file.as_str());
+    let comp = companion_path(file).expect("companion");
+    let mut prev: Option<filesquid_metadata::file_record::FileRecord> = None;
     for (n, text) in [(1, "first draft"), (2, "second draft")] {
+        let ver = format!("v{n}");
+        let input = UploadInput {
+            name: "note.txt",
+            name_normalization: NameForm::Nfc,
+            declared_size: text.len() as u64,
+            media_type: "text/plain",
+            last_modified: None,
+            operation_id: None,
+            started: &format!("2026-10-0{n}T00:00:00Z"),
+            finished: &format!("2026-10-0{n}T00:00:00Z"),
+            object_version: &ver,
+        };
+        let rec = match prev.as_ref() {
+            None => new_upload_record(file, &input, text.as_bytes()).expect("record"),
+            Some(prior) => {
+                filesquid_api::canonical::reupload_record(file, prior, &input, text.as_bytes())
+                    .expect("reupload")
+            }
+        };
         ready(model.stage_bytes(&original, text.as_bytes())).expect("stage");
-        ready(model.stage_bytes(
-            &format!("original/{}.metadata.md", file.as_str()),
-            format!("record {n}").as_bytes(),
-        ))
-        .expect("stage");
+        ready(model.stage_bytes(&comp, &encode_record(&rec))).expect("stage");
         ready(model.stage_bytes(&format!("provenance/v{n}.jsonld"), b"{\"@context\":{}}"))
             .expect("stage");
         let meta = VersionMeta::new(format!("2026-10-0{n}T00:00:00Z")).with_message("import");
         ready(model.commit(meta)).expect("commit");
+        prev = Some(rec);
     }
 }
 
@@ -265,7 +306,7 @@ fn deleted_file(name: &str) -> (Fixture, LibraryId, FileId) {
     write_file_object(&fx, &lib, &file);
     register(&fx, &lib, &docs, &file, "notes.txt");
     fx.run(
-        &fx.revision(&lib),
+        &obj_rev(&fx, &lib, file.as_str()),
         LibraryCommand::DeleteFiles {
             library_id: lib.clone(),
             file_ids: vec![file.clone()],
@@ -335,7 +376,7 @@ fn assert_tombstone(fx: &Fixture, lib: &LibraryId, file: &FileId) {
         .join(TOMBSTONE_RECORD);
     let record: TombstoneRecord =
         serde_json::from_slice(&std::fs::read(record_path).expect("record")).expect("json");
-    assert_eq!(record.versions.len(), 2, "every former version's facts");
+    assert_eq!(record.versions.len(), 4, "every former version's facts");
     let original = record.versions[1]
         .files
         .iter()
@@ -379,10 +420,7 @@ fn keep_version_history_rewrites_the_object_as_a_tombstone_and_journals_the_purg
         fx.catalog.file(&file).expect("read").is_none(),
         "gone from the index"
     );
-    assert!(snapshot_of(&fx, &lib)
-        .files
-        .iter()
-        .all(|f| f.file.id() != &file));
+    assert!(objects_of(&fx, &lib).index.get(file.as_str()).is_none());
     assert_tombstone(&fx, &lib, &file);
     assert!(fx
         .catalog

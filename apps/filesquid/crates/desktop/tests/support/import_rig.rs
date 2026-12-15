@@ -612,16 +612,11 @@ fn open_library(
 /// answer its ID.
 fn create_collection(catalog: &Arc<SqliteCatalog>, host: &HostMonitor) -> String {
     let library = LibraryId::new(LIBRARY).expect("library");
-    let revision = catalog
-        .library(&library)
-        .expect("read")
-        .expect("library")
-        .revision;
     let service = LibraryService::new(catalog.clone(), host.monitor().journal());
     let request = CommandRequest {
         envelope: CommandEnvelope::new(
             OperationId::new("op-collection").expect("op"),
-            ExpectedRevision::new(revision).expect("revision"),
+            ExpectedRevision::new("0").expect("revision"),
             OperationScope::new("library").expect("scope"),
         ),
         command: LibraryCommand::CreateCollection {

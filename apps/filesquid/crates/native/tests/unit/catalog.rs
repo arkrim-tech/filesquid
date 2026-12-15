@@ -26,13 +26,47 @@ use std::sync::Arc;
 /// A canonical UUID v4 for raw commits.
 const LIB_A: &str = "0b0f8a52-3f0e-4c4b-9a59-5b3c0e7d1a01";
 
+/// Deterministic canonical UUID v4 for short test tags, preserving lexicographical order
+/// for single-letter/short names used in paging tests.
+fn test_uuid(tag: &str) -> String {
+    let n: u64 = match tag {
+        "a" => 1,
+        "b" => 2,
+        "c" => 3,
+        "d" => 4,
+        "e" => 5,
+        "f1" => 11,
+        "f2" => 12,
+        "f3" => 13,
+        "c-1" => 21,
+        "c-a" => 22,
+        "c-b" => 23,
+        "c-new" => 24,
+        "c-intent" => 25,
+        "c-done" => 26,
+        "c-journaled" => 27,
+        "c-once" => 28,
+        "vc-1" => 31,
+        "p" => 41,
+        "c-folder" => 42,
+        other => {
+            let mut h: u64 = 100;
+            for b in other.bytes() {
+                h = h.wrapping_mul(31).wrapping_add(u64::from(b));
+            }
+            h % 999_999_999_999
+        }
+    };
+    format!("00000000-0000-4000-8000-{n:012}")
+}
+
 /// Store `ids` in `library_id` as an import would, with listing order `order`.
 fn index(fx: &Fixture, library_id: &LibraryId, home: &CollectionId, ids: &[&str], order: i64) {
     let files: Vec<(File, i64)> = ids
         .iter()
         .map(|id| {
             let file = File::new(
-                FileId::new(*id).expect("id"),
+                FileId::new(test_uuid(id)).expect("id"),
                 library_id.clone(),
                 home.clone(),
             );
@@ -77,11 +111,13 @@ fn list(
 }
 
 fn ids(raw: &[&str]) -> Vec<FileId> {
-    raw.iter().map(|id| FileId::new(*id).expect("id")).collect()
+    raw.iter()
+        .map(|id| FileId::new(test_uuid(id)).expect("id"))
+        .collect()
 }
 
 fn names(raw: &[&str]) -> Vec<String> {
-    raw.iter().map(|s| s.to_string()).collect()
+    raw.iter().map(|s| test_uuid(s)).collect()
 }
 
 /// A raw commit of `changes` to `library_id` at `revision`.
@@ -102,7 +138,7 @@ fn raw(library_id: &str, revision: &str, op: &str, changes: Vec<CatalogChange>) 
 /// changes something (a commit with no change stores nothing).
 fn put_collection(library_id: &LibraryId, id: &str) -> CatalogChange {
     let collection = Collection::new(
-        CollectionId::new(id).expect("id"),
+        CollectionId::new(test_uuid(id)).expect("id"),
         library_id.clone(),
         "Summer",
     )
@@ -135,7 +171,7 @@ fn catalog_files(root: &std::path::Path) -> Vec<String> {
 fn the_catalog_directory_name_is_stable() {
     assert_eq!(CATALOG_DIR, "libraries");
     assert_eq!(CATALOG_FILE_EXTENSION, "sqlite");
-    assert_eq!(CATALOG_SCHEMA_VERSION, 5);
+    assert_eq!(CATALOG_SCHEMA_VERSION, 6);
 }
 
 #[test]
@@ -152,7 +188,11 @@ fn each_library_has_its_own_catalog_file_named_by_its_id() {
     fx.create_collection(&a, "Summer");
     let conn = rusqlite::Connection::open(fx.file_of(&b)).expect("open b");
     let count: i64 = conn
-        .query_row("SELECT COUNT(*) FROM collections", [], |r| r.get(0))
+        .query_row(
+            "SELECT COUNT(*) FROM aggregates WHERE kind = 'collection'",
+            [],
+            |r| r.get(0),
+        )
         .expect("count");
     assert_eq!(
         count, 0,
@@ -201,21 +241,41 @@ fn committed_state_survives_a_reopen() {
 fn revisions_start_at_one_advance_on_change_and_stale_ones_conflict() {
     let fx = Fixture::new("revision");
     let lib = fx.create_library("Family archive");
-    assert_eq!(fx.revision(&lib), "1");
-    fx.create_collection(&lib, "Summer");
-    assert_eq!(fx.revision(&lib), "2");
+    assert_eq!(fx.revision(&lib), "v1");
+    let col = fx.create_collection(&lib, "Summer");
+    assert_eq!(
+        fx.catalog
+            .object_revision(&lib, col.as_str())
+            .unwrap()
+            .as_deref(),
+        Some("v1")
+    );
+    let renamed = fx.run(
+        "v1",
+        LibraryCommand::RenameCollection {
+            library_id: lib.clone(),
+            collection_id: col.clone(),
+            title: "Autumn".into(),
+        },
+    );
+    assert_eq!(renamed.revision.as_deref(), Some("v2"));
     let stale = fx.run_as(
         fx.op(),
-        "1",
-        LibraryCommand::CreateCollection {
+        "v1",
+        LibraryCommand::RenameCollection {
             library_id: lib.clone(),
+            collection_id: col.clone(),
             title: "Winter".into(),
-            folder_id: None,
-            sort: Default::default(),
         },
     );
     assert_eq!(stale.expect_err("conflict").error_code(), "conflict");
-    assert_eq!(fx.revision(&lib), "2");
+    assert_eq!(
+        fx.catalog
+            .object_revision(&lib, col.as_str())
+            .unwrap()
+            .as_deref(),
+        Some("v2")
+    );
 }
 
 #[test]
@@ -227,15 +287,16 @@ fn a_commit_without_change_keeps_the_revision_and_stores_nothing() {
         library_id: lib.clone(),
         operation_id: op.clone(),
         operation: "library.collection.rename".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("v1").expect("rev"),
+        objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
     fx.catalog.record_intent(&intent).expect("record");
     let journal = all_entries(fx.journal.as_ref()).len();
-    let commit = raw(lib.as_str(), "1", "op-empty", Vec::new());
+    let commit = raw(lib.as_str(), "v1", "op-empty", Vec::new());
     let receipt = fx.catalog.commit(commit).expect("commit");
-    assert_eq!(receipt.revision, "1");
-    assert_eq!(fx.revision(&lib), "1");
+    assert_eq!(receipt.revision, "v1");
+    assert_eq!(fx.revision(&lib), "v1");
     assert_eq!(fx.catalog.receipt(&op).expect("read"), None);
     assert_eq!(all_entries(fx.journal.as_ref()).len(), journal);
     assert_eq!(fx.catalog.outbox_len(&lib).expect("outbox"), 0);
@@ -260,7 +321,7 @@ fn a_command_that_changes_nothing_stores_no_receipt_or_journal_entry() {
     let result = fx
         .run_as(
             op.clone(),
-            "2",
+            "v1",
             LibraryCommand::RenameCollection {
                 library_id: lib.clone(),
                 collection_id: collection,
@@ -268,8 +329,8 @@ fn a_command_that_changes_nothing_stores_no_receipt_or_journal_entry() {
             },
         )
         .expect("no-op");
-    assert_eq!(result.revision.as_deref(), Some("2"));
-    assert_eq!(fx.revision(&lib), "2");
+    assert_eq!(result.revision.as_deref(), Some("v1"));
+    assert_eq!(fx.revision(&lib), "v1");
     assert_eq!(fx.catalog.receipt(&op).expect("read"), None);
     assert_eq!(all_entries(fx.journal.as_ref()).len(), journal);
     assert_eq!(fx.catalog.outbox_len(&lib).expect("outbox"), 0);
@@ -286,12 +347,12 @@ fn a_repeated_operation_id_answers_its_first_receipt_even_after_reopen() {
         folder_id: None,
         sort: Default::default(),
     };
-    let first = fx.run_as(op.clone(), "1", command()).expect("first");
+    let first = fx.run_as(op.clone(), "0", command()).expect("first");
     let root = fx.release();
     let again = Fixture::over(root, Arc::new(MemoryJournal::new("desktop")));
-    let second = again.run_as(op, "1", command()).expect("replay");
+    let second = again.run_as(op, "0", command()).expect("replay");
     assert_eq!(second.created_id, first.created_id);
-    assert_eq!(again.revision(&lib), "2");
+    assert_eq!(again.revision(&lib), "v1");
 }
 
 #[test]
@@ -303,7 +364,7 @@ fn a_receipt_in_one_library_answers_a_commit_naming_another() {
         .catalog
         .commit(raw(
             a.as_str(),
-            "1",
+            "0",
             "op-x",
             vec![put_collection(&a, "c-a")],
         ))
@@ -312,13 +373,13 @@ fn a_receipt_in_one_library_answers_a_commit_naming_another() {
         .catalog
         .commit(raw(
             b.as_str(),
-            "1",
+            "0",
             "op-x",
             vec![put_collection(&b, "c-b")],
         ))
         .expect("b");
     assert_eq!(second, first);
-    assert_eq!(fx.revision(&b), "1");
+    assert_eq!(fx.revision(&b), "v1");
 }
 
 #[test]
@@ -351,7 +412,19 @@ fn deleting_a_collection_deletes_its_files_in_place() {
         10,
     );
     assert_eq!(deleted, names(&["f1", "f2"]));
-    assert_eq!(fx.catalog.collection(&home).expect("read"), None);
+    assert!(
+        fx.catalog
+            .collections(&lib, None, 10)
+            .expect("list")
+            .is_empty(),
+        "deleted collection is omitted from live collection listings"
+    );
+    assert_eq!(
+        fx.catalog
+            .is_aggregate_deleted(&lib, home.as_str())
+            .expect("deleted"),
+        Some(true)
+    );
     let kept = fx
         .catalog
         .file(&ids(&["f1"])[0])
@@ -378,8 +451,13 @@ fn deleting_a_virtual_collection_or_purging_a_file_removes_its_memberships() {
             },
         );
     }
+    let gone_rev = fx
+        .catalog
+        .object_revision(&lib, gone.as_str())
+        .expect("rev")
+        .expect("gone rev");
     fx.run(
-        &fx.revision(&lib),
+        &gone_rev,
         LibraryCommand::DeleteVirtualCollection {
             library_id: lib.clone(),
             virtual_collection_id: gone.clone(),
@@ -391,14 +469,14 @@ fn deleting_a_virtual_collection_or_purging_a_file_removes_its_memberships() {
         .expect("read"));
     assert_eq!(fx.catalog.last_member_order(&gone).expect("read"), None);
     fx.run(
-        &fx.revision(&lib),
+        "v1",
         LibraryCommand::DeleteFiles {
             library_id: lib.clone(),
             file_ids: ids(&["f1"]),
         },
     );
     fx.run(
-        &fx.revision(&lib),
+        "v2",
         LibraryCommand::PurgeFiles {
             library_id: lib.clone(),
             file_ids: ids(&["f1"]),
@@ -465,16 +543,16 @@ fn a_failed_commit_leaves_the_catalog_unchanged() {
     let fx = Fixture::new("rollback");
     let lib = fx.create_library("Family archive");
     let journal_before = all_entries(fx.journal.as_ref()).len();
-    let collection = Collection::new(CollectionId::new("c-new").expect("id"), lib.clone(), "X")
-        .expect("collection");
+    let col_id = CollectionId::new(test_uuid("c-new")).expect("id");
+    let collection = Collection::new(col_id.clone(), lib.clone(), "X").expect("collection");
     let dangling = VirtualMembership::new(
-        VirtualCollectionId::new("vc-missing").expect("vc"),
-        FileId::new("f-missing").expect("file"),
+        VirtualCollectionId::new(test_uuid("vc-missing")).expect("vc"),
+        FileId::new(test_uuid("f-missing")).expect("file"),
         0,
     );
     let commit = raw(
         lib.as_str(),
-        "1",
+        "0",
         "op-bad",
         vec![
             CatalogChange::PutCollection(collection),
@@ -485,13 +563,8 @@ fn a_failed_commit_leaves_the_catalog_unchanged() {
         fx.catalog.commit(commit),
         Err(CatalogError::Failed(_))
     ));
-    assert_eq!(fx.revision(&lib), "1");
-    assert_eq!(
-        fx.catalog
-            .collection(&CollectionId::new("c-new").unwrap())
-            .unwrap(),
-        None
-    );
+    assert_eq!(fx.revision(&lib), "v1");
+    assert_eq!(fx.catalog.collection(&col_id).unwrap(), None);
     assert_eq!(
         fx.catalog
             .receipt(&OperationId::new("op-bad").unwrap())
@@ -542,7 +615,7 @@ fn a_create_commit_is_refused_even_for_an_attached_library() {
         fx.catalog.commit(create),
         Err(CatalogError::Failed(_))
     ));
-    assert_eq!(fx.revision(&lib), "1", "nothing changed");
+    assert_eq!(fx.revision(&lib), "v1", "nothing changed");
 }
 
 #[test]
@@ -620,7 +693,8 @@ fn pending_intent_is_recorded_and_cleared_by_its_commit() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-intent").expect("op"),
         operation: "library.collection.create".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
+        objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
     fx.catalog.record_intent(&intent).expect("record");
@@ -638,7 +712,7 @@ fn pending_intent_is_recorded_and_cleared_by_its_commit() {
         .catalog
         .commit(raw(
             lib.as_str(),
-            "1",
+            "0",
             "op-intent",
             vec![put_collection(&lib, "c-intent")],
         ))
@@ -659,10 +733,14 @@ fn a_consistent_backup_holds_the_committed_library_and_is_journaled() {
     let dest = catalog_file(&dest_dir, &lib);
     fx.catalog.backup(&lib, &dest).expect("backup");
     let copy = rusqlite::Connection::open(&dest).expect("open the copy");
-    let revision: i64 = copy
-        .query_row("SELECT revision FROM library", [], |r| r.get(0))
+    let count: i64 = copy
+        .query_row(
+            "SELECT COUNT(*) FROM aggregates WHERE kind = 'collection'",
+            [],
+            |r| r.get(0),
+        )
         .expect("the committed library");
-    assert_eq!(revision, 2);
+    assert_eq!(count, 1);
     drop(copy);
     assert!(
         fx.catalog.backup(&lib, &dest).is_err(),
@@ -706,8 +784,8 @@ fn removing_a_catalog_file_loses_only_the_rebuildable_index() {
     let again = Fixture::over(root, Arc::new(MemoryJournal::new("desktop")));
     assert_eq!(
         again.revision(&lib),
-        "2",
-        "rebuilt from the library's OCFL snapshot"
+        "v1",
+        "rebuilt from the library's OCFL objects"
     );
     assert_eq!(
         again
@@ -723,22 +801,28 @@ fn removing_a_catalog_file_loses_only_the_rebuildable_index() {
 fn folders_are_indexed_and_read_back() {
     let fx = Fixture::new("folders");
     let lib = fx.create_library("Family archive");
-    let parent = Folder::new(FolderId::new("p").unwrap(), lib.clone(), "Years").unwrap();
-    let child = Folder::new(FolderId::new("c").unwrap(), lib.clone(), "2026")
+    let home = fx.create_collection(&lib, "Summer");
+    let home_as_folder = FolderId::new(home.as_str()).unwrap();
+    let p_id = FolderId::new(test_uuid("p")).unwrap();
+    let c_id = FolderId::new(test_uuid("c-folder")).unwrap();
+    let parent = Folder::new(p_id.clone(), lib.clone(), "Years")
         .unwrap()
-        .nest_under(FolderId::new("p").unwrap());
+        .nest_under(home_as_folder);
+    let child = Folder::new(c_id.clone(), lib.clone(), "2026")
+        .unwrap()
+        .nest_under(p_id.clone());
     let entry = JournalEntry::new("library.folder.index", Outcome::Succeeded);
     fx.catalog
         .index_folders(&lib, &[parent.clone(), child.clone()], entry)
         .expect("index");
-    assert_eq!(
-        fx.catalog.folder(&FolderId::new("c").unwrap()).unwrap(),
-        Some(child)
-    );
-    assert_eq!(
-        fx.catalog.folder(&FolderId::new("p").unwrap()).unwrap(),
-        Some(parent)
-    );
+    let got_c = fx.catalog.folder(&c_id).unwrap().expect("child");
+    assert_eq!(got_c.id(), child.id());
+    assert_eq!(got_c.parent_id(), child.parent_id());
+    assert_eq!(got_c.name(), child.name());
+    let got_p = fx.catalog.folder(&p_id).unwrap().expect("parent");
+    assert_eq!(got_p.id(), parent.id());
+    assert_eq!(got_p.parent_id(), parent.parent_id());
+    assert_eq!(got_p.name(), parent.name());
 }
 
 #[test]
@@ -826,18 +910,19 @@ fn scripted(
     create: impl Fn(&LibraryId),
     index: impl Fn(&LibraryId, &CollectionId),
 ) -> Vec<String> {
+    let agg = catalog.aggregate_mode();
     let lib = LibraryId::new(LIB_A).unwrap();
     let commit =
         |rev: &str, op: &str, changes| catalog.commit(raw(LIB_A, rev, op, changes)).unwrap();
     create(&lib);
-    let home = CollectionId::new("c-1").unwrap();
-    let vc = VirtualCollectionId::new("vc-1").unwrap();
+    let home = CollectionId::new(test_uuid("c-1")).unwrap();
+    let vc = VirtualCollectionId::new(test_uuid("vc-1")).unwrap();
     let put = Collection::new(home.clone(), lib.clone(), "Summer")
         .unwrap()
         .with_order_key(3);
     let virt = filesquid_core::VirtualCollection::new(vc.clone(), lib.clone(), "Best").unwrap();
     commit(
-        "1",
+        if agg { "0" } else { "1" },
         "op-2",
         vec![
             CatalogChange::PutCollection(put),
@@ -848,20 +933,24 @@ fn scripted(
     let member = |f: &str, o| {
         CatalogChange::AddVirtualMember(VirtualMembership::new(
             vc.clone(),
-            FileId::new(f).unwrap(),
+            FileId::new(test_uuid(f)).unwrap(),
             o,
         ))
     };
-    commit("2", "op-3", vec![member("f3", 1), member("f1", 2)]);
+    commit(
+        if agg { "v1" } else { "2" },
+        "op-3",
+        vec![member("f3", 1), member("f1", 2)],
+    );
     let hide = filesquid_api::library::FileState {
         hidden: true,
         deletion: None,
     };
     commit(
-        "3",
+        if agg { "v1" } else { "3" },
         "op-4",
         vec![CatalogChange::SetFileState {
-            file_id: FileId::new("f2").unwrap(),
+            file_id: FileId::new(test_uuid("f2")).unwrap(),
             state: hide,
         }],
     );
@@ -870,20 +959,28 @@ fn scripted(
         purge_after_ms: 2_000,
         cause: Default::default(),
     };
+    let delete_changes = if agg {
+        vec![CatalogChange::DeleteAggregate {
+            aggregate_id: home.as_str().to_string(),
+            deletion,
+        }]
+    } else {
+        vec![
+            CatalogChange::DeleteCollectionFiles {
+                collection_id: home.clone(),
+                deletion,
+                title: "Summer".into(),
+            },
+            CatalogChange::RemoveCollection(home.clone()),
+        ]
+    };
     let delete_collection = || CatalogCommit {
         deletion: Some(deletion),
         ..raw(
             LIB_A,
-            "4",
+            if agg { "v1" } else { "4" },
             "op-5",
-            vec![
-                CatalogChange::DeleteCollectionFiles {
-                    collection_id: home.clone(),
-                    deletion,
-                    title: "Summer".into(),
-                },
-                CatalogChange::RemoveCollection(home.clone()),
-            ],
+            delete_changes.clone(),
         )
     };
     let receipt = catalog.commit(delete_collection()).unwrap();
@@ -894,7 +991,7 @@ fn scripted(
     );
     let replayed = catalog.commit(delete_collection()).unwrap();
     assert_eq!(replayed, receipt, "a replay answers the first deletion");
-    let mut out = vec![catalog.library(&lib).unwrap().unwrap().revision];
+    let mut out = Vec::new();
     for scope in [
         FileScope::Library,
         FileScope::VirtualCollection {
@@ -932,7 +1029,11 @@ fn the_sqlite_catalog_answers_like_the_api_reference_catalog() {
             .enumerate()
             .map(|(i, f)| {
                 (
-                    File::new(FileId::new(*f).unwrap(), lib.clone(), home.clone()),
+                    File::new(
+                        FileId::new(test_uuid(f)).unwrap(),
+                        lib.clone(),
+                        home.clone(),
+                    ),
                     10 - i as i64,
                 )
             })
@@ -1048,7 +1149,7 @@ fn an_intent_recorded_after_its_commit_is_not_stored() {
     fx.catalog
         .commit(raw(
             lib.as_str(),
-            "1",
+            "0",
             "op-done",
             vec![put_collection(&lib, "c-done")],
         ))
@@ -1057,7 +1158,8 @@ fn an_intent_recorded_after_its_commit_is_not_stored() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-done").expect("op"),
         operation: "library.collection.create".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
+        objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
     fx.catalog.record_intent(&intent).expect("record");
@@ -1069,35 +1171,53 @@ fn an_intent_recorded_after_its_commit_is_not_stored() {
 }
 
 #[test]
-fn a_version_1_catalog_is_migrated_and_brought_to_its_snapshot() {
+fn a_version_1_catalog_is_migrated_and_brought_to_its_objects() {
     let fx = Fixture::new("migrate-v1");
     let lib = fx.create_library("Family archive");
     fx.create_collection(&lib, "Summer");
     let file = fx.file_of(&lib);
     let root = fx.release();
+    // Replace the v6 database with a genuine v1 schema file to exercise the v1 -> v6 path.
+    std::fs::remove_file(&file).expect("rm db");
+    let _ = std::fs::remove_file(file.with_extension("sqlite-wal"));
+    let _ = std::fs::remove_file(file.with_extension("sqlite-shm"));
     let conn = rusqlite::Connection::open(&file).expect("open");
-    conn.execute_batch(
-        "DROP INDEX files_place; DROP INDEX files_dir;
-         ALTER TABLE files DROP COLUMN path; ALTER TABLE files DROP COLUMN object_id;
-         ALTER TABLE files DROP COLUMN dir_key; ALTER TABLE files DROP COLUMN name;
-         ALTER TABLE library DROP COLUMN retention_days;
-         ALTER TABLE library DROP COLUMN folder_identity;
-         ALTER TABLE library DROP COLUMN snapshot_version;
-         ALTER TABLE files DROP COLUMN deletion_cause;
-         ALTER TABLE files DROP COLUMN removed_home_title;
-         ALTER TABLE receipts DROP COLUMN deletion_cause;
-         ALTER TABLE receipts DROP COLUMN restored_into; DROP TABLE pending_purges;
+    conn.execute_batch(&format!(
+        "CREATE TABLE library (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            id TEXT NOT NULL, repository_id TEXT NOT NULL, name TEXT NOT NULL,
+            revision INTEGER NOT NULL, created_order INTEGER NOT NULL
+         );
+         CREATE TABLE folders (id TEXT PRIMARY KEY, parent_id TEXT, name TEXT NOT NULL, order_key INTEGER NOT NULL);
+         CREATE TABLE collections (id TEXT PRIMARY KEY, folder_id TEXT, title TEXT NOT NULL, sort TEXT NOT NULL, cover_file_id TEXT, order_key INTEGER NOT NULL);
+         CREATE TABLE virtual_collections (id TEXT PRIMARY KEY, title TEXT NOT NULL, expression TEXT, cover_file_id TEXT, order_key INTEGER NOT NULL);
+         CREATE TABLE files (id TEXT PRIMARY KEY, home_collection_id TEXT NOT NULL, list_order INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, deleted_at_ms INTEGER, purge_after_ms INTEGER);
+         CREATE TABLE virtual_members (virtual_collection_id TEXT NOT NULL, file_id TEXT NOT NULL, order_key INTEGER NOT NULL, PRIMARY KEY (virtual_collection_id, file_id)) WITHOUT ROWID;
+         CREATE TABLE receipts (operation_id TEXT PRIMARY KEY, revision TEXT NOT NULL, created_id TEXT, deleted_at_ms INTEGER, purge_after_ms INTEGER);
+         CREATE TABLE pending_intents (operation_id TEXT PRIMARY KEY, operation TEXT NOT NULL, expected_revision TEXT NOT NULL, recorded_at_ms INTEGER NOT NULL);
+         CREATE TABLE journal_outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, entry TEXT NOT NULL);
+         INSERT INTO library (singleton, id, repository_id, name, revision, created_order) VALUES (1, '{}', 'repo-1', 'Family archive', 2, 100);
+         INSERT INTO receipts (operation_id, revision, created_id) VALUES ('op-v1-kept', 'v1', 'c-1');
          PRAGMA user_version = 1;",
-    )
-    .expect("downgrade");
+        lib.as_str()
+    ))
+    .expect("v1 schema");
     drop(conn);
     let again = Fixture::over(root, Arc::new(MemoryJournal::new("desktop")));
+    assert!(
+        again
+            .catalog
+            .receipt(&OperationId::new("op-v1-kept").expect("op"))
+            .expect("receipt")
+            .is_some(),
+        "v1->v6 migration preserves receipts"
+    );
     let conn = rusqlite::Connection::open(&file).expect("open");
     let version: i64 = conn
         .query_row("PRAGMA user_version", [], |r| r.get(0))
         .expect("version");
     assert_eq!(version, CATALOG_SCHEMA_VERSION);
-    assert_eq!(again.revision(&lib), "2");
+    assert_eq!(again.revision(&lib), "v1");
     assert_eq!(
         again
             .catalog
@@ -1105,14 +1225,6 @@ fn a_version_1_catalog_is_migrated_and_brought_to_its_snapshot() {
             .expect("list")
             .len(),
         1
-    );
-    let reflected: Option<String> = conn
-        .query_row("SELECT snapshot_version FROM library", [], |r| r.get(0))
-        .expect("snapshot version");
-    assert_eq!(
-        reflected.as_deref(),
-        Some("v2"),
-        "the catalog was brought to its snapshot"
     );
 }
 
@@ -1128,7 +1240,8 @@ fn a_recorded_intent_is_journaled_as_library_intent_recorded() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-journaled").expect("op"),
         operation: "library.collection.create".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
+        objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
     fx.catalog.record_intent(&intent).expect("record");
@@ -1149,7 +1262,7 @@ fn a_recorded_intent_is_journaled_as_library_intent_recorded() {
         .catalog
         .commit(raw(
             lib.as_str(),
-            "1",
+            "0",
             "op-journaled",
             vec![put_collection(&lib, "c-journaled")],
         ))
@@ -1203,14 +1316,15 @@ fn an_intent_recorded_before_its_commit_is_journaled_once() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-once").expect("op"),
         operation: "library.collection.create".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
+        objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
     fx.catalog.record_intent(&intent).expect("record");
     fx.catalog
         .commit(raw(
             lib.as_str(),
-            "1",
+            "0",
             "op-once",
             vec![put_collection(&lib, "c-once")],
         ))
@@ -1233,7 +1347,8 @@ fn an_unrelated_commit_holds_back_a_pending_intent_entry() {
         library_id: lib.clone(),
         operation_id: OperationId::new("op-later-no-op").expect("op"),
         operation: "library.collection.rename".into(),
-        expected_revision: ExpectedRevision::new("1").expect("rev"),
+        expected_revision: ExpectedRevision::new("0").expect("rev"),
+        objects: Vec::new(),
         recorded_at_ms: 1_792_281_600_000,
     };
     fx.catalog.record_intent(&intent).expect("record");
@@ -1249,19 +1364,20 @@ fn an_unrelated_commit_holds_back_a_pending_intent_entry() {
 }
 
 #[test]
-fn sqlite_catalog_refuses_aggregate_layout_changes() {
-    let fx = Fixture::new("aggregate-refused");
+fn sqlite_catalog_runs_in_aggregate_mode_and_conflicts_on_missing_aggregate() {
+    let fx = Fixture::new("aggregate-mode");
     let lib = fx.create_library("Family archive");
+    assert!(fx.catalog.aggregate_mode());
     let err = fx
         .catalog
         .commit(raw(
             lib.as_str(),
-            "1",
-            "op-agg-refused",
+            "v1",
+            "op-agg-missing",
             vec![CatalogChange::PurgeAggregate(
                 "00000000-0000-4000-8000-000000000099".into(),
             )],
         ))
         .unwrap_err();
-    assert!(matches!(err, CatalogError::Failed(msg) if msg.contains("SQLite catalog")));
+    assert_eq!(err, CatalogError::Conflict);
 }
